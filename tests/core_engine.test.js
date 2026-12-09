@@ -966,6 +966,17 @@ test('dashboard overview returns the client layout sections from real data', asy
     assert.equal(body.kpis.totalEquity, null, 'equity is not invented');
     assert.ok(Array.isArray(body.work.rows) && Array.isArray(body.deals.rows) && Array.isArray(body.radar.rows));
     assert.ok(body.radar.rows.every(r => r.score >= 60 && r.score <= 99));
-    const prompts = await asJson(await json('GET', '/ai/quick-prompts'));
-    assert.equal(typeof prompts.body.llm, 'boolean');
+});
+
+test('property owner endpoint returns the owner of record and linked contacts', async () => {
+    const { rows: [county] } = await pool.query("SELECT county_id FROM ref.counties WHERE county_code = 'DUV'");
+    const { rows: [p] } = await pool.query(`INSERT INTO core.properties (county_id, parcel_raw, parcel_match, address_line1, state_code, metadata) VALUES ($1, $2, $2, '3 Owner St', 'FL', '{"county_owner_of_record":"OWNER LLC","owner_mailing":"9 Mail Rd, Tampa, FL, 33601"}'::jsonb) RETURNING property_id`, [county.county_id, `OWN${Date.now() % 100000}`]);
+    const { rows: [pe] } = await pool.query("INSERT INTO core.people (full_name, primary_phone, primary_email) VALUES ('Pat Owner', '(904) 555-0199', 'pat@example.test') RETURNING person_id");
+    await pool.query("INSERT INTO core.leads (property_id, person_id, first_source_code, status) VALUES ($1, $2, 'COUNTY', 'NEW')", [p.property_id, pe.person_id]);
+    const r = await asJson(await json('GET', `/properties/${p.property_id}/owner`));
+    assert.equal(r.status, 200);
+    assert.equal(r.body.ownerOfRecord, 'OWNER LLC');
+    assert.deepEqual(r.body.contacts[0].phones, ['(904) 555-0199']);
+    assert.deepEqual(r.body.contacts[0].emails, ['pat@example.test']);
+    assert.equal((await json('GET', '/properties/not-a-uuid/owner')).status, 400);
 });

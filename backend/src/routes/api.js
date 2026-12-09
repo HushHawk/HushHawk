@@ -149,6 +149,27 @@ apiRouter.get('/properties/:id', async (req, res) => {
     }
 });
 
+// Owner and contact details for one property: the county owner of record plus every person linked through a lead.
+apiRouter.get('/properties/:id/owner', async (req, res) => {
+    try {
+        if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(400).json({ error: 'Invalid property.' });
+        const { rows: [p] } = await pool.query('SELECT property_id, metadata FROM core.properties WHERE property_id = $1', [req.params.id]);
+        if (!p) return res.status(404).json({ error: 'Property not found' });
+        const { rows: people } = await pool.query(
+            `SELECT DISTINCT ON (pe.person_id) pe.person_id, pe.full_name, pe.primary_phone, pe.primary_email, pe.phones, pe.emails, pe.mailing_address, l.created_at AS linked_at
+             FROM core.leads l JOIN core.people pe ON pe.person_id = l.person_id WHERE l.property_id = $1 ORDER BY pe.person_id, l.created_at`, [p.property_id]);
+        const contacts = people.map(r => ({
+            personId: r.person_id, name: r.full_name, mailing: r.mailing_address || null,
+            phones: [...new Set([r.primary_phone, ...(Array.isArray(r.phones) ? r.phones.map(x => x && (x.formatted || x.raw || x.number || x)) : [])].filter(v => typeof v === 'string' && v.trim()))],
+            emails: [...new Set([r.primary_email, ...(Array.isArray(r.emails) ? r.emails.map(x => x && (x.address || x.email || x)) : [])].filter(v => typeof v === 'string' && v.includes('@')))]
+        }));
+        const meta = p.metadata || {};
+        res.json({ ownerOfRecord: meta.county_owner_of_record || null, ownerMailing: meta.owner_mailing || null, rollCheckedAt: meta.roll_checked_at || null, contacts });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // County and permanent identity never change here. A corrected parcel keeps the old value as a searchable alias.
 apiRouter.put('/properties/:id', async (req, res) => {
     const { id } = req.params;
@@ -5402,8 +5423,6 @@ apiRouter.get('/ai/quick-prompts', (req, res) => {
     }
     res.json({
         ok: true,
-        // whether a real AI model is connected (otherwise HawkAI answers from built-in rules)
-        llm: Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY),
         prompts: [
             { label: 'Missing Data Audit', query: 'Which leads are missing phone or email addresses?' },
             { label: 'Recent Audit Trail', query: 'Show me the audit trail and what changed recently' },
