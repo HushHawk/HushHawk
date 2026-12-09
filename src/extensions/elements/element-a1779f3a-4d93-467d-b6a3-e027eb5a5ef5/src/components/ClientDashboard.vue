@@ -18,7 +18,8 @@
           <button class="cx-btn" :class="{ sel: workTab === 'offer' }" @click="workTab = 'offer'">🏷 Offer Ready ({{ d.work.counts.offerReady }})</button>
         </div>
         <div v-if="workRows.length" class="cx-table-wrap cd-scroll">
-          <table class="cx-table">
+          <table class="cx-table cd-fixed">
+            <colgroup><col style="width:11%"><col style="width:17%"><col style="width:22%"><col style="width:16%"><col style="width:17%"><col style="width:17%"></colgroup>
             <thead><tr><th>Priority</th><th>Source</th><th>Lead / Property</th><th>Owner</th><th>Signal / Reason</th><th>Next Action</th></tr></thead>
             <tbody>
               <tr v-for="w in workRows" :key="w.id">
@@ -165,16 +166,22 @@ export default {
     },
     liveRows() { const f = this.d.liveData.feed || []; return this.liveFilter ? f.filter(r => r.code === this.liveFilter) : f; }
   },
-  async mounted() {
-    try {
-      const r = await fetch('/api/v1/dashboard/overview');
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || 'The dashboard could not be loaded.');
-      this.d = { ...EMPTY, ...j };
-    } catch (e) { this.error = e.message; }
-    this.loaded = true;
-  },
+  mounted() { this.load(); this.timer = setInterval(() => this.load(true), 120000); },
+  beforeUnmount() { clearInterval(this.timer); },
   methods: {
+    // One request for the whole dashboard; it gives up after 20 s and tries once more, so a busy page never leaves it stuck on Loading.
+    async load(quiet) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const ctrl = new AbortController(); const stop = setTimeout(() => ctrl.abort(), 20000);
+        try {
+          const r = await fetch('/api/v1/dashboard/overview', { signal: ctrl.signal });
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.error || 'The dashboard could not be loaded.');
+          this.d = { ...EMPTY, ...j }; this.error = ''; clearTimeout(stop); break;
+        } catch (e) { clearTimeout(stop); if (attempt === 1 && !quiet) this.error = e.name === 'AbortError' ? 'The dashboard took too long to load. It will try again shortly.' : e.message; }
+      }
+      this.loaded = true;
+    },
     go(path, e) { if (e) e.preventDefault(); this.$emit('navigate', path, e); },
     money(n) { n = Number(n) || 0; return n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'K' : '$' + n; },
     prioClass(p) { return p === 'Urgent' ? 'red' : p === 'High' ? 'orange' : 'yellow'; },
@@ -198,7 +205,12 @@ export default {
 .cd-tabs4 .cx-btn.sel:not(.red) { border-color: #f1c75b; }
 .cd-scroll { max-height: 230px; }
 .cd-scroll.short { max-height: 190px; }
-.cd-ellip { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cdash .cx-table { font-size: 12px; }
+.cdash .cx-table th, .cdash .cx-table td { padding: 7px 7px; }
+.cdash .cx-table .cx-chip { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+.cdash .cx-btn.sm { white-space: nowrap; padding: 5px 8px; }
+.cd-fixed { table-layout: fixed; } .cd-fixed td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cd-fixed .cx-chip { max-width: 100%; }
+.cd-ellip { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cd-src { white-space: nowrap; }
 .cd-deal-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
 .cd-dt { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 8px; padding: 8px 10px; border-radius: 9px; color: #fff; border: 1px solid transparent; }

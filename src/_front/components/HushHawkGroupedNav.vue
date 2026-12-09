@@ -48,8 +48,8 @@ export default {
 .sidebar nav.hh-groups { padding: 10px 8px 14px !important; display: flex !important; flex-direction: column !important; gap: 2px !important; }
 .sidebar nav.hh-groups .hh-group { display: flex; flex-direction: column; gap: 1px; margin-bottom: 6px; }
 .sidebar nav.hh-groups .hh-group-label {
-  font-family: Georgia, 'Times New Roman', serif; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
-  color: #4fa3e0; padding: 8px 10px 3px; line-height: 1.2;
+  font-family: Georgia, 'Times New Roman', serif; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase;
+  color: #4fa3e0; padding: 8px 10px 3px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .hushhawk-gold .sidebar nav.hh-groups a.hh-item,
 .sidebar nav.hh-groups a.hh-item {
