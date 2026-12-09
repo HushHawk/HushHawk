@@ -145,40 +145,9 @@
   <!-- Left Navigation Sidebar -->
   <aside class="sidebar">
     <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu">✕</button>
-    <a href="/home" class="brand" @click="handleNav('/home', $event)">
-      <span class="brand-icon" v-html="icons.logo"></span>
-      <strong>HUSHHAWK<br>INTELLIGENCE</strong>
-      <small>PEOPLE • PROPERTIES • PROSPERITY</small>
-    </a>
+    <a href="/home" class="brand hh-brand" @click="handleNav('/home', $event)"><img class="hh-brand-logo" src="/images/hushhawk-nexus-logo.png" alt="HushHawk Nexus Properties"></a>
 
-    <nav aria-label="HushHawk navigation">
-      <a
-        v-for="item in primaryNavigation"
-        :key="item.path"
-        :href="item.path"
-        :aria-current="item.path === '/home' ? 'page' : undefined"
-        :class="{ active: item.path === '/home' }"
-        @click="handleNav(item.path, $event)"
-      >
-        <span class="icon" v-html="icons[item.icon] || icons.house"></span>
-        {{ item.name }}
-      </a>
-
-      <details class="more-workspaces">
-        <summary>More Workspaces</summary>
-        <a
-          v-for="item in secondaryNavigation"
-          :key="item.path"
-          :href="item.path"
-          :aria-current="item.path === '/home' ? 'page' : undefined"
-          :class="{ active: item.path === '/home' }"
-          @click="handleNav(item.path, $event)"
-        >
-          <span class="icon" v-html="icons[item.icon] || icons.file"></span>
-          {{ item.name }}
-        </a>
-      </details>
-    </nav>
+    <HushHawkGroupedNav active-path="/home" @navigate="(p, e) => handleNav(p, e)" />
 
     <!-- Sidebar Quick Logout Button -->
     <div class="sidebar-logout-section" style="display: flex !important; justify-content: center !important; align-items: center !important; width: 100% !important; box-sizing: border-box !important;">
@@ -204,6 +173,7 @@
   </aside>
 
   <main class="command">
+  <HushHawkBrandBar active-path="/home" />
     <div class="dashboard-columns">
       <div class="dashboard-main">
         <header class="dashboard-heading">
@@ -785,7 +755,10 @@
 </section>
 </template>
 <script>
+import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
+import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
+import '@/assets/css/hushhawk-client.css';
 import {computed,ref,onMounted,onBeforeUnmount} from 'vue';
 import CountyMap from './components/CountyMap.vue';
 import LeadConversationDesk from './components/LeadConversationDesk.vue';
@@ -796,7 +769,7 @@ import HushHawkNotificationDropdown from '@/_front/components/HushHawkNotificati
 import { useNotifications } from '@/_common/use/useNotifications.js';
 import { icons } from '../../element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/icons.js';
 import { navigation } from '../../element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/navigation.js';
-export default {components:{HushHawkThemeToggle,CountyMap,LeadConversationDesk,ExecutiveOutreachActions,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
+export default {components:{HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,CountyMap,LeadConversationDesk,ExecutiveOutreachActions,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
 const uid=computed(()=>props.uid||'dashboard');
 const isEditing=computed(()=>{return false;});
 const navOpen=ref(false);

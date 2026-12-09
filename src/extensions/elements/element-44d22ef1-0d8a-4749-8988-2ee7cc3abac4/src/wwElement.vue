@@ -4,8 +4,8 @@
  <div v-if="navOpen" class="sidebar-backdrop" @click="navOpen = false"></div>
  <aside class="sidebar">
   <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu">✕</button>
-  <a href="/home" class="brand" @click="handleNav('/home', $event)"><span class="brand-icon" v-html="icons.logo"></span><strong>HUSHHAWK<br>INTELLIGENCE</strong><small>PEOPLE • PROPERTIES • PROSPERITY</small></a>
-  <nav aria-label="HushHawk navigation"><a v-for="(item,i) in navigation.slice(0,11)" :key="item.path" :href="item.path" :class="{active:item.name==='Seller Leads'}" @click="handleNav(item.path, $event)"><span class="icon" v-html="icons[item.icon] || icons.house"></span>{{item.name}}</a><details class="more-workspaces" open><summary>More Workspaces</summary><a v-for="item in navigation.slice(11)" :key="item.path" :href="item.path" :class="{active:item.name==='Seller Leads'}" @click="handleNav(item.path, $event)"><span class="icon" v-html="icons[item.icon] || icons.file"></span>{{item.name}}</a></details></nav>
+  <a href="/home" class="brand hh-brand" @click="handleNav('/home', $event)"><img class="hh-brand-logo" src="/images/hushhawk-nexus-logo.png" alt="HushHawk Nexus Properties"></a>
+  <HushHawkGroupedNav active-path="/seller-leads" @navigate="(p, e) => handleNav(p, e)" />
   
   <!-- Sidebar Quick Logout Button -->
   <div class="sidebar-logout-section" style="display: flex !important; justify-content: center !important; align-items: center !important; width: 100% !important; box-sizing: border-box !important;">
@@ -25,10 +25,9 @@
       <span style="margin: 0 !important; text-align: center !important; display: inline-block !important; line-height: 1 !important;">Log Out</span>
     </button>
   </div>
-
-  <div class="brand-bottom"><p>“REAL ESTATE<br>CREATES FREEDOM.”</p><span>HUSHHAWK • BUILT TO CLOSE</span><small>HushHawk Property Intelligence</small></div>
- </aside>
+</aside>
  <main class="workspace">
+  <HushHawkBrandBar active-path="/seller-leads" />
   <div class="topbar">
     <button class="mobile-menu" @click="!isEditing&&(navOpen=!navOpen)" :aria-expanded="navOpen">
       <span v-html="icons.sliders"></span>
@@ -267,6 +266,8 @@
 </section>
 </template>
 <script>
+import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
+import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
 import "@/assets/css/hushhawk-gold.css";
 import {ref,reactive,computed,watch,nextTick,onMounted,onBeforeUnmount} from 'vue';
@@ -275,7 +276,7 @@ import HushHawkNotificationDropdown from '@/_front/components/HushHawkNotificati
 import { useNotifications } from '@/_common/use/useNotifications.js';
 import {sampleLeads,navigation,iconDefaults} from './data.js';
 import { icons as masterIcons } from '../../element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/icons.js';
-export default {components:{HushHawkThemeToggle,CountyMap,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
+export default {components:{HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,CountyMap,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
 const uid=computed(()=>props.uid||'seller-leads');
 const isEditing=computed(()=>{return false;});
 const {getIcon}=wwLib.useIcons();const icons=ref({ ...masterIcons });let iconVersion=0;

@@ -5311,6 +5311,8 @@ apiRouter.get('/ai/quick-prompts', (req, res) => {
     }
     res.json({
         ok: true,
+        // whether a real AI model is connected (otherwise HawkAI answers from built-in rules)
+        llm: Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY),
         prompts: [
             { label: 'Missing Data Audit', query: 'Which leads are missing phone or email addresses?' },
             { label: 'Recent Audit Trail', query: 'Show me the audit trail and what changed recently' },
