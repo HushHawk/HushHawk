@@ -758,7 +758,7 @@
 import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
 import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
-import '@/assets/css/hushhawk-client.css';
+import '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/hushhawk-client.css';
 import {computed,ref,onMounted,onBeforeUnmount} from 'vue';
 import CountyMap from './components/CountyMap.vue';
 import LeadConversationDesk from './components/LeadConversationDesk.vue';

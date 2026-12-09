@@ -81,3 +81,10 @@
 
 @media (max-width: 1100px) { .cx-row { grid-template-columns: 1fr !important; } }
 @media (max-width: 640px) { .cx-kpi + .cx-kpi { border-left: 0; } .cx-head h2 { font-size: 20px; } }
+
+/* light (white) panels, as in the client's lower rows */
+.cx-panel.light { background: #f7f9fd; border-color: #c9d5e8; color: #13213a; box-shadow: 0 0 14px rgba(28, 110, 225, .12); }
+.cx-panel.light .cx-head h3 { color: #0c1a33; } .cx-panel.light .cx-head p { color: #4a5a75; }
+.cx-panel.light .cx-empty { color: #4a5a75; border-color: #b9c7dd; } .cx-panel.light .cx-empty b { color: #13213a; }
+.cx-panel.light .cx-list li { color: #13213a; } .cx-panel.light .cx-muted { color: #5b6b86; }
+.cx-panel.light .cx-chip.gray { background: #e3e9f3; color: #13213a; }

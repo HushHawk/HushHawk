@@ -172,7 +172,7 @@
       </div>
 
       <!-- Hero Header Banner with Jacksonville Skyline -->
-      <header v-if="activeSectionKey !== 'properties'" class="hero" :style="heroStyle">
+      <header v-if="activeSectionKey !== 'properties' && !clientDesignSections.includes(activeSectionKey)" class="hero" :style="heroStyle">
         <div class="hero-copy">
           <div class="breadcrumbs">
             <span>HushHawk Command Center</span>
@@ -263,10 +263,10 @@
 import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
 import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
-import '@/assets/css/hushhawk-client.css';
+import '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/hushhawk-client.css';
 import "@/assets/css/hushhawk-gold.css";
 import { icons } from './icons.js';
-import { navigation } from './navigation.js';
+import { navigation, DERIVED_ACCESS } from './navigation.js';
 
 // Dedicated Views
 import PropertiesView from './views/PropertiesView.vue';
@@ -366,6 +366,8 @@ export default {
     return {
       icons,
       navigation,
+      // pages rebuilt to the client's Dec 2026 layout: they carry their own title bar, so the old banner is hidden
+      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center'],
       navOpen: false,
       searchQuery: '',
       isQuickAddOpen: false,
@@ -415,10 +417,8 @@ export default {
       if (!perms.length) {
         return this.navigation;
       }
-      return this.navigation.filter(item => {
-        const key = item.path.replace('/', '');
-        return perms.includes(item.path) || perms.includes(key);
-      });
+      const has = p => perms.includes(p) || perms.includes(p.replace('/', ''));
+      return this.navigation.filter(item => has(item.path) || (DERIVED_ACCESS[item.path] || []).some(has));
     },
     primaryNavigation() {
       const auth = this.authorizedNavigation;
@@ -436,7 +436,8 @@ export default {
       if (!Array.isArray(perms) || !perms.length) return true;
       const path = this.activePath;
       const key = this.activeSectionKey;
-      return perms.includes(path) || perms.includes('/' + key) || perms.includes(key);
+      const has = p => perms.includes(p) || perms.includes(p.replace('/', ''));
+      return has(path) || has('/' + key) || (DERIVED_ACCESS['/' + key] || []).some(has);
     },
     firstAuthorizedPath() {
       const auth = this.authorizedNavigation;
@@ -638,7 +639,9 @@ export default {
     }
   },
   mounted() {
-    this.updateDocumentTitle(this.selectedSection);
+    this.updateDocumentTitle(this.selectedSection || this.activeSectionKey);
+    // The page loader sets its own title after the shell mounts; set ours again once it has.
+    setTimeout(() => this.updateDocumentTitle(this.selectedSection || this.activeSectionKey), 1200);
     if (typeof window !== 'undefined') {
       window.addEventListener('popstate', () => {
         const pathSec = window.location.pathname.replace(/^\//, '');

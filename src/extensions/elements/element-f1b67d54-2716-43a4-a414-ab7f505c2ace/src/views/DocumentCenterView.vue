@@ -179,7 +179,7 @@ export default {
 .dc-title-text p { margin: 2px 0 0; color: #dbe5f5; font-size: 14px; font-weight: 600; }
 .dc-title-actions { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; }
 .dc-kpis .cx-kpi-ico { font-size: 30px; }
-.dc-main { grid-template-columns: minmax(220px, .9fr) minmax(0, 3fr) minmax(260px, 1.1fr); }
+.dc-main { grid-template-columns: minmax(250px, 1fr) minmax(0, 3fr) minmax(260px, 1.1fr); }
 .dc-library { background: #f4f6fb; border-color: #c9d5e8; }
 .dc-library .cx-head h3 { color: #0c1a33; }
 .dc-folders { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }

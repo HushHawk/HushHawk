@@ -21,5 +21,17 @@ export const navigation = [
   { name: 'Automations', icon: 'zap', path: '/automations' },
   { name: 'Facebook Leads', icon: 'megaphone', path: '/facebook-leads' },
   { name: 'Direct Mail', icon: 'mail', path: '/direct-mail' },
-  { name: 'Deal Analyzer', icon: 'calculator', path: '/deal-analyzer' }
+  { name: 'Deal Analyzer', icon: 'calculator', path: '/deal-analyzer' },
+  { name: 'HawkAI', icon: 'zap', path: '/hawkai' },
+  { name: 'Digital Intelligence & Growth', icon: 'megaphone', path: '/digital-intelligence' },
+  { name: 'Video Meetings', icon: 'calendar', path: '/video-meetings' },
+  { name: 'Document Center', icon: 'file', path: '/document-center' }
 ];
+
+// New sections a role can open when it already has the older section they grew out of.
+export const DERIVED_ACCESS = {
+  '/hawkai': ['/home'],
+  '/digital-intelligence': ['/facebook-leads', '/marketing'],
+  '/video-meetings': ['/calendar', '/communications'],
+  '/document-center': ['/vault', '/properties', '/contracts']
+};
