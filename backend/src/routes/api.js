@@ -4897,6 +4897,97 @@ apiRouter.get('/dashboard/metrics', async (req, res) => {
 });
 
 // ============================================================================
+// Dashboard overview for the client's Dec 2026 layout: one call, real data only.
+// ============================================================================
+const PILLAR_NAMES = { FC: 'Foreclosure', PFC: 'Pre-Foreclosure', TAX: 'Tax Delinquent', TCERT: 'Tax Certificate', TDEED: 'Tax Deed', CODE: 'Code Violation', PRB: 'Probate',
+    INH: 'Inherited Property', VAC: 'Vacant', ML: 'Municipal Lien', EVI: 'Eviction', DIV: 'Divorce', ABS: 'Absentee Owner', OOS: 'Out-of-State Owner' };
+const pillarName = c => PILLAR_NAMES[c] || c;
+
+apiRouter.get('/dashboard/overview', async (req, res) => {
+    try {
+        const [props, deals, leads, followUps, threads, events, radar] = await Promise.all([
+            pool.query(`SELECT count(*)::int AS total, coalesce(sum(assessed_value), 0) AS value FROM core.properties`),
+            pool.query(`SELECT id, code, address, city, state, milestone_index, closing_date, created_at, coalesce(days_in_stage, 0) AS days_in_stage
+                        FROM crm.deal_funnel ORDER BY milestone_index DESC, created_at DESC`),
+            pool.query(`SELECT l.lead_id, l.status, l.created_at, l.first_source_code, coalesce(s.source_name, l.first_source_code, 'Unknown') AS source,
+                               pe.full_name, pe.primary_phone, pe.primary_email, p.address_line1, p.city,
+                               coalesce((SELECT array_agg(DISTINCT e.pillar_code) FROM core.pillar_events e WHERE e.property_id = l.property_id AND e.verification_status <> 'REJECTED'), '{}') AS pillars
+                        FROM core.leads l LEFT JOIN core.people pe ON pe.person_id = l.person_id
+                        LEFT JOIN core.properties p ON p.property_id = l.property_id
+                        LEFT JOIN ref.lead_sources s ON s.source_code = l.first_source_code
+                        WHERE l.lead_kind IN ('SELLER', 'NEEDS_REVIEW') ORDER BY l.created_at DESC LIMIT 300`),
+            pool.query(`SELECT count(*)::int AS n FROM core.tasks WHERE coalesce(is_completed, false) = false`).catch(() => ({ rows: [{ n: 0 }] })),
+            pool.query(`SELECT platform_id, count(*)::int AS threads, coalesce(sum(unread_count), 0)::int AS unread FROM core.conversation_desk_threads GROUP BY platform_id`),
+            pool.query(`SELECT e.pillar_code, coalesce(e.event_date::timestamptz, e.created_at) AS at, p.address_line1, p.city
+                        FROM core.pillar_events e JOIN core.properties p USING (property_id)
+                        WHERE e.verification_status <> 'REJECTED' ORDER BY coalesce(e.event_date::timestamptz, e.created_at) DESC LIMIT 200`),
+            pool.query(`SELECT p.property_id, p.address_line1, p.city, array_agg(DISTINCT e.pillar_code) AS pillars, max(coalesce(e.event_date::timestamptz, e.created_at)) AS latest
+                        FROM core.pillar_events e JOIN core.properties p USING (property_id)
+                        WHERE e.verification_status IN ('CONFIRMED', 'POSSIBLE') GROUP BY p.property_id, p.address_line1, p.city
+                        ORDER BY count(DISTINCT e.pillar_code) DESC, max(coalesce(e.event_date::timestamptz, e.created_at)) DESC LIMIT 50`)
+        ]);
+        const D = deals.rows; const now = Date.now();
+        const in30 = d => d.closing_date && new Date(d.closing_date).getTime() - now <= 30 * 86400000 && new Date(d.closing_date).getTime() >= now - 86400000;
+        const open = D.filter(d => d.milestone_index < 11);
+        const contractStage = D.filter(d => d.milestone_index >= 4 && d.milestone_index < 6);
+        const escrow = D.filter(d => d.milestone_index >= 6 && d.milestone_index < 8);
+        const title = D.filter(d => d.milestone_index >= 8 && d.milestone_index < 11);
+        const closingSoon = open.filter(in30);
+        const stalled = open.filter(d => d.milestone_index >= 4 && Number(d.days_in_stage) >= 14);
+        const stageOf = m => m >= 11 ? 'Closed' : m >= 8 ? 'In Title' : m >= 6 ? 'In Escrow' : m >= 4 ? 'Under Contract' : 'Pipeline';
+        const steps = m => [{ name: 'Contract', done: m >= 4 }, { name: 'Earnest', done: m >= 6 }, { name: 'Inspection', done: m >= 7 }, { name: 'Title', done: m >= 9 }, { name: 'Closing', done: m >= 11 }];
+
+        // Work these first: newest sellers, most signals first. Priority is a plain rule, shown so the team can trust it.
+        const nextAction = src => /mail|email/i.test(src) ? 'Reply' : /sms|text/i.test(src) ? 'Send Text' : /call|phone|voice/i.test(src) ? 'Return Call' : /direct mail|mail/i.test(src) ? 'Send Offer' : 'Contact Now';
+        const work = leads.rows.map(l => {
+            const ageH = (now - new Date(l.created_at).getTime()) / 3600000;
+            const pillars = l.pillars || [];
+            const priority = pillars.length >= 2 || ageH <= 48 ? 'Urgent' : String(l.status).toUpperCase() === 'NEW' ? 'High' : 'Medium';
+            return { id: l.lead_id, priority, source: l.source, lead: l.address_line1 || l.primary_email || l.primary_phone || '—', city: l.city || '',
+                owner: l.full_name || '—', signals: pillars.map(pillarName), status: l.status, nextAction: nextAction(l.source), createdAt: l.created_at };
+        });
+        const rank = { Urgent: 0, High: 1, Medium: 2 };
+        work.sort((a, b) => rank[a.priority] - rank[b.priority] || new Date(b.createdAt) - new Date(a.createdAt));
+
+        const byPillar = {}; events.rows.forEach(e => { byPillar[e.pillar_code] = (byPillar[e.pillar_code] || 0) + 1; });
+        const platform = id => threads.rows.find(r => r.platform_id === id) || { threads: 0, unread: 0 };
+        res.json({
+            kpis: {
+                totalProperties: props.rows[0].total, activeDeals: open.filter(d => d.milestone_index >= 1).length, underContract: contractStage.length,
+                inEscrow: escrow.length, inTitle: title.length, closing30: closingSoon.length, totalValue: Number(props.rows[0].value) || 0, totalEquity: null
+            },
+            work: {
+                counts: { actNow: work.filter(w => w.priority !== 'Medium').length, newLeads: work.filter(w => String(w.status).toUpperCase() === 'NEW').length,
+                    followUps: followUps.rows[0].n, offerReady: work.filter(w => /OFFER/i.test(w.status)).length },
+                rows: work.slice(0, 40)
+            },
+            deals: {
+                counts: { inEscrow: escrow.length, inTitle: title.length, underContract: contractStage.length, closingSoon: closingSoon.length, stalled: stalled.length },
+                rows: open.filter(d => d.milestone_index >= 4).slice(0, 12).map(d => ({ id: d.id, address: d.address, city: `${d.city || ''}${d.state ? ', ' + d.state : ''}`,
+                    status: stageOf(d.milestone_index), steps: steps(d.milestone_index), targetClose: d.closing_date }))
+            },
+            messages: {
+                email: platform('email'), text: platform('podio'), calls: platform('smrtphone'),
+                total: threads.rows.reduce((s, r) => s + r.threads, 0), unread: threads.rows.reduce((s, r) => s + r.unread, 0)
+            },
+            liveData: {
+                total: events.rows.length, byPillar: Object.entries(byPillar).map(([code, n]) => ({ code, name: pillarName(code), count: n })).sort((a, b) => b.count - a.count),
+                feed: events.rows.slice(0, 20).map(e => ({ code: e.pillar_code, label: pillarName(e.pillar_code), address: e.address_line1 || '—', city: e.city || '', at: e.at }))
+            },
+            radar: {
+                highPriority: radar.rows.filter(r => r.pillars.length >= 2).length, multipleSignals: radar.rows.filter(r => r.pillars.length >= 2).length,
+                newMatches: radar.rows.filter(r => r.latest && now - new Date(r.latest).getTime() <= 30 * 86400000).length, total: radar.rows.length,
+                // Signal score: 60 + 12 for each distinct recorded signal, capped at 99. It only reflects recorded signals.
+                rows: radar.rows.slice(0, 12).map(r => ({ id: r.property_id, address: r.address_line1 || '—', city: r.city || '', signals: r.pillars.map(pillarName), score: Math.min(99, 60 + 12 * r.pillars.length) }))
+            }
+        });
+    } catch (err) {
+        console.error('[Dashboard overview]', err.message);
+        res.status(500).json({ error: 'The dashboard could not be loaded.' });
+    }
+});
+
+// ============================================================================
 // System Settings API
 // ============================================================================
 const SETTINGS_SECTIONS = ['general', 'underwriting'];
@@ -5311,6 +5402,8 @@ apiRouter.get('/ai/quick-prompts', (req, res) => {
     }
     res.json({
         ok: true,
+        // whether a real AI model is connected (otherwise HawkAI answers from built-in rules)
+        llm: Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY),
         prompts: [
             { label: 'Missing Data Audit', query: 'Which leads are missing phone or email addresses?' },
             { label: 'Recent Audit Trail', query: 'Show me the audit trail and what changed recently' },

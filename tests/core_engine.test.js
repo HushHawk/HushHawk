@@ -957,3 +957,15 @@ test('email attachments: placeholders are tidied, files are kept, and only attac
     const desk = await asJson(await json('GET', `/lead-desk/threads/${thread}`));
     assert.equal(desk.body.messages[0].attachments[0].name, 'photo.jpg');
 });
+
+test('dashboard overview returns the client layout sections from real data', async () => {
+    const { status, body } = await asJson(await json('GET', '/dashboard/overview'));
+    assert.equal(status, 200, JSON.stringify(body));
+    for (const k of ['kpis', 'work', 'deals', 'messages', 'liveData', 'radar']) assert.ok(body[k], `${k} is present`);
+    assert.equal(typeof body.kpis.totalProperties, 'number');
+    assert.equal(body.kpis.totalEquity, null, 'equity is not invented');
+    assert.ok(Array.isArray(body.work.rows) && Array.isArray(body.deals.rows) && Array.isArray(body.radar.rows));
+    assert.ok(body.radar.rows.every(r => r.score >= 60 && r.score <= 99));
+    const prompts = await asJson(await json('GET', '/ai/quick-prompts'));
+    assert.equal(typeof prompts.body.llm, 'boolean');
+});
