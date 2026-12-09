@@ -160,7 +160,8 @@
       </div>
     </div>
   </div>
-  <div class="seller-content">
+  <SellerLeadsClient v-if="!classicView" @navigate="p => handleNav(p)" @add="openModal('add')" @import="openModal('import')" />
+  <div v-if="classicView" class="seller-content">
   <header class="hero" :style="heroStyle"><div class="hero-copy"><h1>Seller Leads</h1><p>Find Motivated Sellers. Create Opportunities. Change Lives.</p><div class="principles"><span><i class="icon" v-html="icons.handshake"></i> PEOPLE</span><span><i class="icon" v-html="icons.house"></i> PROPERTIES</span><span><i class="icon" v-html="icons.chart"></i> PROSPERITY</span></div></div><div class="jacksonville"><strong>Jacksonville</strong><span>WHOLESALE REAL ESTATE OPPORTUNITIES</span></div><div class="motto">BIGGER<br>DEALS<br>BRIGHTER<br>TOMORROWS.</div></header>
   <div class="kpi-row"><button v-for="(metric,i) in metrics" :key="metric.label" class="kpi" @click="metricAction(i)"><span class="kpi-icon" :class="{golden:i===6}" v-html="icons[metric.icon]"></span><div><span>{{metric.label}}</span><strong>{{metric.value}}</strong><small>↑ {{metric.change}}</small></div></button><div class="skyline-tail" :style="heroStyle"></div></div>
   <div class="mode-bar"><span>HUSHHAWK CANONICAL TRUTH · Active Wholesale Pipeline · AWS RDS PostgreSQL Live</span><div><button :class="{active:mode==='live'}" @click="setMode('live')">Live Pipeline</button><button :class="{active:mode==='saved'}" @click="setMode('saved')">Saved Leads</button></div></div>
@@ -268,6 +269,8 @@
 <script>
 import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
 import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
+import SellerLeadsClient from './components/SellerLeadsClient.vue';
+import '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/hushhawk-client.css';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
 import "@/assets/css/hushhawk-gold.css";
 import {ref,reactive,computed,watch,nextTick,onMounted,onBeforeUnmount} from 'vue';
@@ -276,7 +279,7 @@ import HushHawkNotificationDropdown from '@/_front/components/HushHawkNotificati
 import { useNotifications } from '@/_common/use/useNotifications.js';
 import {sampleLeads,navigation,iconDefaults} from './data.js';
 import { icons as masterIcons } from '../../element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/icons.js';
-export default {components:{HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,CountyMap,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
+export default {components:{SellerLeadsClient,HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,CountyMap,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
 const uid=computed(()=>props.uid||'seller-leads');
 const isEditing=computed(()=>{return false;});
 const {getIcon}=wwLib.useIcons();const icons=ref({ ...masterIcons });let iconVersion=0;
@@ -593,7 +596,7 @@ async function keepOffer(){
     offerNotice.value='Worksheet kept on this page · no offer sent';
   }
 }
-return{kindFilter,KIND_LABEL,kindOf,changeKind,uid,isEditing,icons,navigation,navOpen,heroStyle,mode,metrics,tabs,columns,statuses,query,stage,statusFilter,sourceFilter,zipFilter,sortKey,sortAscending,extraFilters,checked,filtered,selected,selectedIndex,photoUrl,photoFailed,availableSources,sourceChart,donutGradient,allChecked,number,money,dateLabel,statusClass,initials,guard,handleNav,resetFilters,setMode,setStage,metricAction,sortBy,selectLead,stepLead,toggleRow,toggleAll,changeStatus,onZip,chooseSource,firstName,messages,smsInput,smsDraft,draftNotice,focusDraft,keepDraft,modal,modalTitle,modalBox,closeButton,openModal,closeModal,modalKeys,newLead,addPreview,sourceNames,tagDraft,addTag,emailSubject,emailDraft,emailNotice,keepEmail,offerValues,offerMAO,offerNotice,keepOffer,rows,isQuickAddOpen,isNotifOpen,currentTime,notifications,unreadCount,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout,importBatchName,importSourceCode,importDataText,importNotice,isImporting,submitBulkImport,isRefreshing,refreshLeads};
+return{classicView:typeof window!=='undefined'&&/[?&]classic=1/.test(window.location.search),kindFilter,KIND_LABEL,kindOf,changeKind,uid,isEditing,icons,navigation,navOpen,heroStyle,mode,metrics,tabs,columns,statuses,query,stage,statusFilter,sourceFilter,zipFilter,sortKey,sortAscending,extraFilters,checked,filtered,selected,selectedIndex,photoUrl,photoFailed,availableSources,sourceChart,donutGradient,allChecked,number,money,dateLabel,statusClass,initials,guard,handleNav,resetFilters,setMode,setStage,metricAction,sortBy,selectLead,stepLead,toggleRow,toggleAll,changeStatus,onZip,chooseSource,firstName,messages,smsInput,smsDraft,draftNotice,focusDraft,keepDraft,modal,modalTitle,modalBox,closeButton,openModal,closeModal,modalKeys,newLead,addPreview,sourceNames,tagDraft,addTag,emailSubject,emailDraft,emailNotice,keepEmail,offerValues,offerMAO,offerNotice,keepOffer,rows,isQuickAddOpen,isNotifOpen,currentTime,notifications,unreadCount,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout,importBatchName,importSourceCode,importDataText,importNotice,isImporting,submitBulkImport,isRefreshing,refreshLeads};
 }};
 </script>
 <style scoped>
