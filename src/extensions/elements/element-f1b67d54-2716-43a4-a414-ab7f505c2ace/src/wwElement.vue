@@ -292,6 +292,8 @@ import VaultView from './views/VaultView.vue';
 import HawkAIView from './views/HawkAIView.vue';
 import PropertiesClientView from './views/PropertiesClientView.vue';
 import SkipBuddyView from './views/SkipBuddyView.vue';
+import CountyOpsView from './views/CountyOpsView.vue';
+import DealAnalyzerClientView from './views/DealAnalyzerClientView.vue';
 import DigitalIntelligenceView from './views/DigitalIntelligenceView.vue';
 import VideoMeetingsView from './views/VideoMeetingsView.vue';
 import DocumentCenterView from './views/DocumentCenterView.vue';
@@ -336,6 +338,8 @@ export default {
     HawkAIView,
     PropertiesClientView,
     SkipBuddyView,
+    CountyOpsView,
+    DealAnalyzerClientView,
     DigitalIntelligenceView,
     VideoMeetingsView,
     DocumentCenterView,
@@ -371,7 +375,7 @@ export default {
       icons,
       navigation,
       // pages rebuilt to the client's Dec 2026 layout: they carry their own title bar, so the old banner is hidden
-      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing'],
+      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer'],
       navOpen: false,
       searchQuery: '',
       isQuickAddOpen: false,
@@ -505,7 +509,7 @@ export default {
         'dispositions': 'DispositionsView',
         'cash-buyers': 'CashBuyersView',
         'marketing': 'MarketingView',
-        'county-data': 'CountyDataView',
+        'county-data': classic ? 'CountyDataView' : 'CountyOpsView',
         'skip-tracing': classic ? 'SkipTracingView' : 'SkipBuddyView',
         'contracts': 'ContractsView',
         'follow-ups': 'FollowUpsView',
@@ -519,7 +523,7 @@ export default {
         'automations': 'AutomationsView',
         'facebook-leads': 'FacebookLeadsView',
         'direct-mail': 'DirectMailView',
-        'deal-analyzer': 'DealAnalyzerView',
+        'deal-analyzer': classic ? 'DealAnalyzerView' : 'DealAnalyzerClientView',
         'hawkai': 'HawkAIView',
         'digital-intelligence': 'DigitalIntelligenceView',
         'video-meetings': 'VideoMeetingsView',
