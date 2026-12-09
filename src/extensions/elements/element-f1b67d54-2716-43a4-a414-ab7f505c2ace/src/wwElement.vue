@@ -290,6 +290,7 @@ import DealAnalyzerView from './views/DealAnalyzerView.vue';
 import TeamView from './views/TeamView.vue';
 import VaultView from './views/VaultView.vue';
 import HawkAIView from './views/HawkAIView.vue';
+import PropertiesClientView from './views/PropertiesClientView.vue';
 import DigitalIntelligenceView from './views/DigitalIntelligenceView.vue';
 import VideoMeetingsView from './views/VideoMeetingsView.vue';
 import DocumentCenterView from './views/DocumentCenterView.vue';
@@ -332,6 +333,7 @@ export default {
     HushHawkGroupedNav,
     HushHawkBrandBar,
     HawkAIView,
+    PropertiesClientView,
     DigitalIntelligenceView,
     VideoMeetingsView,
     DocumentCenterView,
@@ -494,8 +496,9 @@ export default {
       return '/' + this.activeSectionKey;
     },
     currentViewComponent() {
+      const classic = typeof window !== 'undefined' && /[?&]classic=1/.test(window.location.search);
       const map = {
-        'properties': 'PropertiesView',
+        'properties': classic ? 'PropertiesView' : 'PropertiesClientView',
         'vault': 'VaultView',
         'dispositions': 'DispositionsView',
         'cash-buyers': 'CashBuyersView',
