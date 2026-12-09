@@ -980,3 +980,20 @@ test('property owner endpoint returns the owner of record and linked contacts', 
     assert.deepEqual(r.body.contacts[0].emails, ['pat@example.test']);
     assert.equal((await json('GET', '/properties/not-a-uuid/owner')).status, 400);
 });
+
+
+test('SkipBuddy candidates show contact status, and queuing twice does not duplicate', async () => {
+    const { rows: [county] } = await pool.query("SELECT county_id FROM ref.counties WHERE county_code = 'DUV'");
+    const { rows: [p] } = await pool.query(`INSERT INTO core.properties (county_id, parcel_raw, parcel_match, address_line1, state_code, metadata) VALUES ($1, $2, $2, '4 Trace Ave', 'FL', '{"county_owner_of_record":"TRACE OWNER"}'::jsonb) RETURNING property_id`, [county.county_id, `TRC${Date.now() % 100000}`]);
+    const r = await asJson(await json('GET', '/skip-tracing/candidates'));
+    assert.equal(r.status, 200);
+    const rec = r.body.records.find(x => x.propertyId === p.property_id);
+    assert.equal(rec.contactStatus, 'Missing'); assert.deepEqual(rec.missing, ['Phone', 'Email']); assert.equal(rec.owner, 'TRACE OWNER');
+    assert.ok(r.body.counties.some(c => c.code === 'DUV'));
+    await json('POST', '/county-records/push-to-skip-trace', { recordIds: [p.property_id] });
+    await json('POST', '/county-records/push-to-skip-trace', { recordIds: [p.property_id] });
+    const { rows } = await pool.query("SELECT count(*)::int n FROM core.leads WHERE property_id = $1 AND status = 'QUEUED_FOR_SKIP_TRACE'", [p.property_id]);
+    assert.equal(rows[0].n, 1, 'queued once');
+    const again = await asJson(await json('GET', '/skip-tracing/candidates'));
+    assert.equal(again.body.records.find(x => x.propertyId === p.property_id).queued, true);
+});

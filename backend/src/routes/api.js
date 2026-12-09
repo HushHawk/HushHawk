@@ -3451,6 +3451,44 @@ apiRouter.get('/skip-tracing/queue-export', async (req, res, next) => {
     }
 });
 
+// SkipBuddy candidates: every property with its owner of record, recorded signals and whether we already hold a phone and email.
+apiRouter.get('/skip-tracing/candidates', async (req, res) => {
+    try {
+        const county = typeof req.query.county === 'string' && /^[A-Z]{2,5}$/.test(req.query.county) ? req.query.county : null;
+        const pillar = typeof req.query.pillar === 'string' && /^[A-Z]{2,6}$/.test(req.query.pillar) ? req.query.pillar : null;
+        const days = Math.max(0, Math.min(3650, Number(req.query.days) || 0));
+        const { rows } = await pool.query(
+            `SELECT p.property_id, p.address_line1, p.city, p.state_code, p.postal_code, p.parcel_raw, p.metadata, p.created_at, c.county_code, c.county_name,
+                    coalesce((SELECT array_agg(DISTINCT e.pillar_code) FROM core.pillar_events e WHERE e.property_id = p.property_id AND e.verification_status <> 'REJECTED'), '{}') AS pillars,
+                    (SELECT max(coalesce(e.event_date::timestamptz, e.created_at)) FROM core.pillar_events e WHERE e.property_id = p.property_id) AS last_signal,
+                    (SELECT bool_or(pe.primary_phone IS NOT NULL AND pe.primary_phone <> '') FROM core.leads l JOIN core.people pe ON pe.person_id = l.person_id WHERE l.property_id = p.property_id) AS has_phone,
+                    (SELECT bool_or(pe.primary_email IS NOT NULL AND pe.primary_email <> '') FROM core.leads l JOIN core.people pe ON pe.person_id = l.person_id WHERE l.property_id = p.property_id) AS has_email,
+                    (SELECT max(pe.updated_at) FROM core.leads l JOIN core.people pe ON pe.person_id = l.person_id WHERE l.property_id = p.property_id AND (pe.primary_phone IS NOT NULL OR pe.primary_email IS NOT NULL)) AS contact_updated,
+                    EXISTS (SELECT 1 FROM core.leads l WHERE l.property_id = p.property_id AND l.status = 'QUEUED_FOR_SKIP_TRACE') AS queued
+             FROM core.properties p JOIN ref.counties c ON c.county_id = p.county_id
+             WHERE ($1::text IS NULL OR c.county_code = $1)
+               AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM core.pillar_events e WHERE e.property_id = p.property_id AND e.pillar_code = $2))
+               AND ($3::int = 0 OR p.created_at >= now() - make_interval(days => $3::int) OR EXISTS (SELECT 1 FROM core.pillar_events e WHERE e.property_id = p.property_id AND coalesce(e.event_date::timestamptz, e.created_at) >= now() - make_interval(days => $3::int)))
+             ORDER BY p.created_at DESC LIMIT 2000`, [county, pillar, days]);
+        const staleBefore = Date.now() - 90 * 86400000;
+        const records = rows.map(r => {
+            const missing = [!r.has_phone && 'Phone', !r.has_email && 'Email'].filter(Boolean);
+            const stale = !missing.length && r.contact_updated && new Date(r.contact_updated).getTime() < staleBefore;
+            return {
+                propertyId: r.property_id, address: r.address_line1 || r.parcel_raw, city: [r.city, r.state_code, r.postal_code].filter(Boolean).join(', '),
+                county: r.county_name || r.county_code, countyCode: r.county_code, parcel: r.parcel_raw,
+                owner: (r.metadata || {}).county_owner_of_record || null, signals: r.pillars || [],
+                contactStatus: missing.length === 2 ? 'Missing' : missing.length ? 'Partial' : stale ? 'Need Refresh' : 'Current',
+                missing, lastTraced: r.contact_updated, queued: r.queued
+            };
+        });
+        const { rows: counties } = await pool.query('SELECT county_code AS code, county_name AS name FROM ref.counties ORDER BY county_name');
+        res.json({ total: records.length, records, counties });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 apiRouter.post('/skip-tracing/batch', (req, res) => {
     res.status(503).json({ error: 'Traces are run in BatchLeads. Use "Export queue for BatchLeads", upload the file there, and the results arrive here automatically.' });
 });
@@ -4028,7 +4066,8 @@ apiRouter.post('/county-records/push-to-skip-trace', async (req, res) => {
                 // A parcel waiting for a trace has no owner contact yet, so it is not counted as a seller lead until one is found.
                 `INSERT INTO core.leads (lead_id, property_id, first_source_code, status, created_at, lead_kind, lead_kind_reason, lead_kind_set_by, lead_kind_set_at)
                  SELECT $1, property_id, 'COUNTY', 'QUEUED_FOR_SKIP_TRACE', $3, 'AUTOMATED', 'County record waiting for a skip trace', 'system', now()
-                 FROM core.properties WHERE property_id = $2`,
+                 FROM core.properties WHERE property_id = $2
+                   AND NOT EXISTS (SELECT 1 FROM core.leads q WHERE q.property_id = $2 AND q.status = 'QUEUED_FOR_SKIP_TRACE')`,
                 [leadId, id, now]
             );
             if (!rowCount) continue;
