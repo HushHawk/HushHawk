@@ -997,3 +997,14 @@ test('SkipBuddy candidates show contact status, and queuing twice does not dupli
     const again = await asJson(await json('GET', '/skip-tracing/candidates'));
     assert.equal(again.body.records.find(x => x.propertyId === p.property_id).queued, true);
 });
+
+test('county data overview counts records and signals per county and category', async () => {
+    const { status, body } = await asJson(await json('GET', '/county-data/overview'));
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.ok(body.kpis.counties >= 1 && typeof body.kpis.records === 'number');
+    assert.equal(body.categories.length, 10);
+    const sum = body.categories.reduce((s, c) => s + c.count, 0);
+    assert.ok(sum <= body.totalSignals, 'categories never count more than the recorded signals');
+    const duv = body.registry.find(c => c.code === 'DUV');
+    assert.ok(duv && typeof duv.pillars.FC === 'number');
+});
