@@ -174,7 +174,8 @@
 
   <main class="command">
   <HushHawkBrandBar active-path="/home" />
-    <div class="dashboard-columns">
+    <ClientDashboard @navigate="(p, e) => handleNav(p, e)" />
+    <div v-if="showLegacyDashboard" class="dashboard-columns">
       <div class="dashboard-main">
         <header class="dashboard-heading">
           <div>
@@ -732,7 +733,7 @@
     </div>
 
     <!-- Jacksonville Market Movement 30 Days (Bottom Status Bar) -->
-    <section class="jax-market-movement-bar">
+    <section v-if="showLegacyDashboard" class="jax-market-movement-bar">
       <div class="jmm-left">
         <span class="jmm-bar-icon" v-html="icons.chart"></span>
         <strong>Jacksonville Market Intelligence</strong>
@@ -740,8 +741,8 @@
       <p>Local pricing and inventory feed unavailable.</p>
       <a href="#market-intel" @click="guard" class="btn-market-intel">View Market Intel →</a>
     </section>
-  <section class="pulse"><div class="pulse-heading"><strong><i></i> CAPITAL DESK</strong><div class="feed-tabs"><button :class="{active:feedMode==='deals'}" @click="!isEditing&&(feedMode='deals')">Deal Pulse</button><button :class="{active:feedMode==='markets'}" @click="!isEditing&&(feedMode='markets')">Market Watch</button></div><span v-if="feedMode==='deals'">LIVE CRM SIGNALS</span><button v-if="feedMode==='deals'" @click="!isEditing&&(paused=!paused)" :aria-pressed="paused">{{paused?'Resume':'Pause'}}</button></div><div class="tape-window" v-show="feedMode==='deals'"><div class="tape" :class="{paused}"><span v-for="(item,i) in signalTape" :key="i" :aria-hidden="i>=signalsCount"><b>{{item.code}}</b> {{item.label}} <strong>{{item.value}}</strong><em>▲ {{item.change}}</em></span></div></div></section>
-  <section class="market-tape" v-show="feedMode==='markets'"><div class="market-label"><b>MARKET WATCH</b><span>External quotes · timing varies by exchange</span><a href="https://www.tradingview.com/markets/" target="_blank" rel="noopener noreferrer">TradingView ↗</a></div><div ref="marketHost" class="tradingview-widget-container"><div class="market-placeholder">{{marketError?'Market feed unavailable. Open TradingView ↗':'Loading market quotes…'}}</div></div></section>
+  <section v-if="showLegacyDashboard" class="pulse"><div class="pulse-heading"><strong><i></i> CAPITAL DESK</strong><div class="feed-tabs"><button :class="{active:feedMode==='deals'}" @click="!isEditing&&(feedMode='deals')">Deal Pulse</button><button :class="{active:feedMode==='markets'}" @click="!isEditing&&(feedMode='markets')">Market Watch</button></div><span v-if="feedMode==='deals'">LIVE CRM SIGNALS</span><button v-if="feedMode==='deals'" @click="!isEditing&&(paused=!paused)" :aria-pressed="paused">{{paused?'Resume':'Pause'}}</button></div><div class="tape-window" v-show="feedMode==='deals'"><div class="tape" :class="{paused}"><span v-for="(item,i) in signalTape" :key="i" :aria-hidden="i>=signalsCount"><b>{{item.code}}</b> {{item.label}} <strong>{{item.value}}</strong><em>▲ {{item.change}}</em></span></div></div></section>
+  <section v-if="showLegacyDashboard" class="market-tape" v-show="feedMode==='markets'"><div class="market-label"><b>MARKET WATCH</b><span>External quotes · timing varies by exchange</span><a href="https://www.tradingview.com/markets/" target="_blank" rel="noopener noreferrer">TradingView ↗</a></div><div ref="marketHost" class="tradingview-widget-container"><div class="market-placeholder">{{marketError?'Market feed unavailable. Open TradingView ↗':'Loading market quotes…'}}</div></div></section>
   <footer class="footer"><span>HUSHHAWK PROPERTY INTELLIGENCE</span><span>EXECUTE WITH PRECISION. CLOSE WITH CONFIDENCE.</span><span>JACKSONVILLE, FL</span></footer>
   </main>
   </div>
@@ -757,6 +758,7 @@
 <script>
 import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
 import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
+import ClientDashboard from './components/ClientDashboard.vue';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
 import '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/hushhawk-client.css';
 import {computed,ref,onMounted,onBeforeUnmount} from 'vue';
@@ -769,7 +771,7 @@ import HushHawkNotificationDropdown from '@/_front/components/HushHawkNotificati
 import { useNotifications } from '@/_common/use/useNotifications.js';
 import { icons } from '../../element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/icons.js';
 import { navigation } from '../../element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/navigation.js';
-export default {components:{HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,CountyMap,LeadConversationDesk,ExecutiveOutreachActions,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
+export default {components:{ClientDashboard,HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,CountyMap,LeadConversationDesk,ExecutiveOutreachActions,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
 const uid=computed(()=>props.uid||'dashboard');
 const isEditing=computed(()=>{return false;});
 const navOpen=ref(false);
@@ -1775,7 +1777,7 @@ onBeforeUnmount(()=>{
   }
   if(marketHost.value)marketHost.value.innerHTML='';
 });
-return{icons,uid,feedMode,isEditing,metrics,query,zip,checked,tasks,imports,filteredLeads,leads,stages,stageColors,sources,donutGradient,emails,activeEmail,chooseEmail,activeChat,activeSnapshot,notifications,unreadCount,money,draft,draftStatus,saveDraft,paused,signals,signalTape,signalsCount,clock,marketHost,marketError,onZip,clearZip,guard,isQuickAddOpen,isNotifOpen,currentTime,navOpen,primaryNavigation,secondaryNavigation,handleNav,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout,funnelData,selectedMilestoneIndex,selectedMilestoneObj,selectedMilestoneDeals,selectedMilestoneVolume,selectedMilestoneFee,isAdvancingDeal,advanceToast,isAddDealOpen,addDealForm,formatMoney,formatK,getMilestoneCount,getMilestoneVolumeStr,phaseDealsCount,getMilestoneName,selectMilestone,closeFunnelDrawer,advanceDeal,openAddDeal,submitNewDeal,isSyncingPodio,podioLeadsCount,podioStatusText,podioConnected,podioProblem,onTaskToggle,syncPodioLive,emailCategories,selectedEmailCategory,activeEmailIdx,filteredEmailList,totalUnreadEmails,selectedChatChannel,teamReplyDraft,teamMessages,teamUnreadCount,sendTeamMessage,openComposeEmail,openEmailInbox,openPartnerChat,onChatChannelChange,isRefreshingAll,hasFetchIssue,fetchIssueMsg,refreshToast,refreshAllData,isEmailModalOpen,selectedEmail,isSendingEmail,dispatchDashboardEmail,activeChatThreadId};
+return{showLegacyDashboard:false,icons,uid,feedMode,isEditing,metrics,query,zip,checked,tasks,imports,filteredLeads,leads,stages,stageColors,sources,donutGradient,emails,activeEmail,chooseEmail,activeChat,activeSnapshot,notifications,unreadCount,money,draft,draftStatus,saveDraft,paused,signals,signalTape,signalsCount,clock,marketHost,marketError,onZip,clearZip,guard,isQuickAddOpen,isNotifOpen,currentTime,navOpen,primaryNavigation,secondaryNavigation,handleNav,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout,funnelData,selectedMilestoneIndex,selectedMilestoneObj,selectedMilestoneDeals,selectedMilestoneVolume,selectedMilestoneFee,isAdvancingDeal,advanceToast,isAddDealOpen,addDealForm,formatMoney,formatK,getMilestoneCount,getMilestoneVolumeStr,phaseDealsCount,getMilestoneName,selectMilestone,closeFunnelDrawer,advanceDeal,openAddDeal,submitNewDeal,isSyncingPodio,podioLeadsCount,podioStatusText,podioConnected,podioProblem,onTaskToggle,syncPodioLive,emailCategories,selectedEmailCategory,activeEmailIdx,filteredEmailList,totalUnreadEmails,selectedChatChannel,teamReplyDraft,teamMessages,teamUnreadCount,sendTeamMessage,openComposeEmail,openEmailInbox,openPartnerChat,onChatChannelChange,isRefreshingAll,hasFetchIssue,fetchIssueMsg,refreshToast,refreshAllData,isEmailModalOpen,selectedEmail,isSendingEmail,dispatchDashboardEmail,activeChatThreadId};
 }};
 </script>
 <style scoped>
