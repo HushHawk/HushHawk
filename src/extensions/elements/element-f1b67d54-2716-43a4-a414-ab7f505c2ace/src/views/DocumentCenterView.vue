@@ -1,27 +1,27 @@
 <template>
   <div class="cx-page doccenter">
     <div class="cx-panel dc-title">
-      <span class="dc-folder">📁</span>
+      <span class="dc-folder"><HhIcon name="folder" /></span>
       <div class="dc-title-text"><h1>Document Center</h1><p>Create, manage, automate, and share all company documents, templates, and packages.</p></div>
       <div class="dc-title-actions">
-        <button class="cx-btn gold" @click="go('/contracts')">＋ Create Document ▾</button>
-        <button class="cx-btn" @click="go('/vault')">⇪ Bulk Upload</button>
-        <button class="cx-btn" disabled title="Needs an OCR service">⌸ Scan &amp; OCR</button>
-        <button class="cx-btn blue" @click="go('/hawkai')">AI HawkAI Review ✨</button>
+        <button class="cx-btn gold" @click="go('/contracts')"><HhIcon name="plus" /> Create Document <HhIcon name="chevronDown" /></button>
+        <button class="cx-btn" @click="go('/vault')"><HhIcon name="upload" /> Bulk Upload</button>
+        <button class="cx-btn" disabled title="Needs an OCR service"><HhIcon name="scan" /> Scan &amp; OCR</button>
+        <button class="cx-btn blue" @click="go('/hawkai')">AI HawkAI Review <HhIcon name="sparkles" /></button>
       </div>
     </div>
 
     <div class="cx-panel cx-kpis dc-kpis">
-      <div class="cx-kpi" v-for="k in kpis" :key="k.label"><span class="cx-kpi-ico">{{ k.icon }}</span><div><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div></div>
+      <div class="cx-kpi" v-for="k in kpis" :key="k.label"><span class="cx-kpi-ico"><HhIcon :name="k.icon" /></span><div><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div></div>
     </div>
 
     <div class="cx-row dc-main">
       <!-- library -->
       <div class="cx-panel dc-library">
-        <div class="cx-head"><span class="cx-ico">📂</span><div><h3>Document Library</h3></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="folderOpen" /></span><div><h3>Document Library</h3></div></div>
         <ul class="dc-folders">
           <li v-for="f in folders" :key="f.key" :class="{ on: folder === f.key }" @click="folder = f.key">
-            <span>{{ f.icon }}</span><b>{{ f.name }}</b><em>{{ f.count }}</em>
+            <span><HhIcon :name="f.icon" /></span><b>{{ f.name }}</b><em>{{ f.count }}</em>
           </li>
         </ul>
       </div>
@@ -29,15 +29,15 @@
       <!-- templates -->
       <div class="cx-panel dc-templates">
         <div class="cx-head">
-          <span class="cx-ico">📄</span><div><h3>Contract &amp; Form Templates</h3><p>Pre-built, editable templates with auto-fill (Property, Owner, LLC, Dates).</p></div>
-          <div class="cx-head-right"><input v-model="tplQuery" class="cx-input dc-search" placeholder="🔍 Search templates..." /><span class="cx-tag">View All ({{ templates.length }}) →</span></div>
+          <span class="cx-ico"><HhIcon name="file" /></span><div><h3>Contract &amp; Form Templates</h3><p>Pre-built, editable templates with auto-fill (Property, Owner, LLC, Dates).</p></div>
+          <div class="cx-head-right"><input v-model="tplQuery" class="cx-input dc-search" placeholder="Search templates..." /><span class="cx-tag">View All ({{ templates.length }}) <HhIcon name="arrowRight" /></span></div>
         </div>
         <div class="cx-tabs">
           <button v-for="c in tplCats" :key="c" :class="{ on: tplCat === c }" @click="tplCat = c">{{ c }}</button>
         </div>
         <div class="dc-tpl-grid">
           <button v-for="t in shownTemplates" :key="t.name" class="dc-tpl" :title="t.ready ? 'Open' : 'Template file not added yet'" @click="openTemplate(t)">
-            <span class="dc-tpl-ico">{{ t.icon }}</span><span>{{ t.name }}</span>
+            <span class="dc-tpl-ico"><HhIcon :name="t.icon" /></span><span>{{ t.name }}</span>
           </button>
         </div>
       </div>
@@ -45,16 +45,16 @@
       <!-- right -->
       <div class="dc-right">
         <div class="cx-panel">
-          <div class="cx-head"><span class="cx-ico">🤖</span><div><h3>HawkAI Document Intelligence</h3></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="bot" /></span><div><h3>HawkAI Document Intelligence</h3></div></div>
           <ul class="cx-list dc-checks">
-            <li v-for="c in aiChecks" :key="c"><span class="cx-up">✔</span>{{ c }}</li>
+            <li v-for="c in aiChecks" :key="c"><span class="cx-up"><HhIcon name="check" /></span>{{ c }}</li>
           </ul>
-          <button class="cx-btn gold block" @click="go('/hawkai')">Analyze Documents Now →</button>
+          <button class="cx-btn gold block" @click="go('/hawkai')">Analyze Documents Now <HhIcon name="arrowRight" /></button>
         </div>
         <div class="cx-panel">
-          <div class="cx-head"><span class="cx-ico">🗂</span><div><h3>Quick Deal Packages</h3><p>Build and share complete packages in seconds.</p></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="folder" /></span><div><h3>Quick Deal Packages</h3><p>Build and share complete packages in seconds.</p></div></div>
           <div class="dc-packages">
-            <button v-for="(p, i) in packages" :key="p.name" class="cx-btn block" :class="i === 0 ? 'gold' : 'blue'" @click="go(p.path)">{{ p.icon }} {{ p.name }}</button>
+            <button v-for="(p, i) in packages" :key="p.name" class="cx-btn block" :class="i === 0 ? 'gold' : 'blue'" @click="go(p.path)"><HhIcon :name="p.icon" /> {{ p.name }}</button>
           </div>
         </div>
       </div>
@@ -62,7 +62,7 @@
 
     <div class="cx-row dc-mid">
       <div class="cx-panel light">
-        <div class="cx-head"><span class="cx-ico">📑</span><div><h3>Recent Documents ({{ recent.length }})</h3></div><div class="cx-head-right"><a class="cx-tag" href="/vault" @click="go('/vault', $event)">View All →</a></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>Recent Documents ({{ recent.length }})</h3></div><div class="cx-head-right"><a class="cx-tag" href="/vault" @click="go('/vault', $event)">View All <HhIcon name="arrowRight" /></a></div></div>
         <div v-if="recent.length" class="cx-table-wrap">
           <table class="cx-table light">
             <thead><tr><th>Document Name</th><th>Linked To</th><th>Type</th><th>Status</th><th>Updated</th></tr></thead>
@@ -74,27 +74,27 @@
         <div v-else class="cx-empty">{{ loaded ? 'No documents yet. Use Bulk Upload to add files.' : 'Loading…' }}</div>
       </div>
       <div class="cx-panel light">
-        <div class="cx-head"><span class="cx-ico">✍️</span><div><h3>Pending Signatures (0)</h3></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="pen" /></span><div><h3>Pending Signatures (0)</h3></div></div>
         <div class="cx-empty">No documents are out for signature.<br>E-signature needs a signing service (for example DocuSign or Dropbox Sign) to be connected.</div>
       </div>
     </div>
 
     <div class="cx-row dc-bottom">
       <div class="cx-panel light">
-        <div class="cx-head"><span class="cx-ico">🕒</span><div><h3>Document Activity <small class="cx-muted">(Recent)</small></h3></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="clock" /></span><div><h3>Document Activity <small class="cx-muted">(Recent)</small></h3></div></div>
         <ul v-if="recent.length" class="cx-list dc-activity">
           <li v-for="d in recent.slice(0, 5)" :key="'a' + d.id"><span class="cx-dot green"></span><span class="dc-act">Document uploaded – {{ d.original_filename || d.filename }}</span><span class="cx-muted">{{ date(d.created_at) }}</span></li>
         </ul>
         <div v-else class="cx-empty">No activity yet.</div>
       </div>
       <div class="cx-panel light">
-        <div class="cx-head"><span class="cx-ico">🛡</span><div><h3>Compliance &amp; Expirations</h3></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="shield" /></span><div><h3>Compliance &amp; Expirations</h3></div></div>
         <div class="cx-empty">No expiring documents are tracked yet.<br>Add an expiry date to insurance, permits, LLC filings or contracts to see reminders here.</div>
       </div>
       <div class="cx-panel">
-        <div class="cx-head"><span class="cx-ico">⚡</span><div><h3>Quick Actions</h3></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="zap" /></span><div><h3>Quick Actions</h3></div></div>
         <div class="dc-quick">
-          <button v-for="q in quick" :key="q.name" class="dc-q" :disabled="!q.path" :title="q.path ? '' : 'Coming soon'" @click="q.path && go(q.path)"><span>{{ q.icon }}</span>{{ q.name }}</button>
+          <button v-for="q in quick" :key="q.name" class="dc-q" :disabled="!q.path" :title="q.path ? '' : 'Coming soon'" @click="q.path && go(q.path)"><span><HhIcon :name="q.icon" /></span>{{ q.name }}</button>
         </div>
       </div>
     </div>
@@ -103,11 +103,11 @@
 
 <script>
 const TEMPLATES = [
-  ['Purchase Agreement', '📄', 'Acquisitions'], ['Assignment Agreement', '🔁', 'Acquisitions'], ['Wholesale Contract', '🤝', 'Acquisitions'], ['Option Agreement', '📄', 'Acquisitions'],
-  ['Owner Finance Agreement', '🏦', 'Acquisitions'], ['Promissory Note', '🖊', 'Legal'], ['Mortgage / Deed of Trust', '🏛', 'Legal'], ['Lease Agreement', '🏠', 'Tenant / Lease'],
-  ['Lease Addendum', '📝', 'Tenant / Lease'], ['Property Management Agreement', '👥', 'Management'], ['Notice to Vacate (3-Day)', '⚠️', 'Notice Letters'], ['Notice to Cure / Final', '✉️', 'Notice Letters'],
-  ['Inspection Addendum', '🔍', 'Acquisitions'], ['Rehab Scope of Work', '🔨', 'Management'], ['Contractor Agreement', '👷', 'Management'], ['LLC Resolution', '📁', 'Legal'],
-  ['Authorization Form (ACH)', '💳', 'Other'], ['Custom Template', '➕', 'Other']
+  ['Purchase Agreement', 'file', 'Acquisitions'], ['Assignment Agreement', 'refresh', 'Acquisitions'], ['Wholesale Contract', 'handshake', 'Acquisitions'], ['Option Agreement', 'file', 'Acquisitions'],
+  ['Owner Finance Agreement', 'bank', 'Acquisitions'], ['Promissory Note', 'pen', 'Legal'], ['Mortgage / Deed of Trust', 'landmark', 'Legal'], ['Lease Agreement', 'home', 'Tenant / Lease'],
+  ['Lease Addendum', 'edit', 'Tenant / Lease'], ['Property Management Agreement', 'users', 'Management'], ['Notice to Vacate (3-Day)', 'alert', 'Notice Letters'], ['Notice to Cure / Final', 'mail', 'Notice Letters'],
+  ['Inspection Addendum', 'search', 'Acquisitions'], ['Rehab Scope of Work', 'gavel', 'Management'], ['Contractor Agreement', 'hardHat', 'Management'], ['LLC Resolution', 'folder', 'Legal'],
+  ['Authorization Form (ACH)', 'card', 'Other'], ['Custom Template', 'plus', 'Other']
 ].map(([name, icon, cat]) => ({ name, icon, cat, ready: false }));
 
 export default {
@@ -118,8 +118,8 @@ export default {
       tplCats: ['All Templates', 'Acquisitions', 'Dispositions', 'Management', 'Tenant / Lease', 'Legal', 'Notice Letters', 'Other'],
       templates: TEMPLATES,
       aiChecks: ['Extract key details (names, dates, amounts)', 'Find missing or incomplete documents', 'Auto-categorize and file to the right property', 'Summarize contracts and flag risks', 'Generate a closing / due diligence checklist'],
-      packages: [{ name: 'Buyer Package', icon: '👥', path: '/dispositions' }, { name: 'Lender Package', icon: '🏛', path: '/deal-analyzer' }, { name: 'Contractor Package', icon: '👷', path: '/properties' }, { name: 'Closing Package', icon: '🏁', path: '/contracts' }],
-      quick: [{ name: 'New Template', icon: '📝', path: '/contracts' }, { name: 'Merge PDFs', icon: '📚', path: null }, { name: 'Convert to PDF', icon: '📄', path: null }, { name: 'Share Securely', icon: '🔗', path: '/vault' }, { name: 'Download', icon: '⬇️', path: '/vault' }, { name: 'Organize', icon: '🗂', path: '/vault' }]
+      packages: [{ name: 'Buyer Package', icon: 'users', path: '/dispositions' }, { name: 'Lender Package', icon: 'landmark', path: '/deal-analyzer' }, { name: 'Contractor Package', icon: 'hardHat', path: '/properties' }, { name: 'Closing Package', icon: 'flag', path: '/contracts' }],
+      quick: [{ name: 'New Template', icon: 'edit', path: '/contracts' }, { name: 'Merge PDFs', icon: 'library', path: null }, { name: 'Convert to PDF', icon: 'file', path: null }, { name: 'Share Securely', icon: 'link', path: '/vault' }, { name: 'Download', icon: 'download', path: '/vault' }, { name: 'Organize', icon: 'folder', path: '/vault' }]
     };
   },
   computed: {
@@ -127,27 +127,27 @@ export default {
     folders() {
       const c = k => Object.entries(this.byCat).filter(([n]) => k.some(x => n.includes(x))).reduce((s, [, v]) => s + v, 0);
       return [
-        { key: 'all', name: 'All Documents', icon: '📂', count: this.files.length },
-        { key: 'property', name: 'Property Files', icon: '📁', count: this.files.filter(f => f.linked_property_id).length },
-        { key: 'company', name: 'Company Files (LLC)', icon: '📁', count: c(['company', 'llc']) },
-        { key: 'contract', name: 'Contract Templates', icon: '📄', count: c(['contract']) },
-        { key: 'disclosure', name: 'Disclosure Forms', icon: '🧾', count: c(['disclosure']) },
-        { key: 'lender', name: 'Lender Packages', icon: '📁', count: c(['lender']) },
-        { key: 'buyer', name: 'Buyer Packages', icon: '📁', count: c(['buyer']) },
-        { key: 'rehab', name: 'Contractor / Rehab', icon: '🔨', count: c(['rehab', 'contractor']) },
-        { key: 'insurance', name: 'Insurance / Legal', icon: '📄', count: c(['insurance', 'legal']) },
-        { key: 'tax', name: 'Tax & County Records', icon: '📁', count: c(['tax', 'county']) },
-        { key: 'custom', name: 'Custom Folders', icon: '📂', count: c(['custom']) }
+        { key: 'all', name: 'All Documents', icon: 'folderOpen', count: this.files.length },
+        { key: 'property', name: 'Property Files', icon: 'folder', count: this.files.filter(f => f.linked_property_id).length },
+        { key: 'company', name: 'Company Files (LLC)', icon: 'folder', count: c(['company', 'llc']) },
+        { key: 'contract', name: 'Contract Templates', icon: 'file', count: c(['contract']) },
+        { key: 'disclosure', name: 'Disclosure Forms', icon: 'receipt', count: c(['disclosure']) },
+        { key: 'lender', name: 'Lender Packages', icon: 'folder', count: c(['lender']) },
+        { key: 'buyer', name: 'Buyer Packages', icon: 'folder', count: c(['buyer']) },
+        { key: 'rehab', name: 'Contractor / Rehab', icon: 'gavel', count: c(['rehab', 'contractor']) },
+        { key: 'insurance', name: 'Insurance / Legal', icon: 'file', count: c(['insurance', 'legal']) },
+        { key: 'tax', name: 'Tax & County Records', icon: 'folder', count: c(['tax', 'county']) },
+        { key: 'custom', name: 'Custom Folders', icon: 'folderOpen', count: c(['custom']) }
       ];
     },
     kpis() {
       return [
-        { label: 'Total Documents', value: this.loaded ? this.files.length.toLocaleString() : '—', icon: '📄' },
-        { label: 'Awaiting Signature', value: 0, icon: '✍️' },
-        { label: 'Missing Items', value: '—', icon: '⚠️' },
-        { label: 'Expiring (30 Days)', value: '—', icon: '📅' },
-        { label: 'Templates', value: this.templates.filter(t => t.ready).length, icon: '🗂' },
-        { label: 'Deal Packages', value: 0, icon: '📁' }
+        { label: 'Total Documents', value: this.loaded ? this.files.length.toLocaleString() : '—', icon: 'file' },
+        { label: 'Awaiting Signature', value: 0, icon: 'pen' },
+        { label: 'Missing Items', value: '—', icon: 'alert' },
+        { label: 'Expiring (30 Days)', value: '—', icon: 'calendar' },
+        { label: 'Templates', value: this.templates.filter(t => t.ready).length, icon: 'folder' },
+        { label: 'Deal Packages', value: 0, icon: 'folder' }
       ];
     },
     shownTemplates() {

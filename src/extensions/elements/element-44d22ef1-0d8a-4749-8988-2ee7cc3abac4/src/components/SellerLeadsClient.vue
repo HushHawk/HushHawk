@@ -1,30 +1,30 @@
 <template>
   <div class="cx-page slc">
     <div class="cx-panel sl-title">
-      <span class="sl-ico">👥</span>
+      <span class="sl-ico"><HhIcon name="users" /></span>
       <div><h1>Seller Leads</h1><p>Manage seller conversations, qualify opportunities, and convert to acquisitions.</p></div>
       <div class="sl-actions">
-        <button class="cx-btn gold" @click="$emit('add')">＋ Add Lead</button>
-        <button class="cx-btn" @click="$emit('import')">⇪ Import CSV</button>
-        <select class="cx-input sl-bulk" v-model="bulk" @change="runBulk"><option value="">Bulk Actions ▾</option><option value="export">Export selected view (CSV)</option><option value="classic">Open classic lead table</option></select>
-        <button class="cx-btn" @click="go('/settings')">⚙ Lead Settings</button>
+        <button class="cx-btn gold" @click="$emit('add')"><HhIcon name="plus" /> Add Lead</button>
+        <button class="cx-btn" @click="$emit('import')"><HhIcon name="upload" /> Import CSV</button>
+        <select class="cx-input sl-bulk" v-model="bulk" @change="runBulk"><option value="">Bulk Actions</option><option value="export">Export selected view (CSV)</option><option value="classic">Open classic lead table</option></select>
+        <button class="cx-btn" @click="go('/settings')"><HhIcon name="settings" /> Lead Settings</button>
       </div>
     </div>
 
     <div class="cx-panel cx-kpis sl-kpis">
-      <div class="cx-kpi"><span class="cx-kpi-ico">👥</span><div><strong>{{ newLeads }}</strong><span>New Leads <small class="cx-up">(7 Days)</small></span></div></div>
-      <div class="cx-kpi"><span class="cx-kpi-ico">🔥</span><div><strong>{{ hot.length }}</strong><span>Hot Opportunities</span></div></div>
-      <div class="cx-kpi"><span class="cx-kpi-ico">📅</span><div><strong>{{ followUps.length }}</strong><span>Follow-Ups Due <small class="cx-down" v-if="overdue">+{{ overdue }} Overdue</small></span></div></div>
-      <div class="cx-kpi"><span class="cx-kpi-ico">🪙</span><div><strong>{{ pipelineValue ? money(pipelineValue) : '—' }}</strong><span>Pipeline Value</span></div></div>
+      <div class="cx-kpi"><span class="cx-kpi-ico"><HhIcon name="users" /></span><div><strong>{{ newLeads }}</strong><span>New Leads <small class="cx-up">(7 Days)</small></span></div></div>
+      <div class="cx-kpi"><span class="cx-kpi-ico"><HhIcon name="flame" /></span><div><strong>{{ hot.length }}</strong><span>Hot Opportunities</span></div></div>
+      <div class="cx-kpi"><span class="cx-kpi-ico"><HhIcon name="calendar" /></span><div><strong>{{ followUps.length }}</strong><span>Follow-Ups Due <small class="cx-down" v-if="overdue">+{{ overdue }} Overdue</small></span></div></div>
+      <div class="cx-kpi"><span class="cx-kpi-ico"><HhIcon name="coins" /></span><div><strong>{{ pipelineValue ? money(pipelineValue) : '—' }}</strong><span>Pipeline Value</span></div></div>
     </div>
 
     <div class="cx-panel">
-      <div class="cx-head"><span class="cx-ico">⛛</span><div><h3>Lead Pipeline ({{ sellers.length }})</h3></div>
-        <div class="cx-head-right"><div class="cx-tabs sl-views"><button class="on">▦ Kanban</button><button @click="go('/seller-leads?classic=1')">☰ List</button><button @click="go('/county-data')">📍 Map</button><button @click="go('/analytics')">📊 Analytics</button></div></div></div>
+      <div class="cx-head"><span class="cx-ico"><HhIcon name="filter" /></span><div><h3>Lead Pipeline ({{ sellers.length }})</h3></div>
+        <div class="cx-head-right"><div class="cx-tabs sl-views"><button class="on"><HhIcon name="grid" /> Kanban</button><button @click="go('/seller-leads?classic=1')"><HhIcon name="menu" /> List</button><button @click="go('/county-data')"><HhIcon name="mapPin" /> Map</button><button @click="go('/analytics')"><HhIcon name="barChart" /> Analytics</button></div></div></div>
       <div class="sl-kanban">
         <div v-for="col in columns" :key="col.key" class="sl-col" :class="col.key">
-          <div class="sl-col-head"><b>{{ col.icon }} {{ col.label }} ({{ col.items.length }})</b><span>{{ col.value ? money(col.value) : '' }}</span></div>
-          <ul><li v-for="l in col.items.slice(0, 3)" :key="l.id" @click="select(l)"><i class="sl-dot"></i><span class="sl-th">🏠</span><div><b>{{ l.address || l.name || l.email }}</b><small>{{ l.city || l.source }}</small></div><span class="sl-more">•••</span></li>
+          <div class="sl-col-head"><b><HhIcon :name="col.icon" /> {{ col.label }} ({{ col.items.length }})</b><span>{{ col.value ? money(col.value) : '' }}</span></div>
+          <ul><li v-for="l in col.items.slice(0, 3)" :key="l.id" @click="select(l)"><i class="sl-dot"></i><span class="sl-th"><HhIcon name="home" /></span><div><b>{{ l.address || l.name || l.email }}</b><small>{{ l.city || l.source }}</small></div><span class="sl-more">•••</span></li>
             <li v-if="!col.items.length" class="sl-empty">No leads</li></ul>
         </div>
       </div>
@@ -32,41 +32,41 @@
 
     <div class="cx-row sl-main">
       <div class="cx-panel light sl-list">
-        <div class="cx-head"><span class="cx-ico">👥</span><div><h3>All Seller Leads ({{ filtered.length }})</h3></div></div>
-        <input v-model="q" class="cx-input sl-search" placeholder="🔍 Search leads by name, address, or phone..." />
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="users" /></span><div><h3>All Seller Leads ({{ filtered.length }})</h3></div></div>
+        <input v-model="q" class="cx-input sl-search" placeholder="Search leads by name, address, or phone..." />
         <ul>
           <li v-for="l in pageItems" :key="l.id" :class="{ on: sel && sel.id === l.id }" @click="select(l)"><span class="sl-radio"></span><div><b>{{ l.name || l.email || 'Seller' }}</b><small>{{ l.address || l.source }}</small></div><span class="cx-chip" :class="chip(l).cls">{{ chip(l).label }}</span></li>
         </ul>
-        <div class="sl-pages" v-if="pages > 1"><button class="cx-btn sm" :disabled="page === 1" @click="page--">‹</button><button v-for="n in pageButtons" :key="n" class="cx-btn sm" :class="{ gold: n === page }" @click="page = n">{{ n }}</button><button class="cx-btn sm" :disabled="page === pages" @click="page++">›</button></div>
+        <div class="sl-pages" v-if="pages > 1"><button class="cx-btn sm" :disabled="page === 1" @click="page--"><HhIcon name="arrowLeft" :size="13" /></button><button v-for="n in pageButtons" :key="n" class="cx-btn sm" :class="{ gold: n === page }" @click="page = n">{{ n }}</button><button class="cx-btn sm" :disabled="page === pages" @click="page++"><HhIcon name="arrowRight" :size="13" /></button></div>
       </div>
 
       <div class="cx-panel light sl-detail" v-if="sel">
         <div class="sl-d-head">
-          <div><h2>👤 {{ sel.name || sel.email || 'Seller' }} <span class="cx-chip" :class="chip(sel).cls">{{ chip(sel).label }}</span></h2>
-            <p><span v-if="sel.phone">📞 {{ sel.phone }}</span> <span v-if="sel.email">✉ {{ sel.email }}</span></p></div>
+          <div><h2><HhIcon name="user" /> {{ sel.name || sel.email || 'Seller' }} <span class="cx-chip" :class="chip(sel).cls">{{ chip(sel).label }}</span></h2>
+            <p><span v-if="sel.phone"><HhIcon name="phone" /> {{ sel.phone }}</span> <span v-if="sel.email"><HhIcon name="mail" /> {{ sel.email }}</span></p></div>
           <div class="sl-d-meta"><small>Lead ID: {{ sel.crownKey || String(sel.id).slice(0, 8) }}</small><small>Source: {{ sel.source }}</small></div>
         </div>
         <div class="sl-d-grid">
-          <div class="sl-d-photo"><span>🏠</span><b>{{ sel.address || 'No property linked' }}</b><small>{{ [sel.city, sel.zip].filter(Boolean).join(', ') }}</small></div>
+          <div class="sl-d-photo"><span><HhIcon name="home" /></span><b>{{ sel.address || 'No property linked' }}</b><small>{{ [sel.city, sel.zip].filter(Boolean).join(', ') }}</small></div>
           <div class="sl-d-facts">
-            <div><small>🏷 Asking Price</small><b>{{ sel.mao ? money(sel.mao) : '—' }}</b></div>
-            <div><small>📈 Est. Value (ARV)</small><b>{{ sel.arv ? money(sel.arv) : '—' }}</b></div>
-            <div><small>🪙 Est. Equity</small><b>{{ sel.equity ? money(sel.equity) : '—' }}</b></div>
-            <div><small>🎯 Motivation</small><b>{{ sel.motivation || 'Not recorded' }}</b></div>
-            <div><small>📅 Timeline</small><b>{{ sel.timeline || 'Not recorded' }}</b></div>
-            <div><small>🛠 Condition</small><b>{{ sel.condition || 'Not recorded' }}</b></div>
-            <div><small>🌡 Temperature</small><b><span class="cx-chip" :class="temp(sel).cls">{{ temp(sel).label }}</span></b></div>
+            <div><small><HhIcon name="tag" /> Asking Price</small><b>{{ sel.mao ? money(sel.mao) : '—' }}</b></div>
+            <div><small><HhIcon name="trendingUp" /> Est. Value (ARV)</small><b>{{ sel.arv ? money(sel.arv) : '—' }}</b></div>
+            <div><small><HhIcon name="coins" /> Est. Equity</small><b>{{ sel.equity ? money(sel.equity) : '—' }}</b></div>
+            <div><small><HhIcon name="target" /> Motivation</small><b>{{ sel.motivation || 'Not recorded' }}</b></div>
+            <div><small><HhIcon name="calendar" /> Timeline</small><b>{{ sel.timeline || 'Not recorded' }}</b></div>
+            <div><small><HhIcon name="wrench" /> Condition</small><b>{{ sel.condition || 'Not recorded' }}</b></div>
+            <div><small><HhIcon name="thermometer" /> Temperature</small><b><span class="cx-chip" :class="temp(sel).cls">{{ temp(sel).label }}</span></b></div>
           </div>
         </div>
-        <div class="sl-d-row"><span>📞 Last Contact: <b>{{ lastContact }}</b></span><span>📅 Next Action: <b>{{ nextTask ? nextTask.title : 'None scheduled' }}</b></span></div>
+        <div class="sl-d-row"><span><HhIcon name="phone" /> Last Contact: <b>{{ lastContact }}</b></span><span><HhIcon name="calendar" /> Next Action: <b>{{ nextTask ? nextTask.title : 'None scheduled' }}</b></span></div>
         <div class="sl-ai"><b>AI HawkAI Priority Insight</b><p>{{ insight }}</p><div class="sl-prob"><b>{{ chip(sel).label }}</b><small>Current stage</small></div></div>
         <div class="sl-btns">
-          <a class="cx-btn green" :class="{ dis: !sel.phone }" :href="sel.phone ? 'tel:' + sel.phone : undefined">📞 Call</a>
-          <button class="cx-btn blue" :disabled="!sel.phone" @click="go('/communications')">💬 Text</button>
-          <a class="cx-btn blue" :class="{ dis: !sel.email }" :href="sel.email ? 'mailto:' + sel.email : undefined">✉ Email</a>
-          <button class="cx-btn" :disabled="!sel.phone" @click="scheduleFollowUp">📅 Schedule Follow-Up</button>
-          <button class="cx-btn" @click="addNote">📝 Add Note</button>
-          <button class="cx-btn gold" @click="convert">⇄ Convert to Acquisition</button>
+          <a class="cx-btn green" :class="{ dis: !sel.phone }" :href="sel.phone ? 'tel:' + sel.phone : undefined"><HhIcon name="phone" /> Call</a>
+          <button class="cx-btn blue" :disabled="!sel.phone" @click="go('/communications')"><HhIcon name="message" /> Text</button>
+          <a class="cx-btn blue" :class="{ dis: !sel.email }" :href="sel.email ? 'mailto:' + sel.email : undefined"><HhIcon name="mail" /> Email</a>
+          <button class="cx-btn" :disabled="!sel.phone" @click="scheduleFollowUp"><HhIcon name="calendar" /> Schedule Follow-Up</button>
+          <button class="cx-btn" @click="addNote"><HhIcon name="edit" /> Add Note</button>
+          <button class="cx-btn gold" @click="convert"><HhIcon name="swap" /> Convert to Acquisition</button>
         </div>
         <p v-if="notice" class="sl-notice">{{ notice }}</p>
       </div>
@@ -74,13 +74,13 @@
 
       <div class="sl-right">
         <div class="cx-panel light">
-          <div class="cx-head"><span class="cx-ico">🕒</span><div><h3>Communication &amp; Activity Timeline</h3></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="clock" /></span><div><h3>Communication &amp; Activity Timeline</h3></div></div>
           <div class="cx-tabs"><button v-for="t in actTabs" :key="t" :class="{ on: actTab === t }" @click="actTab = t">{{ t }}</button></div>
-          <ul v-if="activity.length" class="sl-timeline"><li v-for="(a, i) in activity" :key="i"><span>{{ a.icon }}</span><div><b>{{ a.title }}</b><small>{{ a.text }}</small></div><em>{{ dt(a.at) }}</em></li></ul>
+          <ul v-if="activity.length" class="sl-timeline"><li v-for="(a, i) in activity" :key="i"><span><HhIcon :name="a.icon" /></span><div><b>{{ a.title }}</b><small>{{ a.text }}</small></div><em>{{ dt(a.at) }}</em></li></ul>
           <div v-else class="cx-empty">No messages with this seller yet.</div>
         </div>
         <div class="cx-panel light">
-          <div class="cx-head"><span class="cx-ico">⚑</span><div><h3>Upcoming Tasks ({{ sellerTasks.length }})</h3></div><div class="cx-head-right"><button class="cx-btn gold sm" :disabled="!sel || !sel.phone" @click="scheduleFollowUp">＋</button></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="flag" /></span><div><h3>Upcoming Tasks ({{ sellerTasks.length }})</h3></div><div class="cx-head-right"><button class="cx-btn gold sm" :disabled="!sel || !sel.phone" @click="scheduleFollowUp"><HhIcon name="plus" /></button></div></div>
           <ul v-if="sellerTasks.length" class="sl-tasks"><li v-for="t in sellerTasks" :key="t.id"><input type="checkbox" @change="complete(t)" /> <span>{{ t.title }}</span><em>{{ t.due }}</em></li></ul>
           <div v-else class="cx-empty">No follow-ups scheduled for this seller.</div>
         </div>
@@ -91,11 +91,11 @@
 
 <script>
 const COLS = [
-  { key: 'new', label: 'New', icon: '✚', match: ['New'] },
-  { key: 'contacted', label: 'Contacted', icon: '📞', match: ['Contacted', 'Follow Up'] },
-  { key: 'qualified', label: 'Qualified', icon: '✔', match: ['Appointment'] },
-  { key: 'negotiating', label: 'Negotiating', icon: '🤝', match: ['Offer Made'] },
-  { key: 'converted', label: 'Converted', icon: '✅', match: ['Under Contract', 'Closed'] }
+  { key: 'new', label: 'New', icon: 'plus', match: ['New'] },
+  { key: 'contacted', label: 'Contacted', icon: 'phone', match: ['Contacted', 'Follow Up'] },
+  { key: 'qualified', label: 'Qualified', icon: 'check', match: ['Appointment'] },
+  { key: 'negotiating', label: 'Negotiating', icon: 'handshake', match: ['Offer Made'] },
+  { key: 'converted', label: 'Converted', icon: 'checkCircle', match: ['Under Contract', 'Closed'] }
 ];
 export default {
   name: 'SellerLeadsClient',
@@ -120,7 +120,7 @@ export default {
     activity() {
       const t = this.sellerThread; if (!t) return [];
       const kind = m => (t.type === 'Email' ? 'Emails' : /call/i.test(t.type || '') ? 'Calls' : 'Texts');
-      return (t.messages || []).slice(-8).reverse().map(m => ({ icon: t.type === 'Email' ? '✉' : '💬', title: (m.outgoing ? 'Sent' : 'Received') + ' – ' + (t.type || 'Message'), text: String(m.text || '').slice(0, 110), at: m.sentAt || m.time, kind: kind(m) }))
+      return (t.messages || []).slice(-8).reverse().map(m => ({ icon: t.type === 'Email' ? 'mail' : 'message', title: (m.outgoing ? 'Sent' : 'Received') + ' – ' + (t.type || 'Message'), text: String(m.text || '').slice(0, 110), at: m.sentAt || m.time, kind: kind(m) }))
         .filter(a => this.actTab === 'All Activity' || a.kind === this.actTab);
     },
     lastContact() { const t = this.sellerThread; return t ? `${t.time || ''} (${t.type || 'Message'})` : 'No contact yet'; },
@@ -150,7 +150,7 @@ export default {
     select(l) { this.sel = l; this.notice = ''; },
     money(n) { n = Number(n) || 0; return n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : '$' + Math.round(n).toLocaleString('en-US'); },
     chip(l) { const s = l.status; return s === 'Offer Made' ? { label: 'Negotiating', cls: 'yellow' } : s === 'Appointment' ? { label: 'Qualified', cls: 'orange' } : s === 'Contacted' ? { label: 'Contacted', cls: 'blue' } : s === 'Follow Up' ? { label: 'Follow-Up', cls: 'purple' } : ['Under Contract', 'Closed'].includes(s) ? { label: 'Converted', cls: 'green' } : s === 'Lost' ? { label: 'Lost', cls: 'gray' } : { label: 'New', cls: 'yellow' }; },
-    temp(l) { return ['Appointment', 'Offer Made'].includes(l.status) ? { label: '🔥 Hot', cls: 'red' } : ['Contacted', 'Follow Up'].includes(l.status) ? { label: 'Warm', cls: 'orange' } : { label: 'New', cls: 'gray' }; },
+    temp(l) { return ['Appointment', 'Offer Made'].includes(l.status) ? { label: 'Hot', cls: 'red' } : ['Contacted', 'Follow Up'].includes(l.status) ? { label: 'Warm', cls: 'orange' } : { label: 'New', cls: 'gray' }; },
     dt(v) { if (!v) return ''; const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); },
     async post(url, body, ok) {
       this.notice = '';

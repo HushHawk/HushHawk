@@ -1,42 +1,42 @@
 <template>
   <div class="cx-page skipbuddy">
     <div class="cx-panel sb-title">
-      <span class="sb-mag">🔍</span>
+      <span class="sb-mag"><HhIcon name="search" /></span>
       <div class="sb-title-text"><h1>SkipBuddy™ | Smart Trace Queue</h1><p>Trace only what needs tracing.</p></div>
       <div class="sb-divider"></div>
       <ol class="sb-steps">
-        <li><b>1</b><span>Check in<br>HushHawk</span></li><i>›</i>
-        <li><b>2</b><span>Find Missing /<br>Outdated Contacts</span></li><i>›</i>
+        <li><b>1</b><span>Check in<br>HushHawk</span></li><i><HhIcon name="arrowRight" :size="13" /></i>
+        <li><b>2</b><span>Find Missing /<br>Outdated Contacts</span></li><i><HhIcon name="arrowRight" :size="13" /></i>
         <li><b>3</b><span>Skip Trace<br>Only Those Records</span></li>
       </ol>
     </div>
 
     <div class="sb-kpis">
-      <div class="cx-panel sb-kpi"><span>📚</span><div><small>Records Selected</small><b>{{ records.length }}</b></div></div>
-      <div class="cx-panel sb-kpi"><span>👥</span><div><small>Already Have Contacts</small><b class="cx-gold">{{ countBy('Current') }}</b></div></div>
-      <div class="cx-panel sb-kpi"><span>👤</span><div><small>Missing Contacts</small><b class="cx-gold">{{ countBy('Missing') + countBy('Partial') }}</b></div></div>
-      <div class="cx-panel sb-kpi"><span>🔄</span><div><small>Need Refresh</small><b class="cx-gold">{{ countBy('Need Refresh') }}</b></div></div>
-      <div class="cx-panel sb-kpi"><span>🪙</span><div><small>Estimated Cost</small><b>{{ cost != null ? money(cost) : '—' }}</b><em>{{ costPer ? `(${selected.length} records × ${money(costPer)})` : 'set a cost per record' }}</em></div></div>
-      <div class="cx-panel sb-kpi ready"><span>🎯</span><div><small>Ready to Trace</small><b>{{ queue.length }}</b></div></div>
+      <div class="cx-panel sb-kpi"><span><HhIcon name="library" /></span><div><small>Records Selected</small><b>{{ records.length }}</b></div></div>
+      <div class="cx-panel sb-kpi"><span><HhIcon name="users" /></span><div><small>Already Have Contacts</small><b class="cx-gold">{{ countBy('Current') }}</b></div></div>
+      <div class="cx-panel sb-kpi"><span><HhIcon name="user" /></span><div><small>Missing Contacts</small><b class="cx-gold">{{ countBy('Missing') + countBy('Partial') }}</b></div></div>
+      <div class="cx-panel sb-kpi"><span><HhIcon name="refresh" /></span><div><small>Need Refresh</small><b class="cx-gold">{{ countBy('Need Refresh') }}</b></div></div>
+      <div class="cx-panel sb-kpi"><span><HhIcon name="coins" /></span><div><small>Estimated Cost</small><b>{{ cost != null ? money(cost) : '—' }}</b><em>{{ costPer ? `(${selected.length} records × ${money(costPer)})` : 'set a cost per record' }}</em></div></div>
+      <div class="cx-panel sb-kpi ready"><span><HhIcon name="target" /></span><div><small>Ready to Trace</small><b>{{ queue.length }}</b></div></div>
     </div>
 
     <div class="cx-row sb-main">
       <div class="cx-panel">
-        <div class="cx-head"><span class="cx-ico">⛛</span><div><h3>Select Records</h3></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="filter" /></span><div><h3>Select Records</h3></div></div>
         <div class="sb-src">
           <button v-for="s in sources" :key="s" :class="{ on: source === s }" @click="source = s">{{ s }}</button>
         </div>
         <template v-if="source !== 'Manual Search'">
-          <label class="cx-field">📍 County<select v-model="county" class="cx-input sb-white" @change="load"><option value="">All counties</option><option v-for="c in counties" :key="c.code" :value="c.code">{{ c.name }}</option></select></label>
-          <label class="cx-field">🗂 Pillar / Signal<select v-model="pillar" class="cx-input sb-white" @change="load"><option value="">All Signals</option><option v-for="(n, c) in PILLARS" :key="c" :value="c">{{ n }}</option></select></label>
-          <label class="cx-field">📅 Date Range (Record Date)<select v-model.number="days" class="cx-input sb-white" @change="load"><option :value="0">All time</option><option :value="30">Last 30 Days</option><option :value="90">Last 90 Days</option><option :value="365">Last 12 Months</option></select></label>
+          <label class="cx-field"><HhIcon name="mapPin" /> County<select v-model="county" class="cx-input sb-white" @change="load"><option value="">All counties</option><option v-for="c in counties" :key="c.code" :value="c.code">{{ c.name }}</option></select></label>
+          <label class="cx-field"><HhIcon name="folder" /> Pillar / Signal<select v-model="pillar" class="cx-input sb-white" @change="load"><option value="">All Signals</option><option v-for="(n, c) in PILLARS" :key="c" :value="c">{{ n }}</option></select></label>
+          <label class="cx-field"><HhIcon name="calendar" /> Date Range (Record Date)<select v-model.number="days" class="cx-input sb-white" @change="load"><option :value="0">All time</option><option :value="30">Last 30 Days</option><option :value="90">Last 90 Days</option><option :value="365">Last 12 Months</option></select></label>
         </template>
-        <label v-else class="cx-field">🔎 Address, owner or parcel<input v-model="search" class="cx-input sb-white" placeholder="Type to filter…" /></label>
-        <p class="sb-note"><span class="cx-up">✔</span> Records with current, verified contacts can be excluded automatically.</p>
+        <label v-else class="cx-field"><HhIcon name="search" /> Address, owner or parcel<input v-model="search" class="cx-input sb-white" placeholder="Type to filter…" /></label>
+        <p class="sb-note"><span class="cx-up"><HhIcon name="check" /></span> Records with current, verified contacts can be excluded automatically.</p>
       </div>
 
       <div class="cx-panel light sb-queue">
-        <div class="cx-head"><span class="cx-ico">☰</span><div><h3>Trace Queue</h3></div><div class="cx-head-right"><b class="sb-ready">{{ queue.length }}</b>&nbsp;Records Ready to Trace</div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="menu" /></span><div><h3>Trace Queue</h3></div><div class="cx-head-right"><b class="sb-ready">{{ queue.length }}</b>&nbsp;Records Ready to Trace</div></div>
         <div v-if="queue.length" class="cx-table-wrap sb-scroll">
           <table class="cx-table light">
             <thead><tr><th><input type="checkbox" :checked="allChecked" @change="toggleAll" /></th><th>Property Address</th><th>Owner / Entity</th><th>Signal</th><th>Contact Status</th><th>Last Traced</th><th>Missing Fields</th><th>Est. Cost</th></tr></thead>
@@ -59,40 +59,40 @@
       </div>
 
       <div class="cx-panel">
-        <div class="cx-head"><span class="cx-ico">⚙</span><div><h3>Review &amp; Run</h3></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="settings" /></span><div><h3>Review &amp; Run</h3></div></div>
         <ul class="sb-toggles">
           <li><label class="sb-switch"><input type="checkbox" v-model="opt.skipCurrent" /><i></i></label><span>Skip Records With Current Contacts</span></li>
           <li><label class="sb-switch"><input type="checkbox" v-model="opt.missingOnly" /><i></i></label><span>Trace Missing Fields Only</span></li>
           <li><label class="sb-switch"><input type="checkbox" v-model="opt.refreshStale" /><i></i></label><span>Refresh Stale Contacts<br><small>(Older Than 90 Days)</small></span></li>
         </ul>
-        <label class="cx-field">🗂 Trace Provider<select v-model="provider" class="cx-input sb-white"><option value="batchleads">BatchLeads (export &amp; upload)</option><option value="none" disabled>LexisNexis® — not connected</option></select></label>
+        <label class="cx-field"><HhIcon name="folder" /> Trace Provider<select v-model="provider" class="cx-input sb-white"><option value="batchleads">BatchLeads (export &amp; upload)</option><option value="none" disabled>LexisNexis® — not connected</option></select></label>
         <label class="cx-field sb-costper">Cost per record ($)<input type="number" min="0" step="0.01" v-model.number="costPer" class="cx-input sb-white" placeholder="e.g. 0.12" @change="saveCost" /></label>
-        <div class="sb-estimate"><span>🪙 Estimated Cost</span><b>{{ cost != null ? money(cost) : '—' }}</b><small>{{ costPer ? `(${selected.length} records × ${money(costPer)})` : '' }}</small></div>
-        <button class="cx-btn gold block sb-run" :disabled="!selected.length || running" @click="run">▶ {{ running ? 'Preparing…' : 'Run Selected Traces' }}</button>
+        <div class="sb-estimate"><span><HhIcon name="coins" /> Estimated Cost</span><b>{{ cost != null ? money(cost) : '—' }}</b><small>{{ costPer ? `(${selected.length} records × ${money(costPer)})` : '' }}</small></div>
+        <button class="cx-btn gold block sb-run" :disabled="!selected.length || running" @click="run"><HhIcon name="play" /> {{ running ? 'Preparing…' : 'Run Selected Traces' }}</button>
         <p v-if="notice" class="sb-notice">{{ notice }}</p>
       </div>
     </div>
 
     <div class="cx-row sb-bottom">
       <div class="cx-panel light">
-        <div class="cx-head"><span class="cx-ico">🕒</span><div><h3>Recent Trace Activity</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="go('/skip-tracing?classic=1')">☰ View History</button></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="clock" /></span><div><h3>Recent Trace Activity</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="go('/skip-tracing?classic=1')"><HhIcon name="menu" /> View History</button></div></div>
         <table v-if="history.length" class="cx-table light"><thead><tr><th>Run Date</th><th>Records</th><th>Provider</th><th>Status</th></tr></thead>
-          <tbody><tr v-for="h in history" :key="h.at"><td>{{ dateTime(h.at) }}</td><td>{{ h.count }}</td><td>{{ h.provider }}</td><td><span class="cx-chip green">✔ {{ h.status }}</span></td></tr></tbody></table>
+          <tbody><tr v-for="h in history" :key="h.at"><td>{{ dateTime(h.at) }}</td><td>{{ h.count }}</td><td>{{ h.provider }}</td><td><span class="cx-chip green"><HhIcon name="check" /> {{ h.status }}</span></td></tr></tbody></table>
         <div v-else class="cx-empty">No trace runs yet.</div>
       </div>
       <div class="cx-panel">
-        <div class="sb-next-head"><b class="cx-gold">▶▶ Next Step:</b> Use traced contacts to take action.</div>
+        <div class="sb-next-head"><b class="cx-gold"><HhIcon name="arrowRight" /> Next Step:</b> Use traced contacts to take action.</div>
         <div class="sb-next">
-          <button class="cx-btn" @click="go('/contacts')">👤 Review &amp; Verify</button>
-          <button class="cx-btn" @click="go('/seller-leads')">👥 Send to Seller Leads</button>
-          <button class="cx-btn" @click="go('/marketing')">📣 Send to Marketing</button>
-          <button class="cx-btn" @click="go('/direct-mail')">📄 Generate Letters</button>
+          <button class="cx-btn" @click="go('/contacts')"><HhIcon name="user" /> Review &amp; Verify</button>
+          <button class="cx-btn" @click="go('/seller-leads')"><HhIcon name="users" /> Send to Seller Leads</button>
+          <button class="cx-btn" @click="go('/marketing')"><HhIcon name="megaphone" /> Send to Marketing</button>
+          <button class="cx-btn" @click="go('/direct-mail')"><HhIcon name="file" /> Generate Letters</button>
         </div>
       </div>
     </div>
 
     <div class="cx-footer-bar sb-compliance">
-      <b>🛡 Compliance &amp; Data Protection</b><i>|</i><span><span class="cx-up">✔</span> DNC Check (Do Not Call)</span><i>|</i><span><span class="cx-up">✔</span> Duplicate Prevention</span><i>|</i><span><span class="cx-up">✔</span> Suppression Screening (DNC, Do Not Contact, Internal)</span><i>|</i><span><span class="cx-up">✔</span> No Automatic Outreach Without Review</span>
+      <b><HhIcon name="shield" /> Compliance &amp; Data Protection</b><i>|</i><span><span class="cx-up"><HhIcon name="check" /></span> DNC Check (Do Not Call)</span><i>|</i><span><span class="cx-up"><HhIcon name="check" /></span> Duplicate Prevention</span><i>|</i><span><span class="cx-up"><HhIcon name="check" /></span> Suppression Screening (DNC, Do Not Contact, Internal)</span><i>|</i><span><span class="cx-up"><HhIcon name="check" /></span> No Automatic Outreach Without Review</span>
     </div>
   </div>
 </template>

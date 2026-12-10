@@ -1,36 +1,36 @@
 <template>
   <div class="cx-page videomeet">
     <div class="cx-panel vm-title">
-      <span class="vm-cam">🎥</span>
+      <span class="vm-cam"><HhIcon name="video" /></span>
       <div class="vm-title-text"><h1>Video Meetings</h1><p>Meet. Collaborate. Execute.</p></div>
       <div class="vm-divider"></div>
       <div class="vm-sub">Company Meeting &amp; Collaboration Center</div>
       <div class="vm-actions">
-        <button class="cx-btn gold" @click="startNow">🎥 Start Meeting Now</button>
-        <button class="cx-btn" @click="go('/calendar')">📅 Schedule Meeting</button>
-        <button class="cx-btn" @click="joinByLink">🔗 Join by Link</button>
+        <button class="cx-btn gold" @click="startNow"><HhIcon name="video" /> Start Meeting Now</button>
+        <button class="cx-btn" @click="go('/calendar')"><HhIcon name="calendar" /> Schedule Meeting</button>
+        <button class="cx-btn" @click="joinByLink"><HhIcon name="link" /> Join by Link</button>
       </div>
     </div>
 
     <div class="vm-platforms">
       <button v-for="p in platforms" :key="p.name" class="vm-platform" :class="{ primary: p.primary, dark: p.dark }" :title="p.note" @click="pick(p)">
-        <span class="vm-p-ico">{{ p.icon }}</span><b>{{ p.name }}</b>
+        <span class="vm-p-ico"><HhIcon :name="p.icon" /></span><b>{{ p.name }}</b>
         <small v-if="p.badge" class="vm-badge" :class="p.badgeClass">{{ p.badge }}</small>
       </button>
     </div>
 
     <div class="vm-tabs">
       <button v-for="t in tabs" :key="t" :class="{ on: tab === t }" @click="tab = t">{{ t }}</button>
-      <span class="vm-sync">📅 Calendar Sync (Optional) ▾</span>
+      <span class="vm-sync"><HhIcon name="calendar" /> Calendar Sync (Optional) <HhIcon name="chevronDown" /></span>
     </div>
 
     <div class="cx-row vm-main">
       <div class="cx-panel light">
         <div class="cx-head">
-          <span class="cx-ico">📅</span><div><h3>{{ tab === 'Upcoming Meetings' ? 'Upcoming Meetings' : tab }} <small class="cx-muted" v-if="tab === 'Upcoming Meetings'">(Next 7 Days)</small></h3></div>
+          <span class="cx-ico"><HhIcon name="calendar" /></span><div><h3>{{ tab === 'Upcoming Meetings' ? 'Upcoming Meetings' : tab }} <small class="cx-muted" v-if="tab === 'Upcoming Meetings'">(Next 7 Days)</small></h3></div>
           <div class="cx-head-right" v-if="tab === 'Upcoming Meetings'">
-            <span class="vm-range">📅 {{ rangeLabel }}</span>
-            <button class="cx-btn gold sm" @click="go('/calendar')">＋ Schedule Meeting</button>
+            <span class="vm-range"><HhIcon name="calendar" /> {{ rangeLabel }}</span>
+            <button class="cx-btn gold sm" @click="go('/calendar')"><HhIcon name="plus" /> Schedule Meeting</button>
           </div>
         </div>
         <template v-if="tab === 'Upcoming Meetings'">
@@ -41,7 +41,7 @@
                 <tr v-for="m in upcoming" :key="m.id" :class="{ sel: selected && selected.id === m.id }" @click="selected = m">
                   <td>{{ m.dayLabel }}</td><td>{{ m.time }}</td><td><b>{{ m.title }}</b></td><td>{{ m.platform }}</td><td>{{ m.rep || '—' }}</td>
                   <td><span class="vm-pill">{{ m.address || 'Company' }}</span></td>
-                  <td><button class="cx-btn green sm" :disabled="!m.link" :title="m.link ? 'Open the meeting link' : 'No meeting link on this appointment'" @click.stop="open(m.link)">▶ Join</button></td>
+                  <td><button class="cx-btn green sm" :disabled="!m.link" :title="m.link ? 'Open the meeting link' : 'No meeting link on this appointment'" @click.stop="open(m.link)"><HhIcon name="play" /> Join</button></td>
                 </tr>
               </tbody>
             </table>
@@ -54,26 +54,26 @@
 
       <div class="vm-right">
         <div class="cx-panel light">
-          <div class="cx-head"><span class="cx-ico">📅</span><div><h3>Today's Schedule — {{ todayLabel }}</h3></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="calendar" /></span><div><h3>Today's Schedule — {{ todayLabel }}</h3></div></div>
           <ul v-if="today.length" class="vm-today">
             <li v-for="m in today" :key="'t' + m.id"><i></i><b>{{ m.time }}</b><span>{{ m.title }}</span></li>
           </ul>
           <div v-else class="cx-empty">Nothing scheduled today.</div>
         </div>
         <div class="cx-panel light">
-          <div class="cx-head"><span class="cx-ico">🎥</span><div><h3>Selected Meeting Details</h3></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="video" /></span><div><h3>Selected Meeting Details</h3></div></div>
           <template v-if="selected">
             <div class="vm-detail-head"><div><b>{{ selected.title }}</b><small>{{ selected.address || 'Company meeting' }}</small></div><span class="cx-chip green">Confirmed</span></div>
             <ul class="vm-detail">
-              <li><span>📅 Date &amp; Time:</span><b>{{ selected.dayLabel }} • {{ selected.time }}</b></li>
-              <li><span>👤 Host:</span><b>{{ selected.rep || '—' }}</b></li>
-              <li><span>👥 Attendees:</span><b>{{ selected.contactName || '—' }}</b></li>
-              <li><span>📝 Agenda:</span><b>{{ selected.notes || '—' }}</b></li>
+              <li><span><HhIcon name="calendar" /> Date &amp; Time:</span><b>{{ selected.dayLabel }} • {{ selected.time }}</b></li>
+              <li><span><HhIcon name="user" /> Host:</span><b>{{ selected.rep || '—' }}</b></li>
+              <li><span><HhIcon name="users" /> Attendees:</span><b>{{ selected.contactName || '—' }}</b></li>
+              <li><span><HhIcon name="edit" /> Agenda:</span><b>{{ selected.notes || '—' }}</b></li>
             </ul>
             <div class="vm-detail-actions">
-              <button class="cx-btn green" :disabled="!selected.link" @click="open(selected.link)">▶ Open Meeting Link</button>
-              <button class="cx-btn" @click="go('/tasks')">☑ Create Tasks</button>
-              <button class="cx-btn" @click="go('/calendar')">📅 Add to Calendar</button>
+              <button class="cx-btn green" :disabled="!selected.link" @click="open(selected.link)"><HhIcon name="play" /> Open Meeting Link</button>
+              <button class="cx-btn" @click="go('/tasks')"><HhIcon name="checkSquare" /> Create Tasks</button>
+              <button class="cx-btn" @click="go('/calendar')"><HhIcon name="calendar" /> Add to Calendar</button>
             </div>
           </template>
           <div v-else class="cx-empty">Select a meeting to see its details.</div>
@@ -83,7 +83,7 @@
 
     <div class="cx-row vm-bottom">
       <div class="cx-panel light">
-        <div class="cx-head"><span class="cx-ico">▶</span><div><h3>Meeting History &amp; Recordings</h3></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="play" /></span><div><h3>Meeting History &amp; Recordings</h3></div></div>
         <div class="cx-tabs"><button class="on">All Meetings ({{ past.length }})</button><button>Recordings (0)</button><button>Transcripts (0)</button><button>Action Items (0)</button></div>
         <ul v-if="past.length" class="cx-list vm-history"><li v-for="m in past" :key="'h' + m.id"><span class="cx-muted">{{ m.dayLabel }}</span><b>{{ m.title }}</b><span class="cx-chip gray">{{ m.completed ? 'Completed' : 'Held' }}</span></li></ul>
         <div v-else class="cx-empty">No past meetings yet.</div>
@@ -93,9 +93,9 @@
         <div class="cx-empty">Summaries, key decisions and action items are created from meeting recordings.<br>Connect Zoom, Google Meet or Teams recordings and an AI account to turn this on.</div>
       </div>
       <div class="cx-panel light">
-        <div class="cx-head"><span class="cx-ico">★</span><div><h3>Action Items</h3></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="star" /></span><div><h3>Action Items</h3></div></div>
         <div class="cx-empty">No action items yet.</div>
-        <button class="cx-btn gold block" style="margin-top:10px" @click="go('/tasks')">✓ Create Tasks from Meeting</button>
+        <button class="cx-btn gold block" style="margin-top:10px" @click="go('/tasks')"><HhIcon name="check" /> Create Tasks from Meeting</button>
       </div>
     </div>
   </div>
@@ -109,15 +109,15 @@ export default {
       loaded: false, events: [], selected: null, tab: 'Upcoming Meetings',
       tabs: ['Upcoming Meetings', 'Meeting History', 'Recordings & Notes', 'Settings'],
       platforms: [
-        { name: 'Zoom', icon: '🎦', primary: true, badge: 'Primary', badgeClass: 'gold', note: 'Not connected yet', url: 'https://zoom.us/start' },
-        { name: 'Google Meet', icon: '🟩', note: 'Opens Google Meet', url: 'https://meet.google.com/new' },
-        { name: 'GoTo Meeting', icon: '🟠', note: 'Opens GoTo Meeting', url: 'https://meet.goto.com/' },
-        { name: 'Microsoft Teams', icon: '🟪', note: 'Opens Microsoft Teams', url: 'https://teams.microsoft.com/' },
-        { name: 'Cisco Webex', icon: '🔵', note: 'Opens Webex', url: 'https://web.webex.com/' },
-        { name: 'RingCentral®', icon: '🟧', note: 'Opens RingCentral', url: 'https://v.ringcentral.com/' },
-        { name: 'Slack Huddles', icon: '💬', note: 'Opens Slack', url: 'https://app.slack.com/' },
-        { name: 'Jitsi Meet', icon: '🌀', badge: 'Works now', badgeClass: 'green', note: 'Starts a private room right away, no account needed', jitsi: true },
-        { name: 'HushHawk Meeting Room™', icon: '🦅', dark: true, badge: 'Planned', badgeClass: 'blue', note: 'Planned' }
+        { name: 'Zoom', icon: 'video', primary: true, badge: 'Primary', badgeClass: 'gold', note: 'Not connected yet', url: 'https://zoom.us/start' },
+        { name: 'Google Meet', icon: 'dot', note: 'Opens Google Meet', url: 'https://meet.google.com/new' },
+        { name: 'GoTo Meeting', icon: 'dot', note: 'Opens GoTo Meeting', url: 'https://meet.goto.com/' },
+        { name: 'Microsoft Teams', icon: 'dot', note: 'Opens Microsoft Teams', url: 'https://teams.microsoft.com/' },
+        { name: 'Cisco Webex', icon: 'dot', note: 'Opens Webex', url: 'https://web.webex.com/' },
+        { name: 'RingCentral®', icon: 'dot', note: 'Opens RingCentral', url: 'https://v.ringcentral.com/' },
+        { name: 'Slack Huddles', icon: 'message', note: 'Opens Slack', url: 'https://app.slack.com/' },
+        { name: 'Jitsi Meet', icon: 'loader', badge: 'Works now', badgeClass: 'green', note: 'Starts a private room right away, no account needed', jitsi: true },
+        { name: 'HushHawk Meeting Room™', icon: 'emblem', dark: true, badge: 'Planned', badgeClass: 'blue', note: 'Planned' }
       ]
     };
   },

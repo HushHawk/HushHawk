@@ -1,42 +1,42 @@
 <template>
   <div class="cx-page countyops">
     <div class="cx-panel co-title">
-      <span class="co-db">🗄</span>
+      <span class="co-db"><HhIcon name="database" /></span>
       <div class="co-title-text"><h1>County Data Operations</h1><p>Florida Statewide County-Data Collection &amp; Source-Management Control Center</p></div>
       <div class="co-divider"></div>
-      <div class="co-fl">🗺 FLORIDA<br>STATEWIDE</div>
+      <div class="co-fl"><HhIcon name="map" /> FLORIDA<br>STATEWIDE</div>
       <ul class="co-checks">
-        <li><span class="cx-gold">✔</span> Collects county records from official &amp; approved sources</li>
-        <li><span class="cx-gold">✔</span> Syncs, organizes, and validates data in one place</li>
-        <li><span class="cx-gold">✔</span> Shows exactly how many records you have by category and by county</li>
+        <li><span class="cx-gold"><HhIcon name="check" /></span> Collects county records from official &amp; approved sources</li>
+        <li><span class="cx-gold"><HhIcon name="check" /></span> Syncs, organizes, and validates data in one place</li>
+        <li><span class="cx-gold"><HhIcon name="check" /></span> Shows exactly how many records you have by category and by county</li>
       </ul>
     </div>
 
     <div class="co-kpis">
-      <div class="cx-panel co-kpi"><span>🗺</span><div><b>{{ k.counties ?? '—' }}</b><small>Florida Counties</small><em>({{ k.activeCounties ?? 0 }} with records)</em></div></div>
-      <div class="cx-panel co-kpi"><span>📚</span><div><b>{{ priority.length }}</b><small>Priority Counties</small><em>({{ priority.map(c => c.name.replace(' County', '')).join(', ') || '—' }})</em></div></div>
-      <div class="cx-panel co-kpi"><span>🗄</span><div><b>{{ num(k.records) }}</b><small>Total Records Pulled</small><em class="cx-up">▲ +{{ num(k.added7) }} (7 Days)</em></div></div>
-      <div class="cx-panel co-kpi"><span>🔄</span><div><b>{{ num(k.updated7) }}</b><small>Updated Records</small><em>(7 Days)</em></div></div>
-      <div class="cx-panel co-kpi"><span>📅</span><div><b>{{ k.lastScan ? date(k.lastScan) : '—' }}</b><small>Last Full Sync</small><em>{{ k.lastScan ? time(k.lastScan) : 'not run yet' }}</em></div></div>
-      <div class="cx-panel co-kpi"><span>💓</span><div><b>{{ k.sourceHealth != null ? k.sourceHealth + '%' : '—' }}</b><small>Source Health</small><em>(Across All Counties)</em></div></div>
+      <div class="cx-panel co-kpi"><span><HhIcon name="map" /></span><div><b>{{ k.counties ?? '—' }}</b><small>Florida Counties</small><em>({{ k.activeCounties ?? 0 }} with records)</em></div></div>
+      <div class="cx-panel co-kpi"><span><HhIcon name="library" /></span><div><b>{{ priority.length }}</b><small>Priority Counties</small><em>({{ priority.map(c => c.name.replace(' County', '')).join(', ') || '—' }})</em></div></div>
+      <div class="cx-panel co-kpi"><span><HhIcon name="database" /></span><div><b>{{ num(k.records) }}</b><small>Total Records Pulled</small><em class="cx-up"><HhIcon name="trendingUp" :size="12" /> +{{ num(k.added7) }} (7 Days)</em></div></div>
+      <div class="cx-panel co-kpi"><span><HhIcon name="refresh" /></span><div><b>{{ num(k.updated7) }}</b><small>Updated Records</small><em>(7 Days)</em></div></div>
+      <div class="cx-panel co-kpi"><span><HhIcon name="calendar" /></span><div><b>{{ k.lastScan ? date(k.lastScan) : '—' }}</b><small>Last Full Sync</small><em>{{ k.lastScan ? time(k.lastScan) : 'not run yet' }}</em></div></div>
+      <div class="cx-panel co-kpi"><span><HhIcon name="activity" /></span><div><b>{{ k.sourceHealth != null ? k.sourceHealth + '%' : '—' }}</b><small>Source Health</small><em>(Across All Counties)</em></div></div>
     </div>
 
     <div class="cx-row co-mid">
       <div class="co-leftcol">
         <div class="cx-row co-two">
           <div class="cx-panel">
-            <div class="cx-head"><span class="cx-ico">★</span><div><h3>Priority Counties <small class="cx-muted">(Primary Focus)</small></h3></div></div>
+            <div class="cx-head"><span class="cx-ico"><HhIcon name="star" /></span><div><h3>Priority Counties <small class="cx-muted">(Primary Focus)</small></h3></div></div>
             <ul class="co-prio">
-              <li v-for="(c, i) in priority" :key="c.code" :class="{ on: i === 0 }"><span>📍</span><b>{{ c.name }}</b><em>{{ i === 0 ? 'Primary' : 'Priority' }}</em></li>
+              <li v-for="(c, i) in priority" :key="c.code" :class="{ on: i === 0 }"><span><HhIcon name="mapPin" /></span><b>{{ c.name }}</b><em>{{ i === 0 ? 'Primary' : 'Priority' }}</em></li>
               <li v-if="!priority.length" class="cx-muted">No county has records yet.</li>
             </ul>
           </div>
           <div class="cx-panel co-map">
-            <div class="cx-head"><span class="cx-ico">🗺</span><div><h3>Florida County Coverage</h3></div></div>
+            <div class="cx-head"><span class="cx-ico"><HhIcon name="map" /></span><div><h3>Florida County Coverage</h3></div></div>
             <div class="co-map-body">
               <div>
                 <p class="co-big"><b>{{ k.counties ?? '—' }}</b> Counties</p>
-                <ul class="cx-list"><li><span class="cx-up">✔</span>{{ k.activeCounties ?? 0 }} with records</li><li><span class="cx-up">✔</span>{{ priority.length }} Priority Counties</li><li><span class="cx-up">✔</span>Statewide parcel roll available</li></ul>
+                <ul class="cx-list"><li><span class="cx-up"><HhIcon name="check" /></span>{{ k.activeCounties ?? 0 }} with records</li><li><span class="cx-up"><HhIcon name="check" /></span>{{ priority.length }} Priority Counties</li><li><span class="cx-up"><HhIcon name="check" /></span>Statewide parcel roll available</li></ul>
               </div>
               <svg viewBox="0 0 200 175" class="co-fl-svg" aria-label="Florida map">
                 <path d="M3,3 L68,3 L71,11 L105,13 L138,15 L156,11 L160,22 L166,45 L178,73 L179,87 L190,115 L192,129 L190,148 L182,165 L170,168 L162,160 L149,143 L145,126 L135,115 L126,101 L123,87 L125,64 L120,55 L110,42 L100,32 L90,28 L78,34 L65,40 L57,34 L45,25 L30,20 L12,21 L5,22 Z" />
@@ -46,9 +46,9 @@
           </div>
         </div>
         <div class="cx-panel co-scan">
-          <div class="cx-head"><span class="cx-ico">⚙</span><div><h3>Scan Controls <small class="cx-muted">— Collect, Sync &amp; Update County Data</small></h3></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="settings" /></span><div><h3>Scan Controls <small class="cx-muted">— Collect, Sync &amp; Update County Data</small></h3></div></div>
           <div class="co-scan-row">
-            <button class="cx-btn gold co-run" :disabled="scanning" @click="runScan">▶ {{ scanning ? 'Scanning…' : 'Run County Scan' }}</button>
+            <button class="cx-btn gold co-run" :disabled="scanning" @click="runScan"><HhIcon name="play" /> {{ scanning ? 'Scanning…' : 'Run County Scan' }}</button>
             <label class="cx-field">Scan Scope<select class="cx-input co-white"><option>All registered counties</option></select></label>
             <label class="cx-field">Record Sources<select class="cx-input co-white"><option>County property roll (FL DOR)</option></select></label>
             <label class="cx-field">Data Type<select class="cx-input co-white"><option>Owner, value &amp; absentee checks</option></select></label>
@@ -58,9 +58,9 @@
       </div>
 
       <div class="cx-panel co-cats">
-        <div class="cx-head"><span class="cx-ico">📚</span><div><h3>Signal Category Totals <small class="cx-muted">— Records Pulled from Total Dataset</small></h3><p>How the recorded signals break down by category</p></div><div class="cx-head-right"><span class="co-total">TOTAL SIGNALS: <b>{{ num(d.totalSignals) }}</b></span></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="library" /></span><div><h3>Signal Category Totals <small class="cx-muted">— Records Pulled from Total Dataset</small></h3><p>How the recorded signals break down by category</p></div><div class="cx-head-right"><span class="co-total">TOTAL SIGNALS: <b>{{ num(d.totalSignals) }}</b></span></div></div>
         <div class="co-cat-grid">
-          <div v-for="c in d.categories" :key="c.key" class="co-cat" :class="{ zero: !c.count }"><b>{{ catIcon[c.key] }} {{ c.label }}</b><strong>{{ num(c.count) }}</strong><small>{{ c.pct }}% of Total</small></div>
+          <div v-for="c in d.categories" :key="c.key" class="co-cat" :class="{ zero: !c.count }"><b><HhIcon :name="catIcon[c.key]" /> {{ c.label }}</b><strong>{{ num(c.count) }}</strong><small>{{ c.pct }}% of Total</small></div>
         </div>
         <div class="co-cat-total">Total: <b>{{ num(d.totalSignals) }} Signals</b> &nbsp;|&nbsp; <b>{{ d.totalSignals ? '100%' : '0%' }}</b> of recorded data (all categories, all counties)</div>
       </div>
@@ -68,42 +68,42 @@
 
     <div class="cx-row co-bottom">
       <div class="cx-panel light co-registry">
-        <div class="cx-head"><span class="cx-ico">👥</span><div><h3>County Registry <small class="cx-muted">— Records by County &amp; Scan Status ({{ d.registry.length }} Counties)</small></h3></div><div class="cx-head-right"><input v-model="q" class="cx-input co-white" placeholder="🔍 Search county by name..." /></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="users" /></span><div><h3>County Registry <small class="cx-muted">— Records by County &amp; Scan Status ({{ d.registry.length }} Counties)</small></h3></div><div class="cx-head-right"><input v-model="q" class="cx-input co-white" placeholder="Search county by name..." /></div></div>
         <div class="cx-table-wrap"><table class="cx-table light co-table">
           <thead><tr><th>#</th><th>County</th><th>Status</th><th>Total Records</th><th v-for="c in shortCats" :key="c.key">{{ c.short }}</th><th>Last Scan</th></tr></thead>
-          <tbody><tr v-for="(c, i) in pageRows" :key="c.code"><td>{{ (page - 1) * 8 + i + 1 }}</td><td><span class="cx-gold">{{ c.records ? '★' : '▦' }}</span> <b>{{ c.name }}</b></td><td><span class="cx-chip" :class="c.records ? 'green' : 'gray'">{{ c.records ? 'Active' : 'Registered' }}</span></td><td><b>{{ num(c.records) }}</b></td><td v-for="s in shortCats" :key="s.key">{{ num(c.pillars[s.key]) }}</td><td>{{ c.last_scan ? date(c.last_scan) : '—' }}</td></tr></tbody>
+          <tbody><tr v-for="(c, i) in pageRows" :key="c.code"><td>{{ (page - 1) * 8 + i + 1 }}</td><td><span class="cx-gold"><HhIcon :name="c.records ? 'star' : 'grid'" :size="13" /></span> <b>{{ c.name }}</b></td><td><span class="cx-chip" :class="c.records ? 'green' : 'gray'">{{ c.records ? 'Active' : 'Registered' }}</span></td><td><b>{{ num(c.records) }}</b></td><td v-for="s in shortCats" :key="s.key">{{ num(c.pillars[s.key]) }}</td><td>{{ c.last_scan ? date(c.last_scan) : '—' }}</td></tr></tbody>
         </table></div>
         <div class="co-pager"><span class="cx-muted">Showing {{ rows.length ? (page - 1) * 8 + 1 : 0 }}–{{ Math.min(page * 8, rows.length) }} of {{ rows.length }} Counties</span>
-          <span><button class="cx-btn sm" :disabled="page === 1" @click="page--">‹</button> <button v-for="n in pages" :key="n" class="cx-btn sm" :class="{ gold: n === page }" @click="page = n">{{ n }}</button> <button class="cx-btn sm" :disabled="page === pages" @click="page++">›</button></span>
-          <button class="cx-btn sm" @click="exportCsv">⬇ Export County Data ({{ rows.length }})</button></div>
+          <span><button class="cx-btn sm" :disabled="page === 1" @click="page--"><HhIcon name="arrowLeft" :size="13" /></button> <button v-for="n in pages" :key="n" class="cx-btn sm" :class="{ gold: n === page }" @click="page = n">{{ n }}</button> <button class="cx-btn sm" :disabled="page === pages" @click="page++"><HhIcon name="arrowRight" :size="13" /></button></span>
+          <button class="cx-btn sm" @click="exportCsv"><HhIcon name="download" /> Export County Data ({{ rows.length }})</button></div>
       </div>
       <div class="co-rightcol">
         <div class="cx-panel">
-          <div class="cx-head"><span class="cx-ico">💓</span><div><h3>Source Health &amp; Sync Status</h3></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="activity" /></span><div><h3>Source Health &amp; Sync Status</h3></div></div>
           <div class="co-health">
             <div class="co-ring" :style="{ '--pct': (k.sourceHealth || 0) + '%' }"><b>{{ k.sourceHealth != null ? k.sourceHealth + '%' : '—' }}</b><small>{{ k.sourceHealth >= 95 ? 'Healthy' : k.sourceHealth != null ? 'Check' : 'No scan yet' }}</small></div>
             <ul class="cx-list">
-              <li><span class="cx-up">✔</span>Successful Checks <b class="co-r">{{ last ? last.checked : 0 }}</b></li>
-              <li><span class="cx-gold">⚠</span>Not on County Roll <b class="co-r">{{ last ? last.notOnRoll : 0 }}</b></li>
-              <li><span class="cx-down">✖</span>Failed / Errors <b class="co-r">{{ last ? last.failedCount : 0 }}</b></li>
-              <li><span class="cx-muted">◉</span>New Signals Found <b class="co-r">{{ last ? last.eventsCreated : 0 }}</b></li>
+              <li><span class="cx-up"><HhIcon name="check" /></span>Successful Checks <b class="co-r">{{ last ? last.checked : 0 }}</b></li>
+              <li><span class="cx-gold"><HhIcon name="alert" /></span>Not on County Roll <b class="co-r">{{ last ? last.notOnRoll : 0 }}</b></li>
+              <li><span class="cx-down"><HhIcon name="x" /></span>Failed / Errors <b class="co-r">{{ last ? last.failedCount : 0 }}</b></li>
+              <li><span class="cx-muted"><HhIcon name="dot" /></span>New Signals Found <b class="co-r">{{ last ? last.eventsCreated : 0 }}</b></li>
             </ul>
             <ul class="cx-list co-sync">
-              <li><span class="cx-up">✔</span>Source: FL DOR roll</li>
-              <li><span class="cx-up">✔</span>Last Sync: {{ k.lastScan ? dateTime(k.lastScan) : '—' }}</li>
-              <li><span class="cx-up">✔</span>Next Run: every 12 hours</li>
-              <li><span class="cx-up">✔</span>Auto Sync: <span class="cx-chip green">ON</span></li>
+              <li><span class="cx-up"><HhIcon name="check" /></span>Source: FL DOR roll</li>
+              <li><span class="cx-up"><HhIcon name="check" /></span>Last Sync: {{ k.lastScan ? dateTime(k.lastScan) : '—' }}</li>
+              <li><span class="cx-up"><HhIcon name="check" /></span>Next Run: every 12 hours</li>
+              <li><span class="cx-up"><HhIcon name="check" /></span>Auto Sync: <span class="cx-chip green">ON</span></li>
             </ul>
           </div>
         </div>
         <div class="cx-panel light">
-          <div class="cx-head"><span class="cx-ico">📚</span><div><h3>Data Collection Queue <small class="cx-muted">— County Data Ingest &amp; Processing</small></h3></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="library" /></span><div><h3>Data Collection Queue <small class="cx-muted">— County Data Ingest &amp; Processing</small></h3></div></div>
           <table class="cx-table light"><thead><tr><th>Task</th><th>Counties</th><th>Status</th><th>Progress</th></tr></thead>
             <tbody><tr v-for="t in queue" :key="t.task"><td><b>{{ t.task }}</b> {{ t.sub }}</td><td>{{ k.activeCounties ?? 0 }}</td><td><span class="cx-chip" :class="t.cls">{{ t.status }}</span></td><td><span class="co-bar"><i :style="{ width: t.pct + '%' }"></i></span> {{ t.pct }}%</td></tr></tbody></table>
         </div>
         <div class="co-send">
-          <button class="cx-btn gold" @click="go('/skip-tracing')">👥 Send to Outreach Workspace ›</button><span>or</span>
-          <button class="cx-btn" @click="go('/direct-mail')">⬇ Export to Contact / Letters ›</button>
+          <button class="cx-btn gold" @click="go('/skip-tracing')"><HhIcon name="users" /> Send to Outreach Workspace <HhIcon name="chevronRight" /></button><span>or</span>
+          <button class="cx-btn" @click="go('/direct-mail')"><HhIcon name="download" /> Export to Contact / Letters <HhIcon name="chevronRight" /></button>
         </div>
       </div>
     </div>
@@ -119,7 +119,7 @@ export default {
   name: 'CountyOpsView',
   data() {
     return { d: { kpis: {}, categories: [], registry: [], totalSignals: 0, lastScan: null }, error: '', q: '', page: 1, scanning: false, scanNote: '',
-      catIcon: { FC: '🏠', PRB: '🏛', TAX: '🪙', CODE: '🏢', PERMIT: '📋', OWN: '🔄', EVI: '⚖', VAC: '🏚', DIV: '👥', INH: '🌱' } };
+      catIcon: { FC: 'home', PRB: 'landmark', TAX: 'coins', CODE: 'building', PERMIT: 'clipboard', OWN: 'refresh', EVI: 'scale', VAC: 'houseAlert', DIV: 'users', INH: 'sprout' } };
   },
   computed: {
     k() { return this.d.kpis || {}; },

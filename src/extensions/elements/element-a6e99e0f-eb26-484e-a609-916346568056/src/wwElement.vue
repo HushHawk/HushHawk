@@ -160,6 +160,8 @@
       </div>
     </div>
   </div>
+  <AcquisitionsClient v-if="!classicView" @navigate="p => handleNav(p)" @add="openDialog('add')" />
+  <template v-else>
   <header class="hero" :style="heroStyle"><div class="hero-copy"><h1>Acquisitions <em>Pipeline</em></h1><p>Find Deals. Build Wealth. Change Lives.</p><div class="principles">MOTIVATED SELLERS · OFF-MARKET PROPERTIES · WHOLESALE OPPORTUNITIES</div></div><div class="jacksonville"><strong>Jacksonville</strong><span>WHOLESALE REAL ESTATE OPPORTUNITIES</span></div><div class="motto">BIGGER<br>DEALS<br>BRIGHTER<br>TOMORROWS.</div></header>
 
   <div class="acquisition-layout" :class="{'detail-closed':!selected}">
@@ -204,6 +206,7 @@
    </aside>
   </div>
   <footer class="footer"><span>HUSHHAWK PROPERTY INTELLIGENCE <b>│</b> HushHawk</span><span>CONSISTENT ACTION. EXTRAORDINARY RESULTS.</span><span>JACKSONVILLE, FL</span></footer>
+  </template>
  </main>
  <div v-if="dialog" class="modal-backdrop" @click.self="closeDialog" @keydown="dialogKeys">
   <section ref="dialogEl" class="dialog" role="dialog" aria-modal="true" :aria-labelledby="uid+'-dialog-title'" tabindex="-1"><button class="dialog-close" @click="closeDialog" aria-label="Close dialog">×</button><h2 :id="uid+'-dialog-title'">{{dialogTitle}}</h2>
@@ -218,6 +221,8 @@
 
 <script>
 import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
+import AcquisitionsClient from './components/AcquisitionsClient.vue';
+import '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/hushhawk-client.css';
 import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
 import "@/assets/css/hushhawk-gold.css";
@@ -227,7 +232,7 @@ import { useNotifications } from '@/_common/use/useNotifications.js';
 import {navigation,iconDefaults,stages} from './data.js';
 import { icons as masterIcons } from '../../element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/icons.js';
 export default {
- components:{HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,HushHawkNotificationDropdown},
+ components:{AcquisitionsClient,HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,HushHawkNotificationDropdown},
  props:{uid:{type:String,required:true},content:{type:Object,required:true},},
  setup(props){
  const isEditing=computed(()=>{return false;});
@@ -554,7 +559,7 @@ export default {
    newAddress.value = '';
    closeDialog();
  }
- return {icons,isEditing,navigation,stages,navOpen,query,selected,visible,heroStyle,metrics,activities,tabs,tab,draft,note,notice,dialog,dialogEl,dialogTitle,newAddress,newZip,dragged,photo,money,guard,handleNav,imageFailed,shortStage,stageCount,clearSearch,selectDeal,closeDetail,startDrag,dropDeal,moveDeal,completeTask,setTab,saveDraft,saveNote,openDialog,closeDialog,dialogKeys,addDeal,isQuickAddOpen,isNotifOpen,currentTime,notifications,unreadCount,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout};
+ return {classicView:typeof window!=='undefined'&&/[?&]classic=1/.test(window.location.search),icons,isEditing,navigation,stages,navOpen,query,selected,visible,heroStyle,metrics,activities,tabs,tab,draft,note,notice,dialog,dialogEl,dialogTitle,newAddress,newZip,dragged,photo,money,guard,handleNav,imageFailed,shortStage,stageCount,clearSearch,selectDeal,closeDetail,startDrag,dropDeal,moveDeal,completeTask,setTab,saveDraft,saveNote,openDialog,closeDialog,dialogKeys,addDeal,isQuickAddOpen,isNotifOpen,currentTime,notifications,unreadCount,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout};
  }
 };
 </script>

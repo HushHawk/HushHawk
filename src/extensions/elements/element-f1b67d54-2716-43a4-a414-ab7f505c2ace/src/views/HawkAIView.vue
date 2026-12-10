@@ -42,9 +42,9 @@
           </div>
         </div>
         <div class="hk-chat" ref="chat">
-          <div v-if="!messages.length" class="hk-msg hk-q"><span class="hk-avatar">👤</span><div class="hk-bubble">What should our company focus on today?</div></div>
+          <div v-if="!messages.length" class="hk-msg hk-q"><span class="hk-avatar"><HhIcon name="user" /></span><div class="hk-bubble">What should our company focus on today?</div></div>
           <div v-for="(m, i) in messages" :key="i" class="hk-msg" :class="m.role === 'user' ? 'hk-q' : 'hk-a'">
-            <span class="hk-avatar" v-if="m.role === 'user'">👤</span>
+            <span class="hk-avatar" v-if="m.role === 'user'"><HhIcon name="user" /></span>
             <img v-else class="hk-avatar img" src="/icons/brand/hushhawk-emblem.svg" alt="">
             <div class="hk-bubble">
               <b v-if="m.role !== 'user'" class="hk-rec">HawkAI™ Recommendation</b>
@@ -61,9 +61,9 @@
           <button class="cx-btn gold" :disabled="thinking || !question.trim()">Ask</button>
         </form>
         <div class="hk-ask-actions">
-          <button class="cx-btn" @click="newConversation">＋ New Conversation</button>
+          <button class="cx-btn" @click="newConversation"><HhIcon name="plus" /> New Conversation</button>
           <button class="cx-btn" @click="ask('What should our company focus on today?')">Today's Focus</button>
-          <button class="cx-btn gold" disabled title="AI actions need an AI account to be connected">✓ Review Actions (0)</button>
+          <button class="cx-btn gold" disabled title="AI actions need an AI account to be connected"><HhIcon name="check" /> Review Actions (0)</button>
         </div>
       </div>
 
@@ -72,16 +72,16 @@
         <div class="cx-panel">
           <div class="cx-head"><span class="cx-ico" v-html="icons.calendar"></span><div><h3>Today's Executive Briefing</h3></div></div>
           <ul class="hk-brief">
-            <li><span class="hk-b-ico green">◎</span><b>Opportunities Identified</b><em>{{ briefing.opportunities }}</em></li>
-            <li><span class="hk-b-ico amber">⚠</span><b>Deadline Risk</b><em>{{ briefing.deadlines }}</em></li>
-            <li><span class="hk-b-ico red">✋</span><b>Handoff Blockers</b><em>{{ briefing.blockers }}</em></li>
-            <li><span class="hk-b-ico green">✔</span><b>Next Steps (Priority)</b><em class="small">{{ briefing.next }}</em></li>
+            <li><span class="hk-b-ico green"><HhIcon name="target" /></span><b>Opportunities Identified</b><em>{{ briefing.opportunities }}</em></li>
+            <li><span class="hk-b-ico amber"><HhIcon name="alert" /></span><b>Deadline Risk</b><em>{{ briefing.deadlines }}</em></li>
+            <li><span class="hk-b-ico red"><HhIcon name="hand" /></span><b>Handoff Blockers</b><em>{{ briefing.blockers }}</em></li>
+            <li><span class="hk-b-ico green"><HhIcon name="check" /></span><b>Next Steps (Priority)</b><em class="small">{{ briefing.next }}</em></li>
           </ul>
         </div>
         <div class="cx-panel">
           <div class="cx-head"><span class="cx-ico" v-html="icons.layers"></span><div><h3>Review &amp; Approve – AI Action Queue</h3></div></div>
           <div class="cx-empty">No AI actions are waiting.<br>When HawkAI prepares a mailer, calls or offer packages, they appear here for your approval first.</div>
-          <button class="cx-btn gold block" disabled style="margin-top:10px">✓ Approve Selected Actions (0)</button>
+          <button class="cx-btn gold block" disabled style="margin-top:10px"><HhIcon name="check" /> Approve Selected Actions (0)</button>
         </div>
       </div>
     </div>
@@ -91,7 +91,7 @@
       <div class="cx-head"><span class="cx-ico" v-html="icons.layers"></span><div><h3>Connected Intelligence — Your HushHawk Ecosystem</h3></div></div>
       <div class="hk-tiles">
         <a v-for="t in tiles" :key="t.name" class="cx-tile" :href="t.path" @click="go(t.path, $event)">
-          <span class="hk-tile-ico">{{ t.emoji }}</span><b>{{ t.name }}</b><small>{{ t.desc }}</small>
+          <span class="hk-tile-ico"><HhIcon :name="t.emoji" /></span><b>{{ t.name }}</b><small>{{ t.desc }}</small>
         </a>
       </div>
     </div>
@@ -116,12 +116,12 @@
       <div class="cx-panel">
         <div class="cx-head"><span class="cx-ico" v-html="icons.file"></span><div><h3>Knowledge Center / SOPs</h3></div></div>
         <ul class="cx-list hk-kb">
-          <li v-for="k in knowledge" :key="k"><span class="hk-kb-ico">▤</span><span>{{ k }}</span><button class="cx-btn sm" disabled title="Add this document in the Document Center">Not added</button></li>
+          <li v-for="k in knowledge" :key="k"><span class="hk-kb-ico"><HhIcon name="book" /></span><span>{{ k }}</span><button class="cx-btn sm" disabled title="Add this document in the Document Center">Not added</button></li>
         </ul>
       </div>
     </div>
 
-    <div class="cx-footer-bar"><span class="cx-gold">🛡</span><b>Authorization Required:</b> HawkAI™ provides recommendations, analysis and prepared actions. No external communications, paid services, or transactions will be executed automatically without your review and approval.</div>
+    <div class="cx-footer-bar"><span class="cx-gold"><HhIcon name="shield" /></span><b>Authorization Required:</b> HawkAI™ provides recommendations, analysis and prepared actions. No external communications, paid services, or transactions will be executed automatically without your review and approval.</div>
   </div>
 </template>
 
@@ -148,13 +148,13 @@ export default {
         { name: 'Finance', desc: 'Deal analysis, ROI & cash flow', icon: 'dollar' }
       ],
       tiles: [
-        { name: 'CrownKey™', desc: 'Property Intelligence', path: '/properties', emoji: '👑' },
-        { name: 'HawkRadar™', desc: 'Opportunity Scanning', path: '/county-data', emoji: '🎯' },
-        { name: 'SkipBuddy™', desc: 'Lead & Contact Data', path: '/skip-tracing', emoji: '👥' },
-        { name: 'HawkMail™', desc: 'Direct Mail & Campaigns', path: '/direct-mail', emoji: '✉️' },
-        { name: 'HawkListen™', desc: 'Social & Market Listening', path: '/digital-intelligence', emoji: '📡' },
-        { name: 'HawkRank™', desc: 'SEO & Online Visibility', path: '/digital-intelligence', emoji: '📶' },
-        { name: 'HawkReach™', desc: 'Multi-Platform Distribution', path: '/marketing', emoji: '🔗' }
+        { name: 'CrownKey™', desc: 'Property Intelligence', path: '/properties', emoji: 'crown' },
+        { name: 'HawkRadar™', desc: 'Opportunity Scanning', path: '/county-data', emoji: 'target' },
+        { name: 'SkipBuddy™', desc: 'Lead & Contact Data', path: '/skip-tracing', emoji: 'users' },
+        { name: 'HawkMail™', desc: 'Direct Mail & Campaigns', path: '/direct-mail', emoji: 'mail' },
+        { name: 'HawkListen™', desc: 'Social & Market Listening', path: '/digital-intelligence', emoji: 'radar' },
+        { name: 'HawkRank™', desc: 'SEO & Online Visibility', path: '/digital-intelligence', emoji: 'signal' },
+        { name: 'HawkReach™', desc: 'Multi-Platform Distribution', path: '/marketing', emoji: 'link' }
       ],
       knowledge: ['HawkAI™ Playbook — Best Practices', 'Training Videos — AI Workflows', 'SOPs — AI, Marketing, Mailers & More'],
       kpiData: { opportunities: null, tasks: null },

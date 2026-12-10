@@ -1,57 +1,57 @@
 <template>
   <div class="cx-page dealc">
     <div class="cx-panel da-title">
-      <span class="da-house">🏠</span>
+      <span class="da-house"><HhIcon name="home" /></span>
       <div class="da-title-text"><h1>Deal Analyzer</h1><p>Analyze • Calculate • Compare • Profit</p></div>
       <div class="da-divider"></div>
       <div class="da-actions">
-        <select v-model="propertyId" class="cx-input da-select" @change="pickProperty"><option value="">🔍 Select Property</option><option v-for="p in properties" :key="p.property_id" :value="p.property_id">{{ p.address_line1 || p.crownKey }}</option></select>
-        <button class="cx-btn" @click="manual">＋ Manual Deal</button>
-        <button class="cx-btn" @click="save">💾 Save Scenario</button>
-        <button class="cx-btn" @click="exportCsv">↗ Export Analysis</button>
+        <select v-model="propertyId" class="cx-input da-select" @change="pickProperty"><option value=""><HhIcon name="search" /> Select Property</option><option v-for="p in properties" :key="p.property_id" :value="p.property_id">{{ p.address_line1 || p.crownKey }}</option></select>
+        <button class="cx-btn" @click="manual"><HhIcon name="plus" /> Manual Deal</button>
+        <button class="cx-btn" @click="save"><HhIcon name="save" /> Save Scenario</button>
+        <button class="cx-btn" @click="exportCsv"><HhIcon name="arrowUpRight" /> Export Analysis</button>
       </div>
     </div>
 
     <div class="da-kpis">
-      <div class="cx-panel da-kpi"><span>🪙</span><div><small>Purchase Price</small><b>{{ m(f.purchase) }}</b></div></div>
-      <div class="cx-panel da-kpi"><span>🏠</span><div><small>After Repair Value</small><b>{{ m(f.arv) }}</b></div></div>
-      <div class="cx-panel da-kpi"><span>🛠</span><div><small>Estimated Repairs</small><b>{{ m(f.repairs) }}</b></div></div>
-      <div class="cx-panel da-kpi"><span>🎯</span><div><small>Selected Strategy</small><b>{{ strategy }}</b></div></div>
-      <div class="cx-panel da-kpi hot"><span>📶</span><div><small>Projected Net Profit</small><b :class="selectedResult.value > 0 ? 'cx-up' : 'cx-down'">{{ selectedResult.label }}</b></div></div>
+      <div class="cx-panel da-kpi"><span><HhIcon name="coins" /></span><div><small>Purchase Price</small><b>{{ m(f.purchase) }}</b></div></div>
+      <div class="cx-panel da-kpi"><span><HhIcon name="home" /></span><div><small>After Repair Value</small><b>{{ m(f.arv) }}</b></div></div>
+      <div class="cx-panel da-kpi"><span><HhIcon name="wrench" /></span><div><small>Estimated Repairs</small><b>{{ m(f.repairs) }}</b></div></div>
+      <div class="cx-panel da-kpi"><span><HhIcon name="target" /></span><div><small>Selected Strategy</small><b>{{ strategy }}</b></div></div>
+      <div class="cx-panel da-kpi hot"><span><HhIcon name="signal" /></span><div><small>Projected Net Profit</small><b :class="selectedResult.value > 0 ? 'cx-up' : 'cx-down'">{{ selectedResult.label }}</b></div></div>
     </div>
 
     <div class="da-strats">
-      <button v-for="s in strategies" :key="s.name" :class="{ on: strategy === s.name }" :disabled="s.soon" :title="s.soon ? 'Coming soon' : ''" @click="strategy = s.name">{{ s.icon }} {{ s.name }}</button>
+      <button v-for="s in strategies" :key="s.name" :class="{ on: strategy === s.name }" :disabled="s.soon" :title="s.soon ? 'Coming soon' : ''" @click="strategy = s.name"><HhIcon :name="s.icon" /> {{ s.name }}</button>
     </div>
 
     <div class="cx-row da-main">
       <div class="cx-panel light">
-        <div class="cx-head"><span class="cx-ico">⚙</span><div><h3>Property &amp; Deal Inputs</h3></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="settings" /></span><div><h3>Property &amp; Deal Inputs</h3></div></div>
         <div class="da-prop">
-          <div class="da-photo">{{ photoUrl ? '' : '🏠' }}<img v-if="photoUrl" :src="photoUrl" alt=""></div>
-          <ul><li>📍 {{ prop.address || 'Enter a deal' }}</li><li>🛏 {{ prop.beds || '—' }} Beds</li><li>🛁 {{ prop.baths || '—' }} Baths</li><li>📐 {{ prop.sqft ? prop.sqft.toLocaleString() + ' Sq Ft' : '— Sq Ft' }}</li></ul>
+          <div class="da-photo"><HhIcon v-if="!photoUrl" name="home" :size="34" /><img v-if="photoUrl" :src="photoUrl" alt=""></div>
+          <ul><li><HhIcon name="mapPin" /> {{ prop.address || 'Enter a deal' }}</li><li><HhIcon name="bed" /> {{ prop.beds || '—' }} Beds</li><li><HhIcon name="bath" /> {{ prop.baths || '—' }} Baths</li><li><HhIcon name="ruler" /> {{ prop.sqft ? prop.sqft.toLocaleString() + ' Sq Ft' : '— Sq Ft' }}</li></ul>
         </div>
         <ul class="da-inputs">
           <li><span>Purchase Price</span><input type="number" v-model.number="f.purchase" placeholder="0" /></li>
           <li><span>After Repair Value (ARV)</span><input type="number" v-model.number="f.arv" placeholder="0" /></li>
           <li><span>Estimated Repairs</span><input type="number" v-model.number="f.repairs" placeholder="0" /></li>
-          <li><span>Closing &amp; Selling Costs <i title="Title, agent and transfer costs when you buy and sell">ⓘ</i></span><input type="number" v-model.number="f.closing" placeholder="0" /></li>
-          <li><span>Financing &amp; Holding Costs <i title="Loan points, interest, insurance, utilities while you hold">ⓘ</i></span><input type="number" v-model.number="f.holding" placeholder="0" /></li>
+          <li><span>Closing &amp; Selling Costs <i title="Title, agent and transfer costs when you buy and sell"><HhIcon name="info" :size="12" /></i></span><input type="number" v-model.number="f.closing" placeholder="0" /></li>
+          <li><span>Financing &amp; Holding Costs <i title="Loan points, interest, insurance, utilities while you hold"><HhIcon name="info" :size="12" /></i></span><input type="number" v-model.number="f.holding" placeholder="0" /></li>
           <li v-if="strategy === 'Wholesale'"><span>Assignment Fee</span><input type="number" v-model.number="f.fee" placeholder="0" /></li>
           <li v-if="['Rental', 'BRRRR', 'DSCR'].includes(strategy)"><span>Monthly Rent</span><input type="number" v-model.number="f.rent" placeholder="0" /></li>
           <li v-if="['Rental', 'BRRRR', 'DSCR'].includes(strategy)"><span>Monthly Expenses (tax, ins., HOA)</span><input type="number" v-model.number="f.expenses" placeholder="0" /></li>
         </ul>
-        <div class="da-total"><span>🧮 Total Estimated Cost</span><b>{{ m(totalCost) }}</b></div>
+        <div class="da-total"><span><HhIcon name="calculator" /> Total Estimated Cost</span><b>{{ m(totalCost) }}</b></div>
       </div>
 
       <div class="da-midcol">
         <div class="cx-panel light">
-          <div class="cx-head"><span class="cx-ico">📶</span><div><h3>Exit Strategy Comparison</h3></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="signal" /></span><div><h3>Exit Strategy Comparison</h3></div></div>
           <table class="cx-table light da-exit">
             <thead><tr><th>Strategy</th><th>Est. Cash Required</th><th>Projected Profit / Cash Flow</th><th>Status</th></tr></thead>
             <tbody>
               <tr v-for="r in exits" :key="r.name" :class="{ sel: r.name === strategy || (r.name === 'Buy & Hold' && strategy === 'Rental') }">
-                <td><b>{{ r.icon }} {{ r.name }}</b></td><td>{{ r.cash != null ? m(r.cash) : '—' }}</td>
+                <td><b><HhIcon :name="r.icon" /> {{ r.name }}</b></td><td>{{ r.cash != null ? m(r.cash) : '—' }}</td>
                 <td :class="r.value > 0 ? 'cx-up' : 'cx-down'"><b>{{ r.label }}</b><br><small>{{ r.note }}</small></td>
                 <td><span class="cx-chip" :class="r.name === strategy || (r.name === 'Buy & Hold' && strategy === 'Rental') ? 'yellow' : r.value > 0 ? 'green' : 'gray'">{{ r.name === strategy || (r.name === 'Buy & Hold' && strategy === 'Rental') ? 'Selected' : r.value > 0 ? 'Viable' : r.value == null ? 'Need inputs' : 'Not viable' }}</span></td>
               </tr>
@@ -59,7 +59,7 @@
           </table>
         </div>
         <div class="cx-panel light">
-          <div class="cx-head"><span class="cx-ico">🔨</span><div><h3>Selected Strategy: {{ strategy }} Calculation</h3></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="gavel" /></span><div><h3>Selected Strategy: {{ strategy }} Calculation</h3></div></div>
           <div class="da-calc">
             <ul>
               <li v-for="l in calcLines" :key="l.label"><span>{{ l.label }}</span><b>{{ l.value }}</b></li>
@@ -71,7 +71,7 @@
 
       <div class="da-rightcol">
         <div class="cx-panel light">
-          <div class="cx-head"><span class="cx-ico">🏘</span><div><h3>Comparable Sales &amp; Rental Comps</h3></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="home" /></span><div><h3>Comparable Sales &amp; Rental Comps</h3></div></div>
           <div class="cx-tabs"><button :class="{ on: compTab === 'sales' }" @click="compTab = 'sales'">Sales Comps</button><button :class="{ on: compTab === 'rental' }" @click="compTab = 'rental'">Rental Comps</button></div>
           <template v-if="compTab === 'sales'">
             <div v-if="comps.length" class="cx-table-wrap da-comps"><table class="cx-table light"><thead><tr><th>Address (Nearby)</th><th>Sq Ft</th><th>Sale Price</th><th>$/Sq Ft</th></tr></thead>
@@ -82,10 +82,10 @@
           <div v-else class="cx-empty">Rental comps need a rent data source. Enter the expected monthly rent in the inputs for now.</div>
         </div>
         <div class="cx-panel light">
-          <div class="cx-head"><span class="cx-ico">🎯</span><div><h3>Sensitivity Analysis <small class="cx-muted">({{ strategy }})</small></h3></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="target" /></span><div><h3>Sensitivity Analysis <small class="cx-muted">({{ strategy }})</small></h3></div></div>
           <table class="cx-table light"><thead><tr><th>Sale Price (ARV)</th><th>Projected Profit</th></tr></thead>
             <tbody><tr v-for="s in sensitivity" :key="s.arv" :class="{ base: s.base }"><td>{{ m(s.arv) }}{{ s.base ? ' (Base)' : '' }}</td><td :class="s.profit > 0 ? 'cx-up' : 'cx-down'"><b>{{ m(s.profit) }}</b></td></tr></tbody></table>
-          <p class="cx-muted">ⓘ Assumes total fixed costs of {{ m(totalCost) }}.</p>
+          <p class="cx-muted"><HhIcon name="info" :size="12" /> Assumes total fixed costs of {{ m(totalCost) }}.</p>
         </div>
       </div>
     </div>
@@ -93,14 +93,14 @@
     <div class="cx-panel da-review">
       <img class="da-hawk" src="/icons/brand/hushhawk-emblem.svg" alt="">
       <div class="da-review-title"><h3>HawkAI™ Deal Review</h3><p>Key items to review before moving forward.</p></div>
-      <ul class="da-checks"><li v-for="c in review" :key="c"><span class="cx-up">✔</span>{{ c }}</li></ul>
+      <ul class="da-checks"><li v-for="c in review" :key="c"><span class="cx-up"><HhIcon name="check" /></span>{{ c }}</li></ul>
       <div class="da-review-actions">
-        <button class="cx-btn" :disabled="!propertyId" @click="go('/properties')">🏠 Open Property</button>
-        <button class="cx-btn gold" @click="go('/acquisitions')">📄 Create Offer</button>
-        <button class="cx-btn" @click="save">💾 Save Analysis</button>
+        <button class="cx-btn" :disabled="!propertyId" @click="go('/properties')"><HhIcon name="home" /> Open Property</button>
+        <button class="cx-btn gold" @click="go('/acquisitions')"><HhIcon name="file" /> Create Offer</button>
+        <button class="cx-btn" @click="save"><HhIcon name="save" /> Save Analysis</button>
       </div>
     </div>
-    <a class="da-classic" href="/deal-analyzer?classic=1" @click.prevent="go('/deal-analyzer?classic=1')">Open the classic MAO worksheet and one-pager PDF →</a>
+    <a class="da-classic" href="/deal-analyzer?classic=1" @click.prevent="go('/deal-analyzer?classic=1')">Open the classic MAO worksheet and one-pager PDF <HhIcon name="arrowRight" /></a>
   </div>
 </template>
 
@@ -113,7 +113,7 @@ export default {
   data() {
     return {
       properties: [], propertyId: '', prop: {}, photoUrl: '', f: EMPTY(), strategy: 'Fix & Flip', compTab: 'sales', comps: [], estimate: null, compsNote: '',
-      strategies: [{ name: 'Wholesale', icon: '🏷' }, { name: 'Fix & Flip', icon: '🔨' }, { name: 'Rental', icon: '🏠' }, { name: 'BRRRR', icon: '📚' }, { name: 'DSCR', icon: '📶' }, { name: 'Owner Finance', icon: '🤝', soon: true }, { name: 'Subject-To', icon: '🔑', soon: true }, { name: '••• More ▾', icon: '', soon: true }]
+      strategies: [{ name: 'Wholesale', icon: 'tag' }, { name: 'Fix & Flip', icon: 'gavel' }, { name: 'Rental', icon: 'home' }, { name: 'BRRRR', icon: 'library' }, { name: 'DSCR', icon: 'signal' }, { name: 'Owner Finance', icon: 'handshake', soon: true }, { name: 'Subject-To', icon: 'key', soon: true }, { name: 'More', icon: 'grid', soon: true }]
     };
   },
   computed: {
@@ -126,10 +126,10 @@ export default {
     exits() {
       const n = this.n;
       return [
-        { name: 'Wholesale', icon: '🤝', cash: n.fee ? Math.round(n.fee * 0.1) : null, value: n.fee || null, label: n.fee ? `${this.m(n.fee)} Profit` : '—', note: '(One-Time, assignment fee)' },
-        { name: 'Fix & Flip', icon: '🔨', cash: this.totalCost, value: this.flip, label: this.flip != null ? `${this.m(this.flip)} Profit` : '—', note: '(One-Time)' },
-        { name: 'Buy & Hold', icon: '🏠', cash: this.hold.cash, value: this.hold.flow, label: this.hold.flow != null ? `${this.m(this.hold.flow)} / Month` : '—', note: '(Cash Flow, 20% down, 7.5%)' },
-        { name: 'BRRRR', icon: '📚', cash: this.brrrr.cash, value: this.brrrr.flow, label: this.brrrr.flow != null ? `${this.m(this.brrrr.flow)} / Month` : '—', note: '(Cash Flow, refi 75% ARV)' }
+        { name: 'Wholesale', icon: 'handshake', cash: n.fee ? Math.round(n.fee * 0.1) : null, value: n.fee || null, label: n.fee ? `${this.m(n.fee)} Profit` : '—', note: '(One-Time, assignment fee)' },
+        { name: 'Fix & Flip', icon: 'gavel', cash: this.totalCost, value: this.flip, label: this.flip != null ? `${this.m(this.flip)} Profit` : '—', note: '(One-Time)' },
+        { name: 'Buy & Hold', icon: 'home', cash: this.hold.cash, value: this.hold.flow, label: this.hold.flow != null ? `${this.m(this.hold.flow)} / Month` : '—', note: '(Cash Flow, 20% down, 7.5%)' },
+        { name: 'BRRRR', icon: 'library', cash: this.brrrr.cash, value: this.brrrr.flow, label: this.brrrr.flow != null ? `${this.m(this.brrrr.flow)} / Month` : '—', note: '(Cash Flow, refi 75% ARV)' }
       ];
     },
     selectedResult() {

@@ -3,19 +3,19 @@
     <!-- KPI strip -->
     <div class="cx-panel cx-kpis cd-kpis">
       <a v-for="k in kpis" :key="k.label" class="cx-kpi cd-kpi" :href="k.path" @click="go(k.path, $event)">
-        <span class="cx-kpi-ico">{{ k.icon }}</span><div><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div>
+        <span class="cx-kpi-ico"><HhIcon :name="k.icon" /></span><div><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div>
       </a>
     </div>
 
     <div class="cx-row cd-row1">
       <!-- Work these first -->
       <div class="cx-panel">
-        <div class="cx-head"><span class="cx-ico">🔥</span><div><h3>Work These First</h3><p>High-priority leads that need your attention now.</p></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="flame" /></span><div><h3>Work These First</h3><p>High-priority leads that need your attention now.</p></div></div>
         <div class="cd-tabs4">
-          <button class="cx-btn red" :class="{ sel: workTab === 'act' }" @click="workTab = 'act'">🔥 Act Now ({{ d.work.counts.actNow }})</button>
-          <button class="cx-btn" :class="{ sel: workTab === 'new' }" @click="workTab = 'new'"><span class="cx-up">＋</span> New Leads ({{ d.work.counts.newLeads }})</button>
-          <button class="cx-btn" @click="go('/follow-ups')">↻ Follow-Ups ({{ d.work.counts.followUps }})</button>
-          <button class="cx-btn" :class="{ sel: workTab === 'offer' }" @click="workTab = 'offer'">🏷 Offer Ready ({{ d.work.counts.offerReady }})</button>
+          <button class="cx-btn red" :class="{ sel: workTab === 'act' }" @click="workTab = 'act'"><HhIcon name="flame" /> Act Now ({{ d.work.counts.actNow }})</button>
+          <button class="cx-btn" :class="{ sel: workTab === 'new' }" @click="workTab = 'new'"><span class="cx-up"><HhIcon name="plus" /></span> New Leads ({{ d.work.counts.newLeads }})</button>
+          <button class="cx-btn" @click="go('/follow-ups')"><HhIcon name="refresh" /> Follow-Ups ({{ d.work.counts.followUps }})</button>
+          <button class="cx-btn" :class="{ sel: workTab === 'offer' }" @click="workTab = 'offer'"><HhIcon name="tag" /> Offer Ready ({{ d.work.counts.offerReady }})</button>
         </div>
         <div v-if="workRows.length" class="cx-table-wrap cd-scroll">
           <table class="cx-table cd-fixed">
@@ -28,7 +28,7 @@
                 <td class="cd-ellip">{{ w.lead }}</td>
                 <td class="cd-ellip">{{ w.owner }}</td>
                 <td><span class="cx-chip pink">{{ w.signals.length ? w.signals.slice(0, 2).join(' + ') : 'New lead' }}</span></td>
-                <td><button class="cx-btn gold sm" @click="go('/seller-leads')">{{ actIcon(w.nextAction) }} {{ w.nextAction }}</button></td>
+                <td><button class="cx-btn gold sm" @click="go('/seller-leads')"><HhIcon :name="actIcon(w.nextAction)" /> {{ w.nextAction }}</button></td>
               </tr>
             </tbody>
           </table>
@@ -38,13 +38,13 @@
 
       <!-- Deals in progress -->
       <div class="cx-panel">
-        <div class="cx-head"><span class="cx-ico">🤝</span><div><h3>Deals in Progress</h3><p>Track every active deal from contract to closing.</p></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="handshake" /></span><div><h3>Deals in Progress</h3><p>Track every active deal from contract to closing.</p></div></div>
         <div class="cd-deal-tiles">
-          <div class="cd-dt green"><span>📂</span><b>{{ d.deals.counts.inEscrow }}</b><small>In Escrow</small></div>
-          <div class="cd-dt blue"><span>🏛</span><b>{{ d.deals.counts.inTitle }}</b><small>In Title</small></div>
-          <div class="cd-dt gold"><span>📄</span><b>{{ d.deals.counts.underContract }}</b><small>Under Contract</small></div>
-          <div class="cd-dt purple"><span>📅</span><b>{{ d.deals.counts.closingSoon }}</b><small>Closing Soon (≤ 30 Days)</small></div>
-          <div class="cd-dt red"><span>⚠</span><b>{{ d.deals.counts.stalled }}</b><small>Stalled</small></div>
+          <div class="cd-dt green"><span><HhIcon name="folderOpen" /></span><b>{{ d.deals.counts.inEscrow }}</b><small>In Escrow</small></div>
+          <div class="cd-dt blue"><span><HhIcon name="landmark" /></span><b>{{ d.deals.counts.inTitle }}</b><small>In Title</small></div>
+          <div class="cd-dt gold"><span><HhIcon name="file" /></span><b>{{ d.deals.counts.underContract }}</b><small>Under Contract</small></div>
+          <div class="cd-dt purple"><span><HhIcon name="calendar" /></span><b>{{ d.deals.counts.closingSoon }}</b><small>Closing Soon (≤ 30 Days)</small></div>
+          <div class="cd-dt red"><span><HhIcon name="alert" /></span><b>{{ d.deals.counts.stalled }}</b><small>Stalled</small></div>
         </div>
         <div v-if="d.deals.rows.length" class="cx-table-wrap cd-scroll">
           <table class="cx-table">
@@ -55,10 +55,10 @@
                 <td><span class="cx-chip" :class="stageClass(r.status)">{{ r.status }}</span></td>
                 <td>
                   <div class="cd-steps">
-                    <span v-for="(s, i) in r.steps" :key="s.name" class="cd-step" :class="{ done: s.done }"><i></i><small>{{ s.name }}{{ s.done ? ' ✓' : '' }}</small><em v-if="i < r.steps.length - 1" :class="{ done: s.done && r.steps[i + 1].done }"></em></span>
+                    <span v-for="(s, i) in r.steps" :key="s.name" class="cd-step" :class="{ done: s.done }"><i></i><small>{{ s.name }}</small><em v-if="i < r.steps.length - 1" :class="{ done: s.done && r.steps[i + 1].done }"></em></span>
                   </div>
                 </td>
-                <td>📅 {{ r.targetClose ? date(r.targetClose) : '—' }}</td>
+                <td><HhIcon name="calendar" /> {{ r.targetClose ? date(r.targetClose) : '—' }}</td>
               </tr>
             </tbody>
           </table>
@@ -70,31 +70,31 @@
     <div class="cx-row cd-row2">
       <!-- messages -->
       <div class="cx-panel">
-        <div class="cx-head"><span class="cx-ico">💬</span><div><h3>Messages &amp; Calls</h3><p>All your emails, texts and phone calls in one place.</p></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="message" /></span><div><h3>Messages &amp; Calls</h3><p>All your emails, texts and phone calls in one place.</p></div></div>
         <div class="cd-tabs4 three">
-          <button class="cx-btn gold">📥 All ({{ d.messages.total }})</button>
-          <button class="cx-btn">✉ Email ({{ d.messages.email.threads }})</button>
-          <button class="cx-btn">💬 Text ({{ d.messages.text.threads }})</button>
-          <button class="cx-btn">📞 Calls ({{ d.messages.calls.threads }})</button>
+          <button class="cx-btn gold"><HhIcon name="inbox" /> All ({{ d.messages.total }})</button>
+          <button class="cx-btn"><HhIcon name="mail" /> Email ({{ d.messages.email.threads }})</button>
+          <button class="cx-btn"><HhIcon name="message" /> Text ({{ d.messages.text.threads }})</button>
+          <button class="cx-btn"><HhIcon name="phone" /> Calls ({{ d.messages.calls.threads }})</button>
         </div>
         <div class="cd-msg-grid">
           <div class="cd-msg-accounts">
-            <label class="cx-field">✉ Email Account<select class="cx-input"><option>All email ({{ d.messages.email.threads }})</option></select></label>
-            <label class="cx-field">💬 Text Number<select class="cx-input"><option>All texts ({{ d.messages.text.threads }})</option></select></label>
-            <label class="cx-field">📞 Call Line<select class="cx-input"><option>All calls ({{ d.messages.calls.threads }})</option></select></label>
+            <label class="cx-field"><HhIcon name="mail" /> Email Account<select class="cx-input"><option>All email ({{ d.messages.email.threads }})</option></select></label>
+            <label class="cx-field"><HhIcon name="message" /> Text Number<select class="cx-input"><option>All texts ({{ d.messages.text.threads }})</option></select></label>
+            <label class="cx-field"><HhIcon name="phone" /> Call Line<select class="cx-input"><option>All calls ({{ d.messages.calls.threads }})</option></select></label>
           </div>
           <div class="cd-msg-counts">
-            <div><span>✉</span><b>Email</b><em>{{ d.messages.email.unread }} Unread</em></div>
-            <div><span>💬</span><b>Text</b><em>{{ d.messages.text.unread }} Unread</em></div>
-            <div><span>📞</span><b>Calls</b><em>{{ d.messages.calls.unread }} Unread</em></div>
+            <div><span><HhIcon name="mail" /></span><b>Email</b><em>{{ d.messages.email.unread }} Unread</em></div>
+            <div><span><HhIcon name="message" /></span><b>Text</b><em>{{ d.messages.text.unread }} Unread</em></div>
+            <div><span><HhIcon name="phone" /></span><b>Calls</b><em>{{ d.messages.calls.unread }} Unread</em></div>
           </div>
         </div>
-        <button class="cx-btn block cd-open" @click="go('/communications')">✉ Open Communications</button>
+        <button class="cx-btn block cd-open" @click="go('/communications')"><HhIcon name="mail" /> Open Communications</button>
       </div>
 
       <!-- live data -->
       <div class="cx-panel">
-        <div class="cx-head"><span class="cx-ico">📡</span><div><h3>Live Data</h3><p>New property records and signals as they hit the system.</p></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="radar" /></span><div><h3>Live Data</h3><p>New property records and signals as they hit the system.</p></div></div>
         <div class="cd-pills">
           <button class="cx-btn sm" :class="{ gold: liveFilter === '' }" @click="liveFilter = ''">All ({{ d.liveData.total }})</button>
           <button v-for="p in d.liveData.byPillar.slice(0, 6)" :key="p.code" class="cx-btn sm" :class="{ gold: liveFilter === p.code }" @click="liveFilter = p.code">{{ p.name }} ({{ p.count }})</button>
@@ -106,16 +106,16 @@
           </table>
         </div>
         <div v-else class="cx-empty">{{ loaded ? 'No recorded signals yet.' : 'Loading…' }}</div>
-        <button class="cx-btn block cd-open" @click="go('/county-data')">📋 View All Live Records ({{ d.liveData.total }}) →</button>
+        <button class="cx-btn block cd-open" @click="go('/county-data')"><HhIcon name="clipboard" /> View All Live Records ({{ d.liveData.total }}) <HhIcon name="arrowRight" /></button>
       </div>
 
       <!-- hawk radar -->
       <div class="cx-panel">
         <div class="cx-head"><span class="cd-radar" aria-hidden="true"></span><div><h3>HawkRadar</h3><p>Discover opportunities through connected data and AI.</p></div></div>
         <div class="cd-radar-tiles">
-          <div><span class="cx-down">🚩</span><b>{{ d.radar.highPriority }}</b><small>High Priority</small></div>
-          <div><span class="cx-up">📶</span><b>{{ d.radar.multipleSignals }}</b><small>Multiple Signals</small></div>
-          <div><span style="color:#4fa3e0">🎯</span><b>{{ d.radar.newMatches }}</b><small>New Matches</small></div>
+          <div><span class="cx-down"><HhIcon name="flag" /></span><b>{{ d.radar.highPriority }}</b><small>High Priority</small></div>
+          <div><span class="cx-up"><HhIcon name="signal" /></span><b>{{ d.radar.multipleSignals }}</b><small>Multiple Signals</small></div>
+          <div><span style="color:#4fa3e0"><HhIcon name="target" /></span><b>{{ d.radar.newMatches }}</b><small>New Matches</small></div>
         </div>
         <div v-if="d.radar.rows.length" class="cx-table-wrap cd-scroll short">
           <table class="cx-table">
@@ -125,13 +125,13 @@
                 <td><b>{{ r.address }}</b><br><small class="cx-muted">{{ r.city }}</small></td>
                 <td><span v-for="s in r.signals.slice(0, 3)" :key="s" class="cx-chip pink cd-sig">{{ s }}</span></td>
                 <td><span class="cx-chip green">{{ r.score }}</span></td>
-                <td><button class="cx-btn gold sm" @click="go('/county-data')">🔍 Review</button></td>
+                <td><button class="cx-btn gold sm" @click="go('/county-data')"><HhIcon name="search" /> Review</button></td>
               </tr>
             </tbody>
           </table>
         </div>
         <div v-else class="cx-empty">{{ loaded ? 'No matched properties yet.' : 'Loading…' }}</div>
-        <button class="cx-btn block cd-open" @click="go('/county-data')">📊 View All Matches ({{ d.radar.total }}) →</button>
+        <button class="cx-btn block cd-open" @click="go('/county-data')"><HhIcon name="barChart" /> View All Matches ({{ d.radar.total }}) <HhIcon name="arrowRight" /></button>
       </div>
     </div>
     <p v-if="error" class="cx-muted">{{ error }}</p>
@@ -148,14 +148,14 @@ export default {
     kpis() {
       const k = this.d.kpis || {}; const v = x => (x === undefined || x === null ? '—' : x);
       return [
-        { label: 'Total Properties', value: v(k.totalProperties), icon: '🏠', path: '/properties' },
-        { label: 'Active Deals', value: v(k.activeDeals), icon: '⬆️', path: '/acquisitions' },
-        { label: 'Under Contract', value: v(k.underContract), icon: '🤝', path: '/contracts' },
-        { label: 'In Escrow', value: v(k.inEscrow), icon: '📝', path: '/contracts' },
-        { label: 'In Title', value: v(k.inTitle), icon: '📂', path: '/contracts' },
-        { label: 'Closing (30 Days)', value: v(k.closing30), icon: '✅', path: '/contracts' },
-        { label: 'Total Value', value: k.totalValue != null ? this.money(k.totalValue) : '—', icon: '📊', path: '/properties' },
-        { label: 'Total Equity', value: k.totalEquity != null ? this.money(k.totalEquity) : '—', icon: '💰', path: '/analytics' }
+        { label: 'Total Properties', value: v(k.totalProperties), icon: 'home', path: '/properties' },
+        { label: 'Active Deals', value: v(k.activeDeals), icon: 'upload', path: '/acquisitions' },
+        { label: 'Under Contract', value: v(k.underContract), icon: 'handshake', path: '/contracts' },
+        { label: 'In Escrow', value: v(k.inEscrow), icon: 'edit', path: '/contracts' },
+        { label: 'In Title', value: v(k.inTitle), icon: 'folderOpen', path: '/contracts' },
+        { label: 'Closing (30 Days)', value: v(k.closing30), icon: 'checkCircle', path: '/contracts' },
+        { label: 'Total Value', value: k.totalValue != null ? this.money(k.totalValue) : '—', icon: 'barChart', path: '/properties' },
+        { label: 'Total Equity', value: k.totalEquity != null ? this.money(k.totalEquity) : '—', icon: 'wallet', path: '/analytics' }
       ];
     },
     workRows() {
@@ -186,8 +186,8 @@ export default {
     money(n) { n = Number(n) || 0; return n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'K' : '$' + n; },
     prioClass(p) { return p === 'Urgent' ? 'red' : p === 'High' ? 'orange' : 'yellow'; },
     stageClass(s) { return s === 'In Escrow' ? 'green' : s === 'In Title' ? 'blue' : 'yellow'; },
-    srcIcon(s) { s = String(s || ''); return /face|social|insta/i.test(s) ? '📘' : /sms|text/i.test(s) ? '💬' : /call|phone/i.test(s) ? '📞' : /mail/i.test(s) ? '✉️' : '•'; },
-    actIcon(a) { return /reply|offer/i.test(a) ? '✉' : /text/i.test(a) ? '💬' : '📞'; },
+    srcIcon(s) { s = String(s || ''); return /face|social|insta/i.test(s) ? 'book' : /sms|text/i.test(s) ? 'message' : /call|phone/i.test(s) ? 'phone' : /mail/i.test(s) ? 'mail' : '•'; },
+    actIcon(a) { return /reply|offer/i.test(a) ? 'mail' : /text/i.test(a) ? 'message' : 'phone'; },
     date(v) { try { return new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return ''; } },
     dateTime(v) { try { return new Date(v).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
   }
