@@ -296,6 +296,7 @@ import SkipBuddyView from './views/SkipBuddyView.vue';
 import CountyOpsView from './views/CountyOpsView.vue';
 import DealAnalyzerClientView from './views/DealAnalyzerClientView.vue';
 import FollowUpsClientView from './views/FollowUpsClientView.vue';
+import TeamOpsClientView from './views/TeamOpsClientView.vue';
 import AutomationsClientView from './views/AutomationsClientView.vue';
 import CalendarClientView from './views/CalendarClientView.vue';
 import TasksClientView from './views/TasksClientView.vue';
@@ -353,6 +354,7 @@ export default {
     CountyOpsView,
     DealAnalyzerClientView,
     FollowUpsClientView,
+    TeamOpsClientView,
     AutomationsClientView,
     CalendarClientView,
     TasksClientView,
@@ -398,7 +400,7 @@ export default {
       icons,
       navigation,
       // pages rebuilt to the client's Dec 2026 layout: they carry their own title bar, so the old banner is hidden
-      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks', 'calendar', 'automations'],
+      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks', 'calendar', 'automations', 'team'],
       navOpen: false,
       searchQuery: '',
       isQuickAddOpen: false,
@@ -537,7 +539,7 @@ export default {
         'contracts': classic ? 'ContractsView' : 'ContractsClientView',
         'follow-ups': classic ? 'FollowUpsView' : 'FollowUpsClientView',
         'analytics': 'AnalyticsView',
-        'team': 'TeamView',
+        'team': classic ? 'TeamView' : 'TeamOpsClientView',
         'settings': 'SettingsView',
         'communications': classic ? 'CommunicationsView' : 'CommunicationsClientView',
         'tasks': classic ? 'TasksView' : 'TasksClientView',
