@@ -296,6 +296,7 @@ import SkipBuddyView from './views/SkipBuddyView.vue';
 import CountyOpsView from './views/CountyOpsView.vue';
 import DealAnalyzerClientView from './views/DealAnalyzerClientView.vue';
 import FollowUpsClientView from './views/FollowUpsClientView.vue';
+import AutomationsClientView from './views/AutomationsClientView.vue';
 import CalendarClientView from './views/CalendarClientView.vue';
 import TasksClientView from './views/TasksClientView.vue';
 import ContractsClientView from './views/ContractsClientView.vue';
@@ -352,6 +353,7 @@ export default {
     CountyOpsView,
     DealAnalyzerClientView,
     FollowUpsClientView,
+    AutomationsClientView,
     CalendarClientView,
     TasksClientView,
     ContractsClientView,
@@ -396,7 +398,7 @@ export default {
       icons,
       navigation,
       // pages rebuilt to the client's Dec 2026 layout: they carry their own title bar, so the old banner is hidden
-      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks', 'calendar'],
+      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks', 'calendar', 'automations'],
       navOpen: false,
       searchQuery: '',
       isQuickAddOpen: false,
@@ -541,7 +543,7 @@ export default {
         'tasks': classic ? 'TasksView' : 'TasksClientView',
         'calendar': classic ? 'CalendarView' : 'CalendarClientView',
         'contacts': classic ? 'ContactsView' : 'ContactsClientView',
-        'automations': 'AutomationsView',
+        'automations': classic ? 'AutomationsView' : 'AutomationsClientView',
         'facebook-leads': 'FacebookLeadsView',
         'direct-mail': classic ? 'DirectMailView' : 'DirectMailClientView',
         'deal-analyzer': classic ? 'DealAnalyzerView' : 'DealAnalyzerClientView',
