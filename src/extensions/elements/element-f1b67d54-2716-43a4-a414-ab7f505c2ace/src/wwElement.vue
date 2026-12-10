@@ -296,6 +296,7 @@ import SkipBuddyView from './views/SkipBuddyView.vue';
 import CountyOpsView from './views/CountyOpsView.vue';
 import DealAnalyzerClientView from './views/DealAnalyzerClientView.vue';
 import FollowUpsClientView from './views/FollowUpsClientView.vue';
+import TasksClientView from './views/TasksClientView.vue';
 import ContractsClientView from './views/ContractsClientView.vue';
 import CommunicationsClientView from './views/CommunicationsClientView.vue';
 import ContactsClientView from './views/ContactsClientView.vue';
@@ -350,6 +351,7 @@ export default {
     CountyOpsView,
     DealAnalyzerClientView,
     FollowUpsClientView,
+    TasksClientView,
     ContractsClientView,
     CommunicationsClientView,
     ContactsClientView,
@@ -392,7 +394,7 @@ export default {
       icons,
       navigation,
       // pages rebuilt to the client's Dec 2026 layout: they carry their own title bar, so the old banner is hidden
-      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts'],
+      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks'],
       navOpen: false,
       searchQuery: '',
       isQuickAddOpen: false,
@@ -534,7 +536,7 @@ export default {
         'team': 'TeamView',
         'settings': 'SettingsView',
         'communications': classic ? 'CommunicationsView' : 'CommunicationsClientView',
-        'tasks': 'TasksView',
+        'tasks': classic ? 'TasksView' : 'TasksClientView',
         'calendar': 'CalendarView',
         'contacts': classic ? 'ContactsView' : 'ContactsClientView',
         'automations': 'AutomationsView',
