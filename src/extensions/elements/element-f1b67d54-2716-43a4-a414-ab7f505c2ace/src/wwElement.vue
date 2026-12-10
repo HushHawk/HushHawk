@@ -296,6 +296,7 @@ import SkipBuddyView from './views/SkipBuddyView.vue';
 import CountyOpsView from './views/CountyOpsView.vue';
 import DealAnalyzerClientView from './views/DealAnalyzerClientView.vue';
 import FollowUpsClientView from './views/FollowUpsClientView.vue';
+import CashBuyersClientView from './views/CashBuyersClientView.vue';
 import DispositionsClientView from './views/DispositionsClientView.vue';
 import DigitalIntelligenceView from './views/DigitalIntelligenceView.vue';
 import VideoMeetingsView from './views/VideoMeetingsView.vue';
@@ -344,6 +345,7 @@ export default {
     CountyOpsView,
     DealAnalyzerClientView,
     FollowUpsClientView,
+    CashBuyersClientView,
     DispositionsClientView,
     DigitalIntelligenceView,
     VideoMeetingsView,
@@ -380,7 +382,7 @@ export default {
       icons,
       navigation,
       // pages rebuilt to the client's Dec 2026 layout: they carry their own title bar, so the old banner is hidden
-      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions'],
+      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers'],
       navOpen: false,
       searchQuery: '',
       isQuickAddOpen: false,
@@ -512,7 +514,7 @@ export default {
         'properties': classic ? 'PropertiesView' : 'PropertiesClientView',
         'vault': 'VaultView',
         'dispositions': classic ? 'DispositionsView' : 'DispositionsClientView',
-        'cash-buyers': 'CashBuyersView',
+        'cash-buyers': classic ? 'CashBuyersView' : 'CashBuyersClientView',
         'marketing': 'MarketingView',
         'county-data': classic ? 'CountyDataView' : 'CountyOpsView',
         'skip-tracing': classic ? 'SkipTracingView' : 'SkipBuddyView',

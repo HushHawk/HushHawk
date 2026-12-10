@@ -1,0 +1,199 @@
+<template>
+  <div class="cx-page cb">
+    <div class="cb-grid">
+      <div class="cb-left">
+        <div class="cx-panel cx-titlebar">
+          <span class="cx-title-ico"><HhIcon name="users" /></span>
+          <div><h1>Cash Buyers</h1><p>Buyer intelligence &amp; relationship management.</p></div>
+          <div class="cx-title-actions">
+            <button class="cx-btn gold" :disabled="busy" @click="addBuyer"><HhIcon name="plus" /> Add Buyer</button>
+            <button class="cx-btn" @click="go('/cash-buyers?classic=1')"><HhIcon name="upload" /> Import Buyers</button>
+            <button class="cx-btn" @click="go('/county-data')"><HhIcon name="target" /> Find New Buyers</button>
+            <button class="cx-btn" @click="go('/settings')"><HhIcon name="settings" /> Buyer Settings</button>
+          </div>
+        </div>
+
+        <label class="cx-panel cb-search"><HhIcon name="search" /><input v-model="q" placeholder="Search buyers, companies, ZIP codes, criteria, or notes…" /><button class="cx-btn sm" @click="go('/hawkai')"><HhIcon name="sparkles" /> HawkAI Search</button></label>
+
+        <div class="cb-kpis">
+          <div class="cb-kpi green"><HhIcon name="userCheck" :size="30" /><div><strong>{{ verified.length }}</strong><span>Verified Buyers (POF)</span></div></div>
+          <div class="cb-kpi gold"><HhIcon name="crown" :size="30" /><div><strong>{{ active.length }}</strong><span>Active Buyers</span></div></div>
+          <div class="cb-kpi blue"><HhIcon name="target" :size="30" /><div><strong>{{ ready.length }}</strong><span>Ready to Match (email on file)</span></div></div>
+          <div class="cb-kpi gold"><HhIcon name="handshake" :size="30" /><div><strong>{{ closings.length }}</strong><span>Closings with Buyers <b class="cx-up">{{ money(closings.reduce((a, d) => a + (Number(d.buyPrice) || 0) + (Number(d.fee) || 0), 0)) }}</b></span></div></div>
+        </div>
+
+        <div class="cx-tabs cb-tabs"><button v-for="t in tabs" :key="t.key" :class="{ on: tab === t.key }" @click="t.go ? go(t.go) : (tab = t.key)"><HhIcon :name="t.icon" /> {{ t.label }}</button></div>
+
+        <div class="cb-filters">
+          <label><HhIcon name="mapPin" /><select v-model="f.loc"><option value="">Location: All</option><option v-for="l in locations" :key="l">{{ l }}</option></select></label>
+          <label><HhIcon name="home" /><select v-model="f.type"><option value="">Property Type: All</option><option v-for="t in types" :key="t">{{ t }}</option></select></label>
+          <label><HhIcon name="coins" /><input v-model.number="f.price" type="number" placeholder="Fits price ($)" /></label>
+          <label><HhIcon name="shield" /><select v-model="f.pof"><option value="">Proof of Funds: All</option><option value="1">Verified</option><option value="0">Not verified</option></select></label>
+          <button class="cx-btn sm" @click="f = { loc: '', type: '', price: '', pof: '' }; q = ''"><HhIcon name="refresh" /> Reset</button>
+        </div>
+
+        <div class="cx-panel light cb-table">
+          <div class="cx-table-wrap"><table class="cx-table light">
+            <thead v-if="tab === 'dir'"><tr><th><input type="checkbox" :checked="allChecked" @change="toggleAll" /></th><th>Buyer / Company</th><th>Verification</th><th>Preferred Criteria</th><th>Added</th><th>Actions</th></tr></thead>
+            <thead v-else><tr><th>Buyer</th><th>Property Types</th><th>Price Range</th><th>ZIP Codes</th><th>Location</th><th>Notes</th></tr></thead>
+            <tbody v-if="tab === 'dir'">
+              <tr v-for="b in pageRows" :key="b.id"><td><input type="checkbox" :checked="picked.includes(b.id)" @change="toggle(b.id)" /></td>
+                <td><div class="cb-who"><span class="cb-logo">{{ initials(b) }}</span><div><b>{{ b.name }}</b><small>{{ b.email || b.phone || 'No contact on file' }}</small></div></div></td>
+                <td><span class="cx-chip" :class="b.pofVerified ? 'green' : 'yellow'">{{ b.pofVerified ? 'Verified' : 'Pending POF' }}</span></td>
+                <td><div class="cb-crit"><HhIcon name="home" /><span>{{ b.types || 'Any type' }}<small>{{ range(b) }}{{ b.location ? ' · ' + b.location : '' }}</small></span></div></td>
+                <td class="cb-date">{{ day(b.created_at) }}</td>
+                <td><div class="cb-acts"><button class="cx-btn blue sm" @click="pickOnly(b.id)"><HhIcon name="send" /> Send Deal</button><a class="cx-btn green sm" :class="{ dis: !b.phone }" :href="b.phone ? 'tel:' + b.phone : undefined"title="Call"><HhIcon name="phone" /></a><button class="cx-btn blue sm" :disabled="!b.phone || busy" @click="textOne(b)"title="Text"><HhIcon name="message" /></button><a class="cx-btn blue sm" :class="{ dis: !b.email }" :href="b.email ? 'mailto:' + b.email : undefined"title="Email"><HhIcon name="mail" /></a></div></td></tr>
+              <tr v-if="!pageRows.length"><td colspan="6" class="cx-muted">{{ loaded ? 'No buyers match these filters.' : 'Loading buyers…' }}</td></tr>
+            </tbody>
+            <tbody v-else><tr v-for="b in pageRows" :key="b.id"><td><b>{{ b.name }}</b></td><td>{{ b.types || 'Any' }}</td><td>{{ range(b) }}</td><td>{{ (b.zips || []).join(', ') || 'Any' }}</td><td>{{ b.location || '—' }}</td><td class="cx-muted">{{ b.notes || '—' }}</td></tr></tbody>
+          </table></div>
+          <div class="cb-foot"><span>Showing {{ filtered.length ? (page - 1) * per + 1 : 0 }}–{{ Math.min(page * per, filtered.length) }} of {{ filtered.length }} buyers</span>
+            <span class="cb-pages"><button class="cx-btn sm" :disabled="page === 1" @click="page--"><HhIcon name="arrowLeft" /></button><b>{{ page }}</b><button class="cx-btn sm" :disabled="page * per >= filtered.length" @click="page++"><HhIcon name="arrowRight" /></button></span>
+            <span class="cb-foot-btns"><button class="cx-btn sm" @click="exportCsv"><HhIcon name="download" /> Export List</button><button class="cx-btn sm" @click="go('/marketing')"><HhIcon name="send" /> Add to Campaign</button><button class="cx-btn gold sm" @click="go('/document-center')"><HhIcon name="layers" /> Create Buyer Package</button></span></div>
+        </div>
+      </div>
+
+      <div class="cx-panel cb-quick">
+        <div class="cb-q-head"><HhIcon name="zap" :size="30" /><div><h2>Quick Match &amp; Send</h2><p>Match a property with qualified buyers and send the deal in minutes.</p></div></div>
+        <div class="cb-step"><h4><i>1</i> Select Property</h4>
+          <select v-model="dealId" class="cx-input"><option value="">Choose a contracted property…</option><option v-for="d in deals" :key="d.id" :value="d.id">{{ d.address }} – {{ money(d.buyPrice) }}</option></select>
+          <div v-if="deal" class="cb-deal"><span><HhIcon name="home" :size="26" /></span><div><b>{{ deal.address }}</b><small>{{ deal.code }} · Price {{ money((Number(deal.buyPrice) || 0) + (Number(deal.fee) || 0)) }}</small><small v-if="deal.arv">ARV {{ money(deal.arv) }}</small></div></div>
+          <p v-else-if="!deals.length" class="cx-muted">No contracted properties yet – add one in Contracts.</p>
+        </div>
+        <div class="cb-step"><h4><i>2</i> Match Buyers <span class="cx-chip green">{{ picked.length }} selected</span></h4>
+          <ul class="cb-match"><li v-for="b in matches.slice(0, 6)" :key="b.id"><label><input type="checkbox" :checked="picked.includes(b.id)" @change="toggle(b.id)" /> <b>{{ b.name }}</b></label><span v-if="b.pofVerified" class="cx-chip yellow"><HhIcon name="crown" /> POF</span></li>
+            <li v-if="!matches.length" class="cx-muted">No buyers fit this property's price.</li></ul>
+          <button class="cx-btn sm" @click="picked = matches.map(b => b.id)"><HhIcon name="checkSquare" /> Select All Matches</button>
+        </div>
+        <div class="cb-step"><h4><i>3</i> Deal Package Preview</h4>
+          <div class="cb-pkg"><img src="/images/hushhawk-nexus-logo.png" alt="HushHawk" /><ul><li><HhIcon name="check" /> Property overview &amp; photos</li><li><HhIcon name="check" /> Financials (ARV, rehab, price)</li><li><HhIcon name="check" /> Title &amp; disclosures</li><li><HhIcon name="check" /> Offer instructions</li></ul></div>
+          <button class="cx-btn sm block" @click="go('/document-center')"><HhIcon name="eye" /> Preview Package</button>
+        </div>
+        <div class="cb-step"><h4><i>4</i> Send &amp; Track</h4>
+          <div class="cb-send"><button class="cx-btn green" :disabled="!deal || !picked.length || busy" @click="sendSms"><HhIcon name="message" /> Send via SMS</button><button class="cx-btn blue" :disabled="!deal || !picked.length || busy" @click="sendEmail"><HhIcon name="mail" /> Send via Email</button></div>
+          <p v-if="notice" class="cb-notice">{{ notice }}</p>
+          <div class="cb-track"><b><HhIcon name="barChart" /> Delivery Tracking</b><ul><li><HhIcon name="checkCircle" class="cx-up" /> Deal emails sent: <b>{{ sentCount }}</b></li><li><HhIcon name="clock" /> Last sent: <b>{{ lastSent ? dt(lastSent) : 'Not sent yet' }}</b></li></ul></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+export default {
+  name: 'CashBuyersClientView',
+  emits: ['navigate'],
+  data: () => ({ buyers: [], deals: [], blasts: [], loaded: false, q: '', tab: 'dir', f: { loc: '', type: '', price: '', pof: '' }, page: 1, per: 8, picked: [], dealId: '', notice: '', busy: false }),
+  computed: {
+    tabs() { return [{ key: 'dir', label: `Buyer Directory (${this.buyers.length})`, icon: 'users' }, { key: 'crit', label: 'Buyer Criteria', icon: 'filter' }, { key: 'hist', label: 'Purchase History', icon: 'database', go: '/dispositions' }, { key: 'map', label: 'Buyer Map', icon: 'mapPin', go: '/county-data' }, { key: 'act', label: 'Activity & Follow-Up', icon: 'calendar', go: '/follow-ups' }]; },
+    verified() { return this.buyers.filter(b => b.pofVerified); },
+    active() { return this.buyers.filter(b => /active/i.test(b.status || 'active')); },
+    ready() { return this.buyers.filter(b => b.email); },
+    closings() { return this.deals.filter(d => d.milestoneIndex >= 10 && d.buyer && d.buyer !== '—'); },
+    locations() { return [...new Set(this.buyers.map(b => b.location).filter(Boolean))]; },
+    types() { return [...new Set(this.buyers.map(b => b.types).filter(Boolean))]; },
+    filtered() {
+      const q = this.q.trim().toLowerCase(), f = this.f;
+      return this.buyers.filter(b => (!q || [b.name, b.company, b.email, b.phone, b.location, b.types, b.notes, (b.zips || []).join(' ')].join(' ').toLowerCase().includes(q))
+        && (!f.loc || b.location === f.loc) && (!f.type || b.types === f.type) && (f.pof === '' || String(+!!b.pofVerified) === f.pof)
+        && (!f.price || ((!b.min || b.min <= f.price) && (!b.max || b.max >= f.price))));
+    },
+    pageRows() { return this.filtered.slice((this.page - 1) * this.per, this.page * this.per); },
+    allChecked() { return this.pageRows.length && this.pageRows.every(b => this.picked.includes(b.id)); },
+    deal() { return this.deals.find(d => d.id === this.dealId) || null; },
+    matches() { const d = this.deal; if (!d) return this.buyers; const p = (Number(d.buyPrice) || 0) + (Number(d.fee) || 0); return this.buyers.filter(b => (!b.min || b.min <= p) && (!b.max || b.max >= p)).sort((a, b) => b.pofVerified - a.pofVerified); },
+    sentCount() { const a = this.deal && this.deal.address; return this.blasts.filter(i => !a || (i.notes || '').includes(a)).length; },
+    lastSent() { const a = this.deal && this.deal.address, l = this.blasts.filter(i => !a || (i.notes || '').includes(a)); return l.length ? l[0].occurred_at : null; }
+  },
+  watch: { q() { this.page = 1; }, f: { deep: true, handler() { this.page = 1; } } },
+  async mounted() { await this.load(); },
+  methods: {
+    async load() {
+      const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
+      const [b, d, i] = await Promise.all([J('/api/v1/cash-buyers'), J('/api/v1/deal-funnel'), J('/api/v1/interactions')]);
+      this.buyers = (b && b.buyers) || [];
+      this.deals = ((d && d.milestones) || []).flatMap(m => m.deals || []).filter(x => x.milestoneIndex >= 4);
+      this.blasts = ((i && i.interactions) || []).filter(x => /^Deal blast for /.test(x.notes || ''));
+      if (!this.dealId && this.deals.length) this.dealId = this.deals[0].id;
+      this.loaded = true;
+    },
+    go(p) { this.$emit('navigate', p); },
+    initials(b) { return String(b.name || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase(); },
+    money(n) { n = Number(n) || 0; if (!n) return '$0'; return n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : '$' + Math.round(n).toLocaleString('en-US'); },
+    range(b) { return b.min || b.max ? (b.min ? this.money(b.min) : '$0') + ' – ' + (b.max ? this.money(b.max) : 'any') : 'Any price'; },
+    day(v) { const d = new Date(v); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); },
+    dt(v) { const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); },
+    toggle(id) { this.picked = this.picked.includes(id) ? this.picked.filter(x => x !== id) : [...this.picked, id]; },
+    pickOnly(id) { this.picked = [id]; this.notice = 'Buyer selected – choose the property on the right and send.'; },
+    toggleAll() { const ids = this.pageRows.map(b => b.id); this.picked = this.allChecked ? this.picked.filter(x => !ids.includes(x)) : [...new Set([...this.picked, ...ids])]; },
+    async call(url, method, body) { const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; },
+    async run(fn, ok) { this.busy = true; this.notice = ''; try { const r = await fn(); this.notice = typeof ok === 'function' ? ok(r) : ok; await this.load(); } catch (e) { this.notice = 'Not done: ' + e.message; } this.busy = false; },
+    addBuyer() {
+      const name = window.prompt('Buyer or company name:'); if (!name) return;
+      const email = window.prompt('Email (optional):', '') || ''; const phone = window.prompt('Phone (optional):', '') || '';
+      this.run(() => this.call('/api/v1/cash-buyers', 'POST', { name, email, phone }), name + ' added.');
+    },
+    textOne(b) { const m = window.prompt('Text to ' + b.name + ':', 'Hi, we have a new off-market deal in Jacksonville. Interested?'); if (!m) return; this.run(() => this.call('/api/v1/outreach-actions/texts/send', 'POST', { recipientPhone: b.phone, contact_name: b.name, message: m }), 'Text sent to ' + b.name + '.'); },
+    sendEmail() {
+      const d = this.deal, ids = this.picked.filter(id => (this.buyers.find(b => b.id === id) || {}).email);
+      if (!ids.length) { this.notice = 'None of the selected buyers has an email address.'; return; }
+      if (!window.confirm('Email ' + d.address + ' to ' + ids.length + ' buyer(s)?')) return;
+      this.run(() => this.call('/api/v1/dispositions/blast', 'POST', { address: d.address, price: (Number(d.buyPrice) || 0) + (Number(d.fee) || 0), fee: d.fee, buyerIds: ids }), r => 'Emails: ' + (r.results || []).filter(x => x.outcome === 'SENT').length + ' sent, ' + (r.results || []).filter(x => x.outcome !== 'SENT').length + ' not sent.');
+    },
+    sendSms() {
+      const d = this.deal, list = this.buyers.filter(b => this.picked.includes(b.id) && b.phone);
+      if (!list.length) { this.notice = 'None of the selected buyers has a phone number.'; return; }
+      const msg = 'New off-market deal: ' + d.address + ' – $' + ((Number(d.buyPrice) || 0) + (Number(d.fee) || 0)).toLocaleString('en-US') + '. Reply if interested.';
+      if (!window.confirm('Text this to ' + list.length + ' buyer(s)?\n\n' + msg)) return;
+      this.run(async () => { let ok = 0; for (const b of list) { try { await this.call('/api/v1/outreach-actions/texts/send', 'POST', { recipientPhone: b.phone, contact_name: b.name, message: msg }); ok++; } catch (e) { /* counted below */ } } return ok; }, ok => 'Texts sent: ' + ok + ' of ' + list.length + '.');
+    },
+    exportCsv() {
+      const cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+      const rows = [['Name', 'Company', 'Email', 'Phone', 'Types', 'Min', 'Max', 'ZIPs', 'POF Verified'], ...this.filtered.map(b => [b.name, b.company, b.email, b.phone, b.types, b.min, b.max, (b.zips || []).join(' '), b.pofVerified ? 'Yes' : 'No'])];
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + rows.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv' })); a.download = 'cash-buyers.csv'; a.click();
+    }
+  }
+};
+</script>
+
+<style scoped>
+.cb-grid { display: grid; grid-template-columns: 1fr 360px; gap: 12px; align-items: start; }
+.cb-left { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.cb-search { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 16px; border-color: rgba(110, 170, 240, .55); color: var(--cx-gold); font-size: 18px; }
+.cb-search input { flex: 1; height: 38px; border: 0; background: transparent; color: #eef3fb; font: 500 14px 'Plus Jakarta Sans', sans-serif; outline: none; }
+.cb-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.cb-kpi { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--cx-line); background: linear-gradient(180deg, rgba(16, 36, 70, .95), rgba(8, 20, 42, .95)); }
+.cb-kpi strong { display: block; font-size: 28px; font-weight: 800; color: #fff; line-height: 1.1; } .cb-kpi span { font-size: 12.5px; color: var(--cx-sub); } .cb-kpi span b { display: block; }
+.cb-kpi.green { border-color: rgba(47, 212, 122, .5); } .cb-kpi.green .hh-icon { color: #5fe59b; }
+.cb-kpi.gold { border-color: rgba(233, 196, 106, .55); } .cb-kpi.gold .hh-icon { color: var(--cx-gold); }
+.cb-kpi.blue { border-color: rgba(110, 170, 240, .55); } .cb-kpi.blue .hh-icon { color: #8cc0ff; }
+.cb-tabs { margin: 0; }
+.cb-filters { display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 8px; }
+.cb-filters label { display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(130, 170, 230, .3); background: rgba(6, 18, 40, .9); color: var(--cx-gold); }
+.cb-filters select, .cb-filters input { flex: 1; min-width: 0; height: 36px; border: 0; background: transparent; color: #eef3fb; font: 500 12.5px 'Plus Jakarta Sans', sans-serif; outline: none; } .cb-filters option { color: #111; }
+.cb-table { padding: 0; overflow: hidden; }
+.cb-who { display: flex; gap: 10px; align-items: center; } .cb-who b { display: block; font-size: 13px; color: #0c1a33; } .cb-who small { color: #4a5a75; font-size: 11.5px; }
+.cb-logo { flex: none; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-weight: 800; font-size: 12px; color: #e9c46a; background: linear-gradient(145deg, #12305e, #0a1d3c); }
+.cb-crit { display: flex; gap: 6px; align-items: flex-start; color: #1d5ead; } .cb-crit span { color: #13213a; font-size: 12.5px; } .cb-crit small { display: block; color: #4a5a75; font-size: 11.5px; }
+.cb-date { font-size: 12px; white-space: nowrap; }
+.cb-acts { display: flex; gap: 5px; flex-wrap: nowrap; } .cb-acts .cx-btn { white-space: nowrap; } .cb-acts .dis { opacity: .4; pointer-events: none; }
+.cb-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; color: #4a5a75; font-size: 12.5px; }
+.cb-pages { display: flex; gap: 6px; align-items: center; } .cb-pages b { display: grid; place-items: center; width: 28px; height: 26px; border-radius: 7px; background: linear-gradient(180deg, #f3d27c, #d6a446); color: #1b1408; }
+.cb-foot-btns { margin-left: auto; display: flex; gap: 6px; }
+.cb-quick { position: sticky; top: 10px; display: flex; flex-direction: column; gap: 12px; border-color: rgba(233, 196, 106, .55); }
+.cb-q-head { display: flex; gap: 12px; align-items: flex-start; color: var(--cx-gold); } .cb-q-head h2 { margin: 0; font-family: 'Playfair Display', Georgia, serif; font-size: 24px; color: #fff; } .cb-q-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--cx-sub); }
+.cb-step { padding: 12px; border-radius: 12px; background: #f7f9fd; color: #13213a; display: flex; flex-direction: column; gap: 8px; }
+.cb-step h4 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 15px; color: #0c1a33; } .cb-step h4 .cx-chip { margin-left: auto; }
+.cb-step h4 i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-style: normal; font-size: 12px; font-weight: 800; background: linear-gradient(180deg, #f3d27c, #d6a446); color: #1b1408; }
+.cb-step .cx-input { background: #fff; color: #13213a; border-color: #c9d5e8; }
+.cb-deal { display: flex; gap: 10px; align-items: center; } .cb-deal > span { width: 64px; height: 48px; border-radius: 8px; display: grid; place-items: center; background: linear-gradient(145deg, #dfe8f6, #c4d3ea); color: #2c4c7c; }
+.cb-deal b { display: block; font-size: 14px; } .cb-deal small { display: block; color: #4a5a75; font-size: 12px; }
+.cb-match { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; max-height: 160px; overflow: auto; }
+.cb-match li { display: flex; align-items: center; justify-content: space-between; font-size: 13px; } .cb-match label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.cb-pkg { display: flex; gap: 10px; align-items: center; } .cb-pkg img { width: 110px; padding: 10px 6px; border-radius: 8px; background: #0a1a36; }
+.cb-pkg ul { list-style: none; margin: 0; padding: 0; font-size: 12px; display: flex; flex-direction: column; gap: 3px; } .cb-pkg .hh-icon { color: #1d9a55; }
+.cb-send { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cb-notice { margin: 0; font-size: 12.5px; color: #6b4f0e; background: #fff6dc; border: 1px solid #ecd28f; border-radius: 8px; padding: 6px 8px; }
+.cb-track { padding: 8px 10px; border-radius: 10px; background: #fff; border: 1px solid #d6e0ee; font-size: 12.5px; } .cb-track > b { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; } .cb-track ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+@media (max-width: 1300px) { .cb-grid { grid-template-columns: 1fr; } .cb-quick { position: static; } .cb-kpis { grid-template-columns: 1fr 1fr; } }
+</style>
