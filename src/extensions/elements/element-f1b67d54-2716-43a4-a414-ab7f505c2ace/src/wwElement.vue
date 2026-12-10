@@ -234,6 +234,7 @@
             :is="currentViewComponent"
             :key="activeSectionKey"
             :content="content"
+            @navigate="p => handleNav(p)"
           />
         </div>
       </div>
@@ -294,6 +295,7 @@ import PropertiesClientView from './views/PropertiesClientView.vue';
 import SkipBuddyView from './views/SkipBuddyView.vue';
 import CountyOpsView from './views/CountyOpsView.vue';
 import DealAnalyzerClientView from './views/DealAnalyzerClientView.vue';
+import FollowUpsClientView from './views/FollowUpsClientView.vue';
 import DigitalIntelligenceView from './views/DigitalIntelligenceView.vue';
 import VideoMeetingsView from './views/VideoMeetingsView.vue';
 import DocumentCenterView from './views/DocumentCenterView.vue';
@@ -340,6 +342,7 @@ export default {
     SkipBuddyView,
     CountyOpsView,
     DealAnalyzerClientView,
+    FollowUpsClientView,
     DigitalIntelligenceView,
     VideoMeetingsView,
     DocumentCenterView,
@@ -375,7 +378,7 @@ export default {
       icons,
       navigation,
       // pages rebuilt to the client's Dec 2026 layout: they carry their own title bar, so the old banner is hidden
-      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer'],
+      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups'],
       navOpen: false,
       searchQuery: '',
       isQuickAddOpen: false,
@@ -512,7 +515,7 @@ export default {
         'county-data': classic ? 'CountyDataView' : 'CountyOpsView',
         'skip-tracing': classic ? 'SkipTracingView' : 'SkipBuddyView',
         'contracts': 'ContractsView',
-        'follow-ups': 'FollowUpsView',
+        'follow-ups': classic ? 'FollowUpsView' : 'FollowUpsClientView',
         'analytics': 'AnalyticsView',
         'team': 'TeamView',
         'settings': 'SettingsView',
