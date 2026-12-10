@@ -296,6 +296,7 @@ import SkipBuddyView from './views/SkipBuddyView.vue';
 import CountyOpsView from './views/CountyOpsView.vue';
 import DealAnalyzerClientView from './views/DealAnalyzerClientView.vue';
 import FollowUpsClientView from './views/FollowUpsClientView.vue';
+import CalendarClientView from './views/CalendarClientView.vue';
 import TasksClientView from './views/TasksClientView.vue';
 import ContractsClientView from './views/ContractsClientView.vue';
 import CommunicationsClientView from './views/CommunicationsClientView.vue';
@@ -351,6 +352,7 @@ export default {
     CountyOpsView,
     DealAnalyzerClientView,
     FollowUpsClientView,
+    CalendarClientView,
     TasksClientView,
     ContractsClientView,
     CommunicationsClientView,
@@ -394,7 +396,7 @@ export default {
       icons,
       navigation,
       // pages rebuilt to the client's Dec 2026 layout: they carry their own title bar, so the old banner is hidden
-      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks'],
+      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks', 'calendar'],
       navOpen: false,
       searchQuery: '',
       isQuickAddOpen: false,
@@ -537,7 +539,7 @@ export default {
         'settings': 'SettingsView',
         'communications': classic ? 'CommunicationsView' : 'CommunicationsClientView',
         'tasks': classic ? 'TasksView' : 'TasksClientView',
-        'calendar': 'CalendarView',
+        'calendar': classic ? 'CalendarView' : 'CalendarClientView',
         'contacts': classic ? 'ContactsView' : 'ContactsClientView',
         'automations': 'AutomationsView',
         'facebook-leads': 'FacebookLeadsView',
