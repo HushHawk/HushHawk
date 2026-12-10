@@ -296,6 +296,7 @@ import SkipBuddyView from './views/SkipBuddyView.vue';
 import CountyOpsView from './views/CountyOpsView.vue';
 import DealAnalyzerClientView from './views/DealAnalyzerClientView.vue';
 import FollowUpsClientView from './views/FollowUpsClientView.vue';
+import SettingsClientView from './views/SettingsClientView.vue';
 import AnalyticsClientView from './views/AnalyticsClientView.vue';
 import TeamOpsClientView from './views/TeamOpsClientView.vue';
 import AutomationsClientView from './views/AutomationsClientView.vue';
@@ -355,6 +356,7 @@ export default {
     CountyOpsView,
     DealAnalyzerClientView,
     FollowUpsClientView,
+    SettingsClientView,
     AnalyticsClientView,
     TeamOpsClientView,
     AutomationsClientView,
@@ -402,7 +404,7 @@ export default {
       icons,
       navigation,
       // pages rebuilt to the client's Dec 2026 layout: they carry their own title bar, so the old banner is hidden
-      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks', 'calendar', 'automations', 'team', 'analytics'],
+      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks', 'calendar', 'automations', 'team', 'analytics', 'settings'],
       navOpen: false,
       searchQuery: '',
       isQuickAddOpen: false,
@@ -542,7 +544,7 @@ export default {
         'follow-ups': classic ? 'FollowUpsView' : 'FollowUpsClientView',
         'analytics': classic ? 'AnalyticsView' : 'AnalyticsClientView',
         'team': classic ? 'TeamView' : 'TeamOpsClientView',
-        'settings': 'SettingsView',
+        'settings': classic ? 'SettingsView' : 'SettingsClientView',
         'communications': classic ? 'CommunicationsView' : 'CommunicationsClientView',
         'tasks': classic ? 'TasksView' : 'TasksClientView',
         'calendar': classic ? 'CalendarView' : 'CalendarClientView',
