@@ -296,6 +296,7 @@ import SkipBuddyView from './views/SkipBuddyView.vue';
 import CountyOpsView from './views/CountyOpsView.vue';
 import DealAnalyzerClientView from './views/DealAnalyzerClientView.vue';
 import FollowUpsClientView from './views/FollowUpsClientView.vue';
+import DirectMailClientView from './views/DirectMailClientView.vue';
 import MarketingClientView from './views/MarketingClientView.vue';
 import CashBuyersClientView from './views/CashBuyersClientView.vue';
 import DispositionsClientView from './views/DispositionsClientView.vue';
@@ -346,6 +347,7 @@ export default {
     CountyOpsView,
     DealAnalyzerClientView,
     FollowUpsClientView,
+    DirectMailClientView,
     MarketingClientView,
     CashBuyersClientView,
     DispositionsClientView,
@@ -384,7 +386,7 @@ export default {
       icons,
       navigation,
       // pages rebuilt to the client's Dec 2026 layout: they carry their own title bar, so the old banner is hidden
-      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing'],
+      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail'],
       navOpen: false,
       searchQuery: '',
       isQuickAddOpen: false,
@@ -531,7 +533,7 @@ export default {
         'contacts': 'ContactsView',
         'automations': 'AutomationsView',
         'facebook-leads': 'FacebookLeadsView',
-        'direct-mail': 'DirectMailView',
+        'direct-mail': classic ? 'DirectMailView' : 'DirectMailClientView',
         'deal-analyzer': classic ? 'DealAnalyzerView' : 'DealAnalyzerClientView',
         'hawkai': 'HawkAIView',
         'digital-intelligence': 'DigitalIntelligenceView',
