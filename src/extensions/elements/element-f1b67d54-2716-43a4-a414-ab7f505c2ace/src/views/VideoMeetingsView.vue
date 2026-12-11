@@ -87,8 +87,8 @@
             <div class="vm-devs"><span><HhIcon name="video" /> Camera: <b :class="dev.cam === 'Ready' ? 'cx-up' : dev.cam === 'Not checked' ? '' : 'cx-down'">{{ dev.cam }}</b></span><span><HhIcon name="mic" /> Mic: <b :class="dev.mic === 'Ready' ? 'cx-up' : dev.mic === 'Not checked' ? '' : 'cx-down'">{{ dev.mic }}</b></span><button class="cx-btn sm" @click="checkDevices">Test camera &amp; mic</button></div>
             <div class="vm-detail-actions">
               <button class="cx-btn green" :disabled="!selected.link" @click="open(selected.link)"><HhIcon name="play" /> Open Meeting Link</button>
-              <button class="cx-btn" @click="go('/tasks')"><HhIcon name="checkSquare" /> Create Tasks</button>
-              <button class="cx-btn" @click="go('/calendar')"><HhIcon name="calendar" /> Add to Calendar</button>
+              <button class="cx-btn" :disabled="zbusy" title="Creates a follow-up task for this meeting" @click="followUpTask(selected)"><HhIcon name="checkSquare" /> Create Tasks</button>
+              <button class="cx-btn" title="Downloads an invite file for Google, Outlook or Apple Calendar" @click="downloadIcs(selected)"><HhIcon name="calendar" /> Add to Calendar</button>
               <a class="cx-btn" :href="inviteHref(selected)"><HhIcon name="send" /> Send Invite</a>
             </div>
           </template>
@@ -236,6 +236,32 @@ export default {
         this.znote = '';
       } catch (e) { this.znote = 'Summary: ' + e.message; }
       this.zbusy = false;
+    },
+    async followUpTask(m) {
+      if (!m) return;
+      this.zbusy = true;
+      try {
+        const due = new Date(m.when.getTime() + 864e5).toISOString().slice(0, 10);
+        await this.api('/api/v1/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: ('Follow up: ' + m.title).slice(0, 200), category: 'Meeting', priority: 'Medium', dueDate: due, deal: m.address || '' }) });
+        this.znote = 'Follow-up task created for "' + m.title + '" (due ' + due + ').';
+      } catch (e) { this.znote = 'Task not created: ' + e.message; }
+      this.zbusy = false;
+    },
+    downloadIcs(m) {
+      if (!m) return;
+      const t = String(m.time || '').match(/(\d{1,2}):(\d{2})\s*(am|pm)?/i);
+      let h = t ? Number(t[1]) : 10; const min = t ? Number(t[2]) : 0;
+      if (t && t[3]) h = (h % 12) + (/pm/i.test(t[3]) ? 12 : 0);
+      const start = new Date(m.date + 'T00:00:00'); start.setHours(h, min, 0, 0);
+      const end = new Date(start.getTime() + 3600e3);
+      const z = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+      const esc = v => String(v || '').replace(/[\;,]/g, x => '\\' + x).replace(/\n/g, '\\n');
+      const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//HushHawk//Meetings//EN', 'BEGIN:VEVENT', 'UID:hh-' + m.id + '@hushhawk', 'DTSTAMP:' + z(new Date()), 'DTSTART:' + z(start), 'DTEND:' + z(end),
+        'SUMMARY:' + esc(m.title), 'LOCATION:' + esc(m.link || m.address), 'DESCRIPTION:' + esc(m.notes), 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+      a.download = (m.title || 'meeting').replace(/[^\w -]/g, '').slice(0, 60) + '.ics';
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     },
     async createTasks() {
       if (!window.confirm('Create ' + this.actions.length + ' tasks from "' + (this.summary ? this.summary.topic : 'this meeting') + '"?')) return;

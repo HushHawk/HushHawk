@@ -104,7 +104,7 @@
           </div>
           <div class="cx-panel pc-tabbody1" v-else-if="tab === 'Map'"><iframe class="pc-map big" :src="mapSrc(mapType)" loading="lazy" title="Map"></iframe></div>
           <div class="cx-panel pc-tabbody1" v-else-if="tab === 'Comps'"><comps-table /></div>
-          <div class="cx-panel pc-tabbody1" v-else-if="tab === 'Calculator'"><p class="cx-muted">Use the Property Calculator on the right, or open the full Deal Analyzer.</p><button class="cx-btn gold" @click="go('/deal-analyzer')">Open Deal Analyzer <HhIcon name="arrowRight" /></button></div>
+          <div class="cx-panel pc-tabbody1" v-else-if="tab === 'Calculator'"><p class="cx-muted">Use the Property Calculator on the right, or open the full Deal Analyzer.</p><button class="cx-btn gold" @click="go(sel ? '/deal-analyzer?property=' + sel.property_id : '/deal-analyzer')">Open Deal Analyzer <HhIcon name="arrowRight" /></button></div>
           <div class="cx-panel pc-tabbody1" v-else-if="tab === 'Notes'">
             <textarea v-model="noteDraft" class="cx-input" rows="5" placeholder="Add a note for this property… (saved on this device)"></textarea>
             <button class="cx-btn gold" style="margin-top:8px" @click="saveNote">Save Note</button>
@@ -148,7 +148,7 @@
                 <li><span>Est. Profit</span><b class="cx-up">{{ profit != null ? money(profit) : '—' }}</b></li>
                 <li><span>Est. ROI</span><b class="cx-up">{{ roi != null ? roi + '%' : '—' }}</b></li>
               </ul>
-              <button class="cx-btn block" @click="go('/deal-analyzer')">Open Full Calculator <HhIcon name="arrowRight" /></button>
+              <button class="cx-btn block" @click="go(sel ? '/deal-analyzer?property=' + sel.property_id : '/deal-analyzer')">Open Full Calculator <HhIcon name="arrowRight" /></button>
             </div>
           </div>
         </section>
@@ -209,7 +209,7 @@
       <div class="cx-panel"><h3><HhIcon name="zap" /> Quick Actions</h3>
         <div class="pc-qa">
           <button class="cx-btn" @click="loadComps(true)"><HhIcon name="barChart" /> Run Comps</button>
-          <button class="cx-btn" @click="go('/deal-analyzer')"><HhIcon name="tag" /> Create Offer</button>
+          <button class="cx-btn" @click="go(sel ? '/deal-analyzer?property=' + sel.property_id : '/deal-analyzer')"><HhIcon name="tag" /> Create Offer</button>
           <button class="cx-btn" @click="go('/direct-mail')"><HhIcon name="megaphone" /> Add to Campaign</button>
           <button class="cx-btn" @click="go('/skip-tracing')"><HhIcon name="target" /> Order Skip Trace</button>
           <button class="cx-btn gold pc-wide" @click="go('/direct-mail')"><HhIcon name="mail" /> Start Mailer</button>
