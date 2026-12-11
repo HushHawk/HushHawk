@@ -1033,8 +1033,16 @@ test('owner inactivity fires once per quiet seller lead and skips leads with rec
         const set = await asJson(await json('PUT', '/automation-controls', { inactiveDays: 45 }));
         assert.equal(set.body.controls.inactiveDays, 45);
         assert.equal(set.body.controls.autoPause, false, 'changing days keeps auto-pause as it was');
+        const rates = await asJson(await json('PUT', '/automation-controls', { minutesPerRun: 12, hourlyRate: 55 }));
+        assert.equal(rates.status, 200, JSON.stringify(rates.body));
+        assert.equal(rates.body.controls.inactiveDays, 45, 'changing rates keeps the inactivity days');
+        assert.equal((await asJson(await json('PUT', '/automation-controls', { hourlyRate: true }))).status, 400);
+        assert.equal((await asJson(await json('PUT', '/automation-controls', { minutesPerRun: 2.5 }))).status, 400);
+        const listed = await asJson(await json('GET', '/automations'));
+        assert.equal(listed.body.controls.minutesPerRun, 12);
+        assert.equal(listed.body.controls.hourlyRate, 55);
     } finally {
-        await json('PUT', '/automation-controls', { inactiveDays: 30 });
+        await json('PUT', '/automation-controls', { inactiveDays: 30, minutesPerRun: 5, hourlyRate: 40 });
         await pool.query('UPDATE ops.automation_rules SET enabled = false WHERE rule_id = $1', [ruleId]);
     }
 });

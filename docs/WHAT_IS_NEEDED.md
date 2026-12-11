@@ -33,6 +33,7 @@ What this deploy turns on (no outside account needed):
 | Relatives / Associates from skip-trace data, when the provider returns them | Properties |
 | Owner Inactivity trigger: open seller leads with no call, text or email for N days (default 30, set by an admin on Automations; checked every 6 hours, fires once per quiet stretch). Migration `035_owner_inactivity_trigger.sql` | Automations |
 | Assign, Snooze and Mark Complete shared with the whole team, with who-did-what in the activity log (anything saved in a browser before moves to the server on the next visit) | Communications |
+| Time Saved and Est. Value rates set by an admin (default 5 minutes per run at $40 an hour) | Automations |
 
 ## B. Accounts the client must sign up for (the code is ready)
 
@@ -69,7 +70,6 @@ Texts and emails already go out through **Podio Feeds**. HushHawk creates an out
 | Google Meet and Teams recordings | Video Meetings | Zoom is built. Add Meet or Teams only if the client uses them instead. |
 | Mail print vendors | Direct Mail → Production | In-house printing is built. Should USPS full service or a third-party printer be added? |
 | Direct Mail A/B tests and list filters | Direct Mail | The audience comes from recorded signals today. Do they want A/B letter tests, or owner-type, equity and Do Not Mail filters? |
-| Time Saved and Est. Value rates | Automations | Shown at 5 minutes saved per run and $40 an hour. Are those the right numbers? |
 
 ## D. Notes from the December 11 slide audit
 

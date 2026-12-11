@@ -173,7 +173,7 @@ export const AutomationService = {
                 FROM ops.automation_runs WHERE created_at >= now() - interval '30 days'`),
             pool.query("SELECT value FROM ops.app_settings WHERE key = 'automation_controls'").then(r => r.rows[0]?.value || {}).catch(() => ({}))
         ]);
-        return { automations: rules.rows, runs: runs.rows, metrics: summary.rows[0], month, controls: { autoPause: Boolean(controls.autoPause), inactiveDays: inactiveDaysOf(controls), inactiveNow: await findInactiveLeads(inactiveDaysOf(controls)).then(r => r.length).catch(() => null) },
+        return { automations: rules.rows, runs: runs.rows, metrics: summary.rows[0], month, controls: { autoPause: Boolean(controls.autoPause), inactiveDays: inactiveDaysOf(controls), minutesPerRun: Number(controls.minutesPerRun) || 5, hourlyRate: Number(controls.hourlyRate) || 40, inactiveNow: await findInactiveLeads(inactiveDaysOf(controls)).then(r => r.length).catch(() => null) },
             triggers: automationTriggers, actions: automationActions };
     },
 

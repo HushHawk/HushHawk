@@ -255,7 +255,7 @@ export default {
       const start = new Date(m.date + 'T00:00:00'); start.setHours(h, min, 0, 0);
       const end = new Date(start.getTime() + 3600e3);
       const z = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-      const esc = v => String(v || '').replace(/[\;,]/g, x => '\\' + x).replace(/\n/g, '\\n');
+      const esc = v => String(v || '').replace(/[\\;,]/g, x => '\\' + x).replace(/\n/g, '\\n');
       const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//HushHawk//Meetings//EN', 'BEGIN:VEVENT', 'UID:hh-' + m.id + '@hushhawk', 'DTSTAMP:' + z(new Date()), 'DTSTART:' + z(start), 'DTEND:' + z(end),
         'SUMMARY:' + esc(m.title), 'LOCATION:' + esc(m.link || m.address), 'DESCRIPTION:' + esc(m.notes), 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
       const a = document.createElement('a');
