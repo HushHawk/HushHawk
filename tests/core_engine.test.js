@@ -1041,7 +1041,7 @@ test('owner inactivity fires once per quiet seller lead and skips leads with rec
 
 test('communications state is shared through the server and records who changed it', async () => {
     const threadId = `state-${run}`;
-    await pool.query("INSERT INTO core.conversation_desk_threads (id, platform_id, contact_name, contact_phone, status) VALUES ($1, 'podio', 'State Test', '+19045550100', 'OPEN')", [threadId]);
+    await pool.query("INSERT INTO core.conversation_desk_threads (id, platform_id, contact_name, contact_phone, property_address, status) VALUES ($1, 'podio', 'State Test', '+19045550100', '1 State Test St, Jacksonville, FL', 'OPEN')", [threadId]);
     const snoozed = await asJson(await json('PUT', `/communications/state/${threadId}`, { snoozeUntil: Date.now() + 86400e3, logText: 'Snoozed until tomorrow' }));
     assert.equal(snoozed.status, 200, JSON.stringify(snoozed.body));
     assert.equal(snoozed.body.state.log.at(-1).by, 'Test Admin');
