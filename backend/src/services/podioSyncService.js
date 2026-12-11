@@ -116,11 +116,18 @@ export class PodioSyncService {
     }
 
     /** Upserts one Podio property item: 'synced', 'skipped' (no parcel/county yet) or 'failed'. */
-    /** Parcel lookup with a memory: a failed lookup for the same address is not repeated every sync. Returns the parcel or null. */
+    /**
+     * Parcel lookup with a memory. A failed lookup for the same address is not repeated every sync, and a found parcel is
+     * remembered (flagged cached) so later syncs neither call the county service again nor re-log PARCEL_RESOLVED.
+     * Returns the parcel or null.
+     */
     static async resolveParcel(itemId, { line1, city, state, zip }) {
         const key = `parcel-lookup:${itemId}`;
         const address = [line1, city, state, zip].join('|');
         const { rows: [prev] } = await pool.query('SELECT value, updated_at FROM ops.kv_store WHERE key = $1', [key]);
+        if (prev?.value?.address === address && prev.value.status === 'FOUND' && prev.value.parcel) {
+            return { ...prev.value.parcel, cached: true };
+        }
         if (prev?.value?.address === address) {
             const ageMs = Date.now() - new Date(prev.updated_at).getTime();
             if (ageMs < (prev.value.retry ? 3600e3 : 7 * 86400e3)) return null;
@@ -132,7 +139,10 @@ export class PodioSyncService {
                 [key, JSON.stringify({ address, status: 'NOT_FOUND', reason: result.reason, retry: Boolean(result.retry), ambiguous: result.ambiguous || null })]);
             return null;
         }
-        await pool.query('DELETE FROM ops.kv_store WHERE key = $1', [key]);
+        const { raw: _raw, ...parcel } = result.parcel;
+        await pool.query(
+            `INSERT INTO ops.kv_store (key, value, updated_at) VALUES ($1, $2::jsonb, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+            [key, JSON.stringify({ address, status: 'FOUND', parcel })]);
         return result.parcel;
     }
 
@@ -179,8 +189,8 @@ export class PodioSyncService {
                  RETURNING property_id`,
                 [county.county_id, parcelRaw, parcelMatch, line1 || null, city || null, state, zip || null, f['Property Type']?.text || found?.propertyType || null,
                  firstOf(f, 'Legal Description') || found?.legalDescription || null, found?.justValue ?? null,
-                 JSON.stringify(found ? { parcel_source: found.source, parcel_verification: found.verification, parcel_resolved_at: new Date().toISOString(), county_owner_of_record: found.owner, year_built: found.yearBuilt, living_area_sqft: found.livingAreaSqFt, land_sqft: found.landSqFt, land_use_code: found.landUseCode, assessment_year: found.assessmentYear } : {})]);
-            if (found) {
+                 JSON.stringify(found && !found.cached ? { parcel_source: found.source, parcel_verification: found.verification, parcel_resolved_at: new Date().toISOString(), county_owner_of_record: found.owner, year_built: found.yearBuilt, living_area_sqft: found.livingAreaSqFt, land_sqft: found.landSqFt, land_use_code: found.landUseCode, assessment_year: found.assessmentYear } : {})]);
+            if (found && !found.cached) {
                 await pool.query(
                     `INSERT INTO raw.source_records (source_system, jurisdiction, source_external_id, payload, payload_hash, parser_version)
                      VALUES ('FL_DOR_CADASTRAL', $1, $2, $3, $4, 'parcel-lookup-v1')
