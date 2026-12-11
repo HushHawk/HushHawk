@@ -100,8 +100,8 @@ export default {
     },
     overview() {
       const by = n => this.integrations.find(x => x.name.toLowerCase().includes(n));
-      const row = (l, x) => ({ l, ok: !!x && x.status === 'active', s: x ? (x.status === 'active' ? 'Operational' : x.statusText) : 'Unknown' });
-      return [row('Core database', by('postgres')), row('Document vault', by('s3')), row('Data Sync (Podio)', by('podio')), row('SMS & voice', by('twilio')), row('Email delivery', by('email')), { l: 'Integrations (' + this.connected + ')', ok: this.connected > 0, s: this.connected + ' connected' }];
+      const row = (l, x) => ({ l, ok: !!x && x.status === 'active', s: x ? (x.status === 'active' ? (/podio/i.test(x.statusText) ? x.statusText : 'Operational') : x.statusText) : 'Unknown' });
+      return [row('Core database', by('postgres')), row('Document vault', by('s3')), row('Data Sync (Podio)', by('podio')), row('SMS & voice', by('sms')), row('Email delivery', by('email')), { l: 'Integrations (' + this.connected + ')', ok: this.connected > 0, s: this.connected + ' connected' }];
     }
   },
   async mounted() { this.loadTeamGoal(); this.loadBackup(); await this.load(); },

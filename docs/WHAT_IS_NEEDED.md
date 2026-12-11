@@ -39,8 +39,6 @@ Add the keys in the backend `.env`, restart, then run **Settings → Test All Co
 | Account | Turns on | Server settings |
 |---|---|---|
 | AI key (Google Gemini or OpenAI) | Full HawkAI answers, meeting summaries and action items, Communications → HawkAI Suggested Reply and sentiment | `GEMINI_API_KEY` or `OPENAI_API_KEY` |
-| Twilio, plus A2P 10DLC registration | Texts and calls from every page | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` |
-| SendGrid or an SMTP mailbox, with a verified domain | Emails from every page, buyer blasts | `SENDGRID_API_KEY` and `SENDGRID_FROM_EMAIL`, or `SMTP_*` |
 | Dropbox Sign | Contracts → Send for Signature, signer status | `DROPBOX_SIGN_API_KEY` |
 | AWS Textract (the existing AWS account) | Document Center → Scan & OCR | `TEXTRACT_ENABLED=true`, plus the IAM permission |
 | Google Cloud OAuth app | Calendar → Google Calendar two-way sync | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
@@ -49,6 +47,15 @@ Add the keys in the backend `.env`, restart, then run **Settings → Test All Co
 | An ad-intelligence data source | Digital Intelligence → Competitor Intelligence | not built yet; needs the client to pick a provider |
 | Email event webhook (SendGrid) | Cash Buyers → Delivery Tracking opens and clicks | not built yet; needs SendGrid first |
 | Zoom Server-to-Server app | Video Meetings: start and schedule Zoom meetings, recordings, transcripts | `ZOOM_ACCOUNT_ID`, `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET` |
+
+### Optional: direct text and email carriers
+
+Texts and emails already go out through **Podio Feeds**. HushHawk creates an outbound Feeds item and the Podio workspace's automation delivers it. Calls go through smrtPhone. The carriers below are needed only to send directly from HushHawk instead, which is faster and reports delivery. HushHawk tries them first and falls back to Podio.
+
+| Account | Turns on | Server settings |
+|---|---|---|
+| Twilio, plus A2P 10DLC registration | Direct texts and calls | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` |
+| SendGrid or an SMTP mailbox, with a verified domain | Direct email | `SENDGRID_API_KEY` and `SENDGRID_FROM_EMAIL`, or `SMTP_*` |
 
 ## C. Still needs a decision from the client
 

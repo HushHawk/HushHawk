@@ -119,7 +119,7 @@ export default {
     channels() {
       const st = n => ((this.settings && this.settings.integrations) || []).find(i => i.name.includes(n)), on = n => { const s = st(n); return !!s && s.status === 'active'; };
       const leads = code => (this.channelStats.find(s => s.source_code === code) || {}).leads || 0;
-      return [{ name: 'Social Media', icon: 'facebook', on: false, note: 'Meta – awaiting access' }, { name: 'Email', icon: 'mail', on: true, note: leads('EML') + ' leads' }, { name: 'SMS', icon: 'message', on: on('Twilio'), note: on('Twilio') ? 'Twilio connected' : 'Twilio needs setup' },
+      return [{ name: 'Social Media', icon: 'facebook', on: false, note: 'Meta – awaiting access' }, { name: 'Email', icon: 'mail', on: true, note: leads('EML') + ' leads' }, { name: 'SMS', icon: 'message', on: on('SMS'), note: on('SMS') ? st('SMS').statusText : 'Needs Twilio or Podio Feeds' },
         { name: 'AI Calling', icon: 'phone', on: on('smrtPhone'), note: leads('COLD') + ' leads' }, { name: 'Direct Mail', icon: 'inbox', on: true, note: 'In-house mailing' }, { name: 'Paid Ads', icon: 'target', on: false, note: 'Not connected' }, { name: 'PPC / PPL', icon: 'zap', on: leads('PPC') > 0, note: leads('PPC') + ' leads' },
         { name: 'Website / SEO', icon: 'globe', on: false, note: 'Not connected' }, { name: 'Referrals', icon: 'users', on: true, note: 'Tracked by source' }];
     },
