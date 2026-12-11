@@ -102,6 +102,7 @@ export default {
   },
   methods: {
     async checkActiveCall() {
+      if (typeof document !== 'undefined' && document.hidden && !this.call) return;
       try {
         const res = await fetch('/api/v1/integrations/smrtphone/active-call');
         if (res.ok) {

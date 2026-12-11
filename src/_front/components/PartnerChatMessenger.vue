@@ -564,12 +564,16 @@ export default {
 
     this.authCheckInterval = setInterval(this.checkAuthStatus, 500);
 
-    // Fast realtime polling: only when authenticated
+    // Realtime polling: only when signed in and the tab is visible. Open chat refreshes every 2.5 s,
+    // the closed launcher (unread badge) every 10 s.
+    this.pollTick = 0;
     this.pollTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       if (!this.checkAuthStatus()) return;
+      this.pollTick += 1;
       if (this.isOpen && this.currentThread) {
         this.fetchMessagesSilently(this.currentThread.id);
-      } else {
+      } else if (this.isOpen || this.pollTick % 4 === 0) {
         this.fetchThreadsSilently();
       }
     }, 2500);
