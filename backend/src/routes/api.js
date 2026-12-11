@@ -31,7 +31,7 @@ import { CarrierDispatchService } from '../services/carrierDispatchService.js';
 import { renderCrownKey, validateCrownKeyFormat, normalizeParcelMatch } from '../../../packages/crownkey/index.js';
 import { RbacService, ALL_SECTIONS } from '../services/rbacService.js';
 import { BatchLeadsService } from '../services/batchLeadsService.js';
-import { AutomationService } from '../services/automationService.js';
+import { AutomationService, DEFAULT_INACTIVE_DAYS } from '../services/automationService.js';
 import { requireSession, loginRateLimit, accountLocked, recordLoginFailure, clearLoginFailures, webhookUrl as signedWebhookUrl, publicWebhookUrl, actorName } from '../middleware/auth.js';
 
 export const apiRouter = Router();
@@ -4247,6 +4247,50 @@ apiRouter.get('/communications', async (req, res) => {
     }
 });
 
+// Shared conversation state (owner, snooze, completed, activity log), so the whole team sees the same inbox.
+const COMM_STATE_PREFIX = 'comm-state:';
+const commStateAllowed = async req => {
+    const session = await getAuthenticatedSession(req);
+    return session && session.user.permissions.includes('/communications') ? session : null;
+};
+
+apiRouter.get('/communications/state', async (req, res) => {
+    try {
+        if (!(await commStateAllowed(req))) return res.status(403).json({ ok: false, error: 'Your role cannot open Communications.' });
+        const { rows } = await pool.query('SELECT key, value FROM ops.kv_store WHERE key LIKE $1', [COMM_STATE_PREFIX + '%']);
+        res.json({ ok: true, states: Object.fromEntries(rows.map(r => [r.key.slice(COMM_STATE_PREFIX.length), r.value])) });
+    } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+apiRouter.put('/communications/state/:threadId', async (req, res) => {
+    try {
+        if (!(await commStateAllowed(req))) return res.status(403).json({ ok: false, error: 'Your role cannot change Communications.' });
+        const id = String(req.params.threadId || '').slice(0, 120);
+        const { rows: [thread] } = await pool.query('SELECT id FROM core.conversation_desk_threads WHERE id = $1', [id]);
+        if (!thread) return res.status(404).json({ ok: false, error: 'Conversation not found.' });
+        const body = req.body || {}, patch = {};
+        if ('owner' in body) patch.owner = String(body.owner || '').trim().slice(0, 120);
+        if ('snoozeUntil' in body) patch.snoozeUntil = Number(body.snoozeUntil) > 0 ? Number(body.snoozeUntil) : 0;
+        if ('done' in body) patch.done = Number(body.done) > 0 ? Number(body.done) : 0;
+        const logText = typeof body.logText === 'string' ? body.logText.trim().slice(0, 200) : '';
+        const key = COMM_STATE_PREFIX + id;
+        const state = await withTransaction(async client => {
+            const { rows: [cur] } = await client.query('SELECT value FROM ops.kv_store WHERE key = $1 FOR UPDATE', [key]);
+            const prev = cur?.value || {};
+            const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+            const entries = Array.isArray(body.log) ? body.log.filter(x => x && typeof x.text === 'string').slice(-20)
+                .map(x => ({ text: str(x.text, 200), by: str(x.by, 120), at: str(x.at, 40), when: str(x.when, 40) })) : [];
+            let log = Array.isArray(prev.log) ? prev.log : entries;
+            if (logText) log = [...log, { text: logText, by: actorName(req), at: new Date().toISOString() }];
+            const next = { ...prev, ...patch, log: log.slice(-20) };
+            await client.query(`INSERT INTO ops.kv_store (key, value, updated_at) VALUES ($1, $2::jsonb, now())
+                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [key, JSON.stringify(next)]);
+            return next;
+        });
+        res.json({ ok: true, state });
+    } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
 apiRouter.post('/communications/messages', async (req, res, next) => {
     try {
         const session = await getAuthenticatedSession(req);
@@ -5632,7 +5676,14 @@ apiRouter.put('/automation-controls', async (req, res) => {
     try {
         const session = await getAuthenticatedSession(req);
         if (!session?.user?.isAdmin) return res.status(403).json({ ok: false, error: 'Only an administrator can change automation controls.' });
-        const value = { autoPause: Boolean(req.body?.autoPause) };
+        const { rows: [prev] } = await pool.query("SELECT value FROM ops.app_settings WHERE key = 'automation_controls'");
+        const value = { autoPause: Boolean(prev?.value?.autoPause), inactiveDays: prev?.value?.inactiveDays ?? DEFAULT_INACTIVE_DAYS };
+        if (req.body && 'autoPause' in req.body) value.autoPause = Boolean(req.body.autoPause);
+        if (req.body && 'inactiveDays' in req.body) {
+            const days = Number.parseInt(req.body.inactiveDays, 10);
+            if (!Number.isFinite(days) || days < 1 || days > 365) return res.status(400).json({ ok: false, error: 'Inactive days must be a whole number from 1 to 365.' });
+            value.inactiveDays = days;
+        }
         await pool.query(`INSERT INTO ops.app_settings (key, value, updated_by, updated_at) VALUES ('automation_controls', $1, $2, now())
             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`, [JSON.stringify(value), actorName(req)]);
         res.json({ ok: true, controls: value });

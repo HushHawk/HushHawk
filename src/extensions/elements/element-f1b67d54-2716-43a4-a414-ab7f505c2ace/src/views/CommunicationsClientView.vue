@@ -159,6 +159,7 @@ export default {
   components: { CommunicationsView },
   emits: ['navigate'],
   data: () => ({
+    shared: false,
     threads: [], tasks: [], leads: [], settings: null, loaded: false, classic: false, syncing: false, busy: false,
     q: '', f: { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }, local: {}, me: '', ai: null, aiBusy: false, aiErr: '', audits: [], page: 1, per: 8,
     sel: null, tl: 'all', msgKey: '', draft: '', sending: false, feedback: '', sendErr: false, sendOk: false,
@@ -179,7 +180,8 @@ export default {
     },
     convoAudit() {
       const s = this.sel; if (!s) return [];
-      const L = (this.local[s.id] || {}).log || [];
+      const fmt = d => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      const L = ((this.local[s.id] || {}).log || []).map(e => (e.at ? { text: e.text + (e.by ? ' · ' + e.by : ''), when: fmt(e.at) } : e));
       const name = String(s.contact || '').toLowerCase();
       const srv = this.audits.filter(a => name && JSON.stringify(a.diff || a.details || '').toLowerCase().includes(name)).map(a => ({ text: String(a.action || '').replace(/_/g, ' ').toLowerCase(), when: new Date(a.createdAt || a.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }));
       return [...L.slice().reverse(), ...srv];
@@ -231,7 +233,7 @@ export default {
     try { this.local = JSON.parse(localStorage.getItem('hh-comm-state') || '{}') || {}; } catch (e) { this.local = {}; }
     try { const s = JSON.parse(sessionStorage.getItem('hushhawk_session') || localStorage.getItem('hushhawk_session') || 'null'); const u = s && (s.user || s); this.me = (u && u.name) || ''; } catch (e) { /* ignore */ }
     fetch('/api/v1/audit/logs?limit=200').then(r => (r.ok ? r.json() : null)).then(j => { this.audits = (j && (j.logs || j.items || j.rows)) || []; }).catch(() => {});
-    await this.load();
+    await Promise.all([this.load(), this.loadShared()]);
   },
   methods: {
     go(p) { this.$emit('navigate', p); },
@@ -265,9 +267,30 @@ export default {
     ownerOf(t) { const st = this.local[t.id]; return (st && st.owner) || (this.lead(t) && this.lead(t).assignee) || ''; },
     deptOf(t) { const l = this.lead(t); if (!l) return 'Unassigned'; return /contract|escrow/i.test(l.status) ? 'Contracts' : /closed/i.test(l.status) ? 'Closing' : 'Acquisitions'; },
     saveLocal(id, patch, logText) {
-      const cur = this.local[id] || {}, log = logText ? [...(cur.log || []), { text: logText, when: new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }].slice(-20) : cur.log;
+      const cur = this.local[id] || {}, log = logText ? [...(cur.log || []), { text: logText, by: this.me || '', at: new Date().toISOString() }].slice(-20) : cur.log;
       this.local = { ...this.local, [id]: { ...cur, ...patch, log } };
-      try { localStorage.setItem('hh-comm-state', JSON.stringify(this.local)); } catch (e) { /* storage full */ }
+      if (this.shared) {
+        // Shared with the team: the server keeps the state and stamps who did it.
+        fetch('/api/v1/communications/state/' + encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...patch, logText: logText || '' }) })
+          .then(r => (r.ok ? r.json() : null)).then(j => { if (j && j.state) this.local = { ...this.local, [id]: j.state }; }).catch(() => {});
+      } else {
+        try { localStorage.setItem('hh-comm-state', JSON.stringify(this.local)); } catch (e) { /* storage full */ }
+      }
+    },
+    async loadShared() {
+      const r = await fetch('/api/v1/communications/state').then(x => (x.ok ? x.json() : null)).catch(() => null);
+      if (!r || !r.states) return; // older server: keep the per-browser state
+      const mine = this.local;
+      this.shared = true;
+      this.local = { ...r.states };
+      // One-time move of anything saved only in this browser up to the shared store.
+      const pending = Object.keys(mine).filter(id => !r.states[id] && mine[id]);
+      for (const id of pending) {
+        const st = mine[id];
+        await fetch('/api/v1/communications/state/' + encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ owner: st.owner || '', snoozeUntil: st.snoozeUntil || 0, done: st.done || 0, log: (st.log || []).map(e => ({ text: e.text, by: e.by || '', at: e.at || '', when: e.when || '' })) }) })
+          .then(x => (x.ok ? x.json() : null)).then(j => { if (j && j.state) this.local = { ...this.local, [id]: j.state }; }).catch(() => {});
+      }
+      if (pending.length) { try { localStorage.removeItem('hh-comm-state'); } catch (e) { /* ignore */ } }
     },
     async assign() {
       const who = window.prompt('Assign the conversation with ' + this.sel.contact + ' to (team member name):', this.ownerOf(this.sel) || this.me || ''); if (!who) return;

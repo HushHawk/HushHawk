@@ -31,6 +31,8 @@ What this deploy turns on (no outside account needed):
 | Auto-pause a workflow when 5% or more of its last 20 runs fail (admin switch, off by default) | Automations |
 | 30-day run totals, Needs Review count, Bulk Run of manual workflows | Automations |
 | Relatives / Associates from skip-trace data, when the provider returns them | Properties |
+| Owner Inactivity trigger: open seller leads with no call, text or email for N days (default 30, set by an admin on Automations; checked every 6 hours, fires once per quiet stretch). Migration `035_owner_inactivity_trigger.sql` | Automations |
+| Assign, Snooze and Mark Complete shared with the whole team, with who-did-what in the activity log (anything saved in a browser before moves to the server on the next visit) | Communications |
 
 ## B. Accounts the client must sign up for (the code is ready)
 
@@ -63,13 +65,11 @@ Texts and emails already go out through **Podio Feeds**. HushHawk creates an out
 |---|---|---|
 | HawkAI Review / Approve Actions queue | HawkAI | Which actions may the AI propose (texts, tasks, stage moves)? Who approves them? |
 | HawkAI source filters | HawkAI | Which sources should the filter list (County, Podio, BatchLeads, Documents)? |
-| Owner Inactivity trigger | Automations | What counts as inactive (no reply in N days? no call?), and what should happen then? |
 | Subscription and billing | Settings | Which plan or billing system should be shown? HushHawk does not bill anyone today. |
 | Google Meet and Teams recordings | Video Meetings | Zoom is built. Add Meet or Teams only if the client uses them instead. |
 | Mail print vendors | Direct Mail → Production | In-house printing is built. Should USPS full service or a third-party printer be added? |
 | Direct Mail A/B tests and list filters | Direct Mail | The audience comes from recorded signals today. Do they want A/B letter tests, or owner-type, equity and Do Not Mail filters? |
 | Time Saved and Est. Value rates | Automations | Shown at 5 minutes saved per run and $40 an hour. Are those the right numbers? |
-| Snooze and Mark Complete | Communications | These are saved in each user's browser today. Should they be shared across the team? |
 
 ## D. Notes from the December 11 slide audit
 

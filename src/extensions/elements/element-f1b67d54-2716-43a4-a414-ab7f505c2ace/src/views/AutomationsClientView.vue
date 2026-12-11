@@ -40,7 +40,7 @@
         <div class="au-flow">
           <div class="au-node trig"><small>TRIGGER</small><select v-model="f.trigger_code"><option v-for="(l, k) in triggers" :key="k" :value="k">{{ l }}</option></select></div>
           <i class="au-arrow"><HhIcon name="chevronDown" /></i>
-          <div class="au-node cond"><small>CONDITION</small><span>{{ f.trigger_code === 'manual' ? 'Runs when you press Run' : /^(county_signal|signal_)/.test(f.trigger_code) ? 'Every new county record of this type' : 'Every new lead saved' }}</span></div>
+          <div class="au-node cond"><small>CONDITION</small><span>{{ f.trigger_code === 'manual' ? 'Runs when you press Run' : f.trigger_code === 'owner_inactive' ? 'Open seller leads with no call, text or email for ' + controls.inactiveDays + ' days' + (controls.inactiveNow != null ? ' (' + controls.inactiveNow + ' match now; checked every 6 hours)' : '') : /^(county_signal|signal_)/.test(f.trigger_code) ? 'Every new county record of this type' : 'Every new lead saved' }}</span></div>
           <i class="au-arrow"><HhIcon name="chevronDown" /></i>
           <div class="au-node act"><small>ACTION</small><select v-model="f.action_code"><option v-for="(l, k) in actions" :key="k" :value="k">{{ l }}</option></select><input v-model="f.action_text" placeholder="What the alert or task should say" /></div>
         </div>
@@ -52,10 +52,10 @@
 
       <div class="au-side">
         <div ref="trigs" class="cx-panel"><div class="cx-head"><span class="cx-ico"><HhIcon name="zap" /></span><div><h3>Automation Triggers</h3><p>Quick add</p></div></div>
-          <div class="au-trigs"><button v-for="t in quick" :key="t.l" :disabled="!t.k" :title="t.k ? 'Start a workflow with this trigger' : t.l === 'Owner Inactivity' ? 'Needs owner activity tracking (not built yet)' : 'Available after the latest server update is deployed'" @click="newFlow(t.k)"><HhIcon :name="t.i" :size="20" /><span>{{ t.l }}</span></button></div></div>
+          <div class="au-trigs"><button v-for="t in quick" :key="t.l" :disabled="!t.k" :title="t.k ? 'Start a workflow with this trigger' : 'Available after the latest server update is deployed'" @click="newFlow(t.k)"><HhIcon :name="t.i" :size="20" /><span>{{ t.l }}</span></button></div></div>
         <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="calendar" /></span><div><h3>Schedules &amp; Controls</h3></div></div>
           <ul class="au-ctl"><li><HhIcon name="play" /> Bulk Run (all manual workflows) <button class="cx-btn sm gold" :disabled="busy || !manualOn.length" @click="bulkRun">Run Now</button></li>
-            <li><HhIcon name="pen" /> Auto-Pause on Error (≥ 5%) <label class="au-switch" :title="'Pauses a workflow when 5% or more of its last 20 runs fail. Admins only.'"><input type="checkbox" :checked="controls.autoPause" :disabled="busy" @change="setAutoPause($event.target.checked)" /><i></i></label></li><li><HhIcon name="calendar" /> County scan: every 12 hours <span class="cx-chip green">Active</span></li><li><HhIcon name="refresh" /> Lead triggers: real time <span class="cx-chip green">Active</span></li><li><HhIcon name="pen" /> Paused workflows <b>{{ rules.filter(r => !r.enabled).length }}</b></li></ul></div>
+            <li><HhIcon name="pen" /> Auto-Pause on Error (≥ 5%) <label class="au-switch" :title="'Pauses a workflow when 5% or more of its last 20 runs fail. Admins only.'"><input type="checkbox" :checked="controls.autoPause" :disabled="busy" @change="setAutoPause($event.target.checked)" /><i></i></label></li><li><HhIcon name="clock" /> Owner inactive after <input class="au-days" type="number" min="1" max="365" :value="controls.inactiveDays" :disabled="busy" title="Days with no call, text or email before the Owner Inactivity trigger fires. Admins only." @change="setInactiveDays($event.target.value)" /> days</li><li><HhIcon name="calendar" /> County scan: every 12 hours <span class="cx-chip green">Active</span></li><li><HhIcon name="refresh" /> Lead triggers: real time <span class="cx-chip green">Active</span></li><li><HhIcon name="pen" /> Paused workflows <b>{{ rules.filter(r => !r.enabled).length }}</b></li></ul></div>
       </div>
     </div>
 
@@ -78,7 +78,7 @@
 export default {
   name: 'AutomationsClientView',
   emits: ['navigate'],
-  data: () => ({ rules: [], runs: [], triggers: {}, actions: {}, cat: 'all', q: '', edit: null, month: null, controls: { autoPause: false }, f: { name: '', description: '', trigger_code: 'manual', action_code: 'task', action_text: '' }, notice: '', busy: false }),
+  data: () => ({ rules: [], runs: [], triggers: {}, actions: {}, cat: 'all', q: '', edit: null, month: null, controls: { autoPause: false, inactiveDays: 30, inactiveNow: null }, f: { name: '', description: '', trigger_code: 'manual', action_code: 'task', action_text: '' }, notice: '', busy: false }),
   computed: {
     ok() { return this.runs.filter(r => r.status === 'succeeded').length; },
     rate() { return this.runs.length ? Math.round((this.ok / this.runs.length) * 100) : 100; },
@@ -99,7 +99,7 @@ export default {
       const pick = list.find(([t, a]) => t in this.triggers && a in this.actions && !has(t, a));
       return pick ? { trigger_code: pick[0], action_code: pick[1], name: pick[2], action_text: pick[3] } : null;
     },
-    quick() { const has = k => (k in this.triggers ? k : null); return [{ l: 'Custom Trigger', i: 'plus', k: has('manual') }, { l: 'BatchLeads Lead', i: 'database', k: has('batchleads_lead') }, { l: 'Podio Lead', i: 'inbox', k: has('podio_lead') }, { l: 'Manual Run', i: 'play', k: has('manual') }, { l: 'County Record', i: 'landmark', k: has('county_signal') }, { l: 'Code Violation', i: 'alert', k: has('signal_code') }, { l: 'Foreclosure', i: 'gavel', k: has('signal_fc') }, { l: 'Tax Delinquency', i: 'receipt', k: has('signal_tax') }, { l: 'Probate', i: 'users', k: has('signal_prb') }, { l: 'Vacant Property', i: 'home', k: has('signal_vac') }, { l: 'Expired Listing', i: 'calendar', k: has('signal_expl') }, { l: 'Owner Inactivity', i: 'clock', k: null }]; },
+    quick() { const has = k => (k in this.triggers ? k : null); return [{ l: 'Custom Trigger', i: 'plus', k: has('manual') }, { l: 'BatchLeads Lead', i: 'database', k: has('batchleads_lead') }, { l: 'Podio Lead', i: 'inbox', k: has('podio_lead') }, { l: 'Manual Run', i: 'play', k: has('manual') }, { l: 'County Record', i: 'landmark', k: has('county_signal') }, { l: 'Code Violation', i: 'alert', k: has('signal_code') }, { l: 'Foreclosure', i: 'gavel', k: has('signal_fc') }, { l: 'Tax Delinquency', i: 'receipt', k: has('signal_tax') }, { l: 'Probate', i: 'users', k: has('signal_prb') }, { l: 'Vacant Property', i: 'home', k: has('signal_vac') }, { l: 'Expired Listing', i: 'calendar', k: has('signal_expl') }, { l: 'Owner Inactivity', i: 'clock', k: has('owner_inactive') }]; },
     recs() {
       const out = [], R = this.rules;
       if (!R.some(r => r.trigger_code === 'batchleads_lead' && r.action_code === 'task')) out.push('Add a follow-up task when a BatchLeads lead arrives, so nobody is missed.');
@@ -111,14 +111,15 @@ export default {
   },
   async mounted() { await this.load(); },
   methods: {
-    async load() { const r = await fetch('/api/v1/automations').then(x => (x.ok ? x.json() : null)).catch(() => null); if (!r) return; this.rules = r.automations || []; this.runs = r.runs || []; this.triggers = r.triggers || {}; this.actions = r.actions || {}; this.month = r.month || null; this.controls = r.controls || { autoPause: false }; },
+    async load() { const r = await fetch('/api/v1/automations').then(x => (x.ok ? x.json() : null)).catch(() => null); if (!r) return; this.rules = r.automations || []; this.runs = r.runs || []; this.triggers = r.triggers || {}; this.actions = r.actions || {}; this.month = r.month || null; this.controls = Object.assign({ autoPause: false, inactiveDays: 30, inactiveNow: null }, r.controls || {}); },
     deptOf(r) { const t = [r.name, r.description, r.action_text].join(' ').toLowerCase(); if (r.trigger_code === 'manual' && !/acqui|dispo|market|contract|clos/.test(t)) return 'Custom'; return /dispo|buyer/.test(t) ? 'Dispositions' : /market|campaign|mail/.test(t) ? 'Marketing' : /contract|title|escrow/.test(t) ? 'Contracts' : /clos/.test(t) ? 'Closing' : /^(county_signal|signal_)/.test(r.trigger_code) ? 'Data' : r.trigger_code === 'manual' ? 'Custom' : 'Acquisitions'; },
     autoCreate() { const g = this.suggested; if (!g) return; this.edit = null; this.f = { name: g.name, description: 'Suggested by HawkAI from the workflows you have today', trigger_code: g.trigger_code, action_code: g.action_code, action_text: g.action_text }; this.notice = 'Review the suggested workflow, then press Activate Workflow.'; this.scrollTo('builder'); },
     bulkRun() {
       const list = this.manualOn; if (!list.length || !window.confirm('Run all ' + list.length + ' manual workflow(s) now?')) return;
       this.run(async () => { const res = await Promise.allSettled(list.map(r => this.call('/api/v1/automations/' + r.rule_id + '/execute', 'POST', {}))); const bad = res.filter(x => x.status === 'rejected').length; if (bad) throw new Error(bad + ' of ' + list.length + ' runs failed.'); }, list.length + ' workflow(s) ran.');
     },
-    setAutoPause(on) { this.run(() => this.call('/api/v1/automation-controls', 'PUT', { autoPause: on }).then(j => { this.controls = j.controls; }), 'Auto-pause on error is ' + (on ? 'on.' : 'off.')).then(() => { if (this.notice.startsWith('Not done')) this.controls = { ...this.controls }; }); },
+    setInactiveDays(v) { const n = Number.parseInt(v, 10); if (!(n >= 1 && n <= 365)) { this.notice = 'Not done: enter 1 to 365 days.'; return; } this.run(() => this.call('/api/v1/automation-controls', 'PUT', { inactiveDays: n }).then(j => { this.controls = Object.assign({}, this.controls, j.controls); }), 'Owner inactivity is now ' + n + ' days.'); },
+    setAutoPause(on) { this.run(() => this.call('/api/v1/automation-controls', 'PUT', { autoPause: on }).then(j => { this.controls = Object.assign({}, this.controls, j.controls); }), 'Auto-pause on error is ' + (on ? 'on.' : 'off.')).then(() => { if (this.notice.startsWith('Not done')) this.controls = { ...this.controls }; }); },
     go(p) { this.$emit('navigate', p); },
     scrollTo(ref) { this.$refs[ref] && this.$refs[ref].scrollIntoView({ behavior: 'smooth', block: 'center' }); },
     trigIcon(t) { return t === 'batchleads_lead' ? 'database' : t === 'podio_lead' ? 'inbox' : /^(county_signal|signal_)/.test(t) ? 'landmark' : 'play'; },
@@ -177,4 +178,5 @@ export default {
 .au-wt td:nth-child(2) { white-space: nowrap; } .au-wt td:nth-child(3) { white-space: normal !important; font-size: 11.5px; line-height: 1.3; } .au-wt .au-switch { margin-right: 4px; }
 .au-search { display: flex; align-items: center; gap: 6px; padding: 0 10px; height: 32px; border-radius: 9px; border: 1px solid #d6e0ee; background: #fff; color: #4a5a75; } .au-search input { border: 0; outline: none; width: 140px; font: 500 12.5px 'Plus Jakarta Sans', sans-serif; color: #13213a; background: transparent; }
 .au-all { margin-top: 8px; } .au-hawk .cx-btn { margin-top: 6px; }
+.au-days { width: 52px; height: 24px; padding: 0 4px; margin: 0 4px; border-radius: 6px; border: 1px solid #5a7fb5; background: #fff; color: #13213a; font-size: 12px; }
 </style>

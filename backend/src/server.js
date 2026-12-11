@@ -16,6 +16,7 @@ import { securityHeaders, sanitizeServerErrors, redactUrl } from './middleware/h
 import { ConnectorService } from './services/connectorService.js';
 import { GraphService } from './services/graphService.js';
 import { requireSession, bearerToken, loginRateLimit } from './middleware/auth.js';
+import { AutomationService } from './services/automationService.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -134,6 +135,11 @@ function startScheduler() {
             if (result) console.log(`[Scheduler:db-backup] ${result.key} ${result.bytes} bytes, ${result.rows} rows, pruned ${result.pruned}`);
         });
     }
+    // Owner inactivity: look for open seller leads that have gone quiet, every 6 hours.
+    schedule('owner-inactivity', 6 * 60 * 60_000, async () => {
+        const result = await AutomationService.checkInactiveLeads();
+        if (result.rules) console.log(`[Scheduler:owner-inactivity] ${JSON.stringify(result)}`);
+    });
     schedule('connectors', 5 * 60_000, async () => {
         const results = await ConnectorService.runDue();
         if (results.length) console.log(`[Scheduler:connectors] ran ${results.length} connector(s)`);
