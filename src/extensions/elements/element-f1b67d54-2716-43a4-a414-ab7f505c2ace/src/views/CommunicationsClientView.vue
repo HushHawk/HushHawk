@@ -167,7 +167,7 @@ export default {
   computed: {
     integrations() { return (this.settings && this.settings.integrations) || []; },
     activeIntegrations() { return this.integrations.filter(i => i.status === 'active').length; },
-    channels() { const on = n => this.integrations.some(i => i.name.includes(n) && i.status === 'active'); return [{ name: 'Phone', on: on('smrtPhone') }, { name: 'Email', on: true }, { name: 'Text', on: on('Twilio') }]; },
+    channels() { const on = n => this.integrations.some(i => i.name.includes(n) && i.status === 'active'); return [{ name: 'Phone', on: on('smrtPhone') }, { name: 'Email', on: on('Email') }, { name: 'Text', on: on('SMS') }]; },
     channelNames() { return [...new Set(this.threads.map(t => t.type).filter(Boolean))]; },
     leadIndex() { const m = new Map(); this.leads.forEach(l => { if (l.email) m.set(String(l.email).toLowerCase(), l); if (digits(l.phone)) m.set(digits(l.phone), l); }); return m; },
     owners() { return [...new Set(this.threads.map(t => this.ownerOf(t)).filter(Boolean))]; },

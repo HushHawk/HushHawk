@@ -31,7 +31,10 @@ After adding settings, open **Settings → Integrations → Test All Connections
 
 Only one provider is needed. If both are set, Gemini is tried first.
 
-## SMS and calling (Twilio)
+## SMS and calling (Twilio, optional)
+
+Texts already go out through Podio Feeds (`PODIO_FEEDS_APP_ID`, `PODIO_OUTBOUND_PHONE`, `PODIO_OUTBOUND_EMAIL`), and calls go through smrtPhone.
+Add Twilio only to send directly from HushHawk. When it is set, HushHawk uses it first and falls back to Podio.
 
 | Setting | Value |
 |---|---|
