@@ -159,7 +159,7 @@ export default {
   async mounted() {
     await this.load();
     const qs = new URLSearchParams(window.location.search), q = qs.get('new');
-    if (q) { this.openNew(); if (KINDS.some(k => k.k === q)) this.form.type = q; }
+    if (q) { this.openNew(qs.get('date') || undefined); if (KINDS.some(k => k.k === q)) this.form.type = q; ['title', 'address', 'notes'].forEach(k => { if (qs.get(k)) this.form[k] = qs.get(k).slice(0, 300); }); }
     if (qs.get('synced')) this.notice = (qs.get('synced') === 'google' ? 'Google Calendar' : 'Outlook') + ' is connected. Its events now show on this calendar.';
     if (qs.get('sync_error')) this.notice = 'Calendar not connected: ' + qs.get('sync_error');
     this.loadSync();

@@ -71,7 +71,7 @@
           <button class="cx-btn sm" :disabled="!sel" title="Hide from the inbox until a date" @click="snooze"><HhIcon name="clock" /> Snooze</button>
           <button class="cx-btn sm green" :disabled="!sel" @click="markComplete"><HhIcon name="check" /> Mark Complete</button>
           <button class="cx-btn sm" :disabled="!sel || busy" @click="createTask('Follow up with ' + (sel && sel.contact))"><HhIcon name="plus" /> Create Task</button>
-          <button class="cx-btn sm" @click="go('/calendar')"><HhIcon name="calendar" /> Schedule Call</button>
+          <button class="cx-btn sm" title="Opens a new calendar event for this contact" @click="go(sel ? '/calendar?new=task&title=' + encodeURIComponent('Call ' + (sel.contact || '')) + '&address=' + encodeURIComponent(sel.address || '') : '/calendar')"><HhIcon name="calendar" /> Schedule Call</button>
           <button class="cx-btn sm" :disabled="!sel" @click="go(sel && sel.address ? '/properties?q=' + encodeURIComponent(sel.address) : '/acquisitions')"><HhIcon name="link" /> Link to Deal</button>
         </div>
 

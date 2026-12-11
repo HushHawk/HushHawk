@@ -69,7 +69,7 @@
       <button class="cx-btn gold" @click="go('/direct-mail')"><HhIcon name="mail" /> Send Letter</button>
       <button class="cx-btn" @click="go('/marketing')"><HhIcon name="megaphone" /> Add to Marketing</button>
       <button class="cx-btn" :disabled="!sel || busy" @click="createTask"><HhIcon name="checkSquare" /> Create Task</button>
-      <button class="cx-btn" @click="go('/calendar')"><HhIcon name="calendar" /> Schedule</button>
+      <button class="cx-btn" title="Opens a new calendar appointment with this contact" @click="go(sel ? '/calendar?new=appt&title=' + encodeURIComponent('Meet ' + (sel.name || '')) + '&address=' + encodeURIComponent(sel.property || '') + '&notes=' + encodeURIComponent(sel.phone ? 'Phone: ' + sel.phone : '') : '/calendar')"><HhIcon name="calendar" /> Schedule</button>
     </div>
   </div>
 </template>

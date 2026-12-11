@@ -170,7 +170,12 @@ export default {
       return out;
     }
   },
-  async mounted() { try { const r = await fetch('/api/v1/properties?limit=2000'); this.properties = (await r.json()).properties || []; } catch (e) { this.properties = []; } },
+  async mounted() {
+    try { const r = await fetch('/api/v1/properties?limit=2000'); this.properties = (await r.json()).properties || []; } catch (e) { this.properties = []; }
+    // Opened from a property's "Create Offer": start with that property loaded.
+    const pid = new URLSearchParams(window.location.search).get('property');
+    if (pid && this.properties.some(p => p.property_id === pid)) { this.propertyId = pid; this.pickProperty(); }
+  },
   methods: {
     m(v) { if (v == null || v === '' || !Number.isFinite(Number(v))) return '—'; const x = Math.round(Number(v)); return (x < 0 ? '–$' : '$') + Math.abs(x).toLocaleString('en-US'); },
     go(path) { if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
