@@ -160,6 +160,16 @@ async function main() {
     process.once('SIGTERM', shutdown);
 }
 
+// A stray rejected promise (a failed outside call nobody awaited) is logged instead of taking the API down.
+process.on('unhandledRejection', reason => {
+    console.error('[HushHawk] Unhandled promise rejection:', reason instanceof Error ? reason.stack : reason);
+});
+// After a truly uncaught exception the process state is unknown: log it and exit so PM2 starts a clean process.
+process.on('uncaughtException', error => {
+    console.error('[HushHawk] Uncaught exception, restarting:', error.stack || error);
+    process.exit(1);
+});
+
 main().catch(error => {
     console.error('Failed to start HushHawk API:', error.message);
     process.exit(1);
