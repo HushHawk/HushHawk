@@ -127,6 +127,8 @@ function startScheduler() {
     schedule('county-roll', 12 * 60 * 60_000, async () => {
         const result = await CountyRollService.refreshAll();
         console.log(`[Scheduler:county-roll] ${JSON.stringify({ ...result, failed: result.failed.length })}`);
+        await pool.query(`INSERT INTO ops.kv_store (key, value, updated_at) VALUES ('county-scan:last', $1::jsonb, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+            [JSON.stringify({ at: new Date().toISOString(), checked: result.checked, eventsCreated: result.eventsCreated, eventsResolved: result.eventsResolved, notOnRoll: result.notOnRoll, failedCount: result.failed.length, by: 'Scheduler' })]).catch(() => {});
     });
     // A compressed copy of the whole database goes to the private S3 bucket once a day (only when storage is configured).
     if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {

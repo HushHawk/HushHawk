@@ -24,6 +24,7 @@ import { PodioSyncService, fetchPodioFile } from '../services/podioSyncService.j
 import { DeliveryService } from '../services/deliveryService.js';
 import { MetaService, META_PLATFORMS } from '../services/metaService.js';
 import { LeadClassifierService } from '../services/leadClassifierService.js';
+import { CountyRollService } from '../services/countyRollService.js';
 import { ParcelLookupService } from '../services/parcelLookupService.js';
 import { BackupService } from '../services/backupService.js';
 import { HealthService } from '../services/healthService.js';
@@ -4031,6 +4032,70 @@ apiRouter.post('/direct-mail/simulate-scan', (req, res) => {
     res.status(410).json({ error: 'Simulated scans are disabled for Direct Mail reporting' });
 });
 
+// --- County Data Operations (client layout) ---
+const COUNTY_PILLARS = [
+    ['FC', 'Foreclosure', ['FC', 'PFC']], ['PRB', 'Probate', ['PRB']], ['TAX', 'Tax Delinquency', ['TAX', 'TCERT', 'TDEED']], ['CODE', 'Code Violations / Municipal', ['CODE', 'ML']],
+    ['PERMIT', 'Permits', ['PERMIT']], ['OWN', 'Ownership Changes', ['ABS', 'OOS', 'OWN']], ['EVI', 'Evictions / Civil', ['EVI', 'CIV']], ['VAC', 'Vacant / Condition', ['VAC']],
+    ['DIV', 'Divorce / Life Events', ['DIV']], ['INH', 'Inherited / Estate', ['INH']]
+];
+async function countyScanSummary() {
+    const { rows: [r] } = await pool.query("SELECT value, updated_at FROM ops.kv_store WHERE key = 'county-scan:last'");
+    return r ? { ...r.value, at: r.value.at || r.updated_at } : null;
+}
+
+apiRouter.get('/county-data/overview', async (req, res) => {
+    try {
+        const [{ rows: counties }, { rows: events }, { rows: [tot] }, last] = await Promise.all([
+            pool.query(`SELECT c.county_code AS code, c.county_name AS name, count(p.property_id)::int AS records,
+                               max((p.metadata->>'roll_checked_at')::timestamptz) AS last_scan
+                        FROM ref.counties c LEFT JOIN core.properties p ON p.county_id = c.county_id
+                        GROUP BY c.county_code, c.county_name ORDER BY count(p.property_id) DESC, c.county_name`),
+            pool.query(`SELECT c.county_code AS code, e.pillar_code, count(*)::int AS n,
+                               count(*) FILTER (WHERE e.created_at >= now() - interval '7 days')::int AS recent
+                        FROM core.pillar_events e JOIN core.properties p USING (property_id) JOIN ref.counties c ON c.county_id = p.county_id
+                        WHERE e.verification_status <> 'REJECTED' GROUP BY c.county_code, e.pillar_code`),
+            pool.query(`SELECT (SELECT count(*)::int FROM core.properties) AS properties,
+                               (SELECT count(*)::int FROM core.properties WHERE updated_at >= now() - interval '7 days') AS updated7,
+                               (SELECT count(*)::int FROM core.properties WHERE created_at >= now() - interval '7 days') AS added7`),
+            countyScanSummary()
+        ]);
+        const byCounty = code => Object.fromEntries(COUNTY_PILLARS.map(([key, , codes]) => [key, events.filter(e => e.code === code && codes.includes(e.pillar_code)).reduce((s, e) => s + e.n, 0)]));
+        const registry = counties.map(c => ({ ...c, pillars: byCounty(c.code), signals: events.filter(e => e.code === c.code).reduce((s, e) => s + e.n, 0) }));
+        const totalSignals = events.reduce((s, e) => s + e.n, 0);
+        const categories = COUNTY_PILLARS.map(([key, label, codes]) => {
+            const n = events.filter(e => codes.includes(e.pillar_code)).reduce((s, e) => s + e.n, 0);
+            return { key, label, count: n, pct: totalSignals ? Math.round((n / totalSignals) * 1000) / 10 : 0 };
+        });
+        const active = registry.filter(c => c.records > 0);
+        res.json({
+            kpis: { counties: counties.length, activeCounties: active.length, records: tot.properties, added7: tot.added7, updated7: tot.updated7, signals: totalSignals,
+                lastScan: last ? last.at : (registry.map(c => c.last_scan).filter(Boolean).sort().pop() || null),
+                sourceHealth: last && last.checked + (last.failedCount || 0) > 0 ? Math.round((last.checked / (last.checked + (last.failedCount || 0))) * 1000) / 10 : null },
+            categories, totalSignals, registry, lastScan: last
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Runs the county roll check now (the same job the scheduler runs every 12 hours) and keeps a summary for the page.
+let countyScanRunning = false;
+apiRouter.post('/county-data/scan', async (req, res) => {
+    if (countyScanRunning) return res.status(409).json({ error: 'A county scan is already running.' });
+    countyScanRunning = true;
+    try {
+        const result = await CountyRollService.refreshAll({ actor: actorName(req) });
+        const summary = { at: new Date().toISOString(), checked: result.checked, eventsCreated: result.eventsCreated, eventsResolved: result.eventsResolved, notOnRoll: result.notOnRoll, failedCount: result.failed.length, by: actorName(req) };
+        await pool.query(`INSERT INTO ops.kv_store (key, value, updated_at) VALUES ('county-scan:last', $1::jsonb, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(summary)]);
+        await audit(pool, { actor: actorName(req), action: 'COUNTY_SCAN_RUN', entityType: 'COUNTY_DATA', entityId: crypto.randomUUID(), diff: summary });
+        res.json(summary);
+    } catch (err) {
+        res.status(502).json({ error: `The county scan could not finish: ${err.message}` });
+    } finally {
+        countyScanRunning = false;
+    }
+});
+
 // --- County Records ---
 apiRouter.get('/county-records', async (req, res) => {
     try {
@@ -5779,6 +5844,11 @@ apiRouter.get('/deal-analysis', (req, res) => {
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
+});
+
+apiRouter.get('/deal-analysis', (req, res) => {
+    const list = (db.data.deal_analyses || []).slice(0, 50);
+    res.json({ total: list.length, analyses: list });
 });
 
 apiRouter.post('/deal-analysis', (req, res) => {
