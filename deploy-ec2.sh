@@ -68,6 +68,14 @@ server {
     root /home/ec2-user/hushhawk/dist;
     index index.html;
 
+    # Compress API JSON and static files: the Communications payload shrinks from about 370 KB to a fraction of that.
+    gzip on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_vary on;
+    gzip_types application/json application/javascript text/css text/plain image/svg+xml;
+
     # API Proxy
     location /api/ {
         proxy_pass http://127.0.0.1:3001;
