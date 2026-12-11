@@ -5742,12 +5742,17 @@ apiRouter.put('/automation-controls', async (req, res) => {
         const session = await getAuthenticatedSession(req);
         if (!session?.user?.isAdmin) return res.status(403).json({ ok: false, error: 'Only an administrator can change automation controls.' });
         const { rows: [prev] } = await pool.query("SELECT value FROM ops.app_settings WHERE key = 'automation_controls'");
-        const value = { autoPause: Boolean(prev?.value?.autoPause), inactiveDays: prev?.value?.inactiveDays ?? DEFAULT_INACTIVE_DAYS };
+        const value = { ...(prev?.value || {}), autoPause: Boolean(prev?.value?.autoPause), inactiveDays: prev?.value?.inactiveDays ?? DEFAULT_INACTIVE_DAYS };
         if (req.body && 'autoPause' in req.body) value.autoPause = Boolean(req.body.autoPause);
-        if (req.body && 'inactiveDays' in req.body) {
-            const days = Number.parseInt(req.body.inactiveDays, 10);
-            if (!Number.isFinite(days) || days < 1 || days > 365) return res.status(400).json({ ok: false, error: 'Inactive days must be a whole number from 1 to 365.' });
-            value.inactiveDays = days;
+        // Whole-number settings: [field, lowest, highest, message].
+        for (const [field, lo, hi, message] of [
+            ['inactiveDays', 1, 365, 'Inactive days must be a whole number from 1 to 365.'],
+            ['minutesPerRun', 1, 240, 'Minutes saved per run must be a whole number from 1 to 240.'],
+            ['hourlyRate', 1, 1000, 'Hourly rate must be a whole number of dollars from 1 to 1000.']]) {
+            if (!req.body || !(field in req.body)) continue;
+            const raw = req.body[field], n = typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : NaN;
+            if (!Number.isInteger(n) || n < lo || n > hi) return res.status(400).json({ ok: false, error: message });
+            value[field] = n;
         }
         await pool.query(`INSERT INTO ops.app_settings (key, value, updated_by, updated_at) VALUES ('automation_controls', $1, $2, now())
             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`, [JSON.stringify(value), actorName(req)]);
