@@ -1008,3 +1008,49 @@ test('county data overview counts records and signals per county and category', 
     const duv = body.registry.find(c => c.code === 'DUV');
     assert.ok(duv && typeof duv.pillars.FC === 'number');
 });
+
+test('owner inactivity fires once per quiet seller lead and skips leads with recent contact', async () => {
+    const { AutomationService } = await import('../backend/src/services/automationService.js');
+    const created = await asJson(await json('POST', '/automations', { name: `Inactive ${run}`, trigger_code: 'owner_inactive', action_code: 'notification', action_text: 'Owner went quiet' }));
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const ruleId = created.body.rule_id;
+    try {
+        const { rows: [quiet] } = await pool.query("INSERT INTO core.leads (first_source_code, source_detail, status, lead_kind, created_at) VALUES ('PODIO', 'Podio: quiet', 'NEW', 'SELLER', now() - interval '40 days') RETURNING lead_id");
+        const { rows: [active] } = await pool.query("INSERT INTO core.leads (first_source_code, source_detail, status, lead_kind, created_at) VALUES ('PODIO', 'Podio: active', 'NEW', 'SELLER', now() - interval '40 days') RETURNING lead_id");
+        await pool.query("INSERT INTO core.interactions (lead_id, method, direction, actor_id, result, occurred_at) VALUES ($1, 'CALL', 'OUTBOUND', 'test', 'Talked', now() - interval '2 days')", [active.lead_id]);
+        const { rows: [business] } = await pool.query("INSERT INTO core.leads (first_source_code, source_detail, status, lead_kind, created_at) VALUES ('PODIO', 'Podio: vendor', 'NEW', 'BUSINESS', now() - interval '40 days') RETURNING lead_id");
+        const runsFor = async id => (await pool.query("SELECT count(*)::int n FROM ops.automation_runs WHERE rule_id = $1 AND event_key LIKE $2", [ruleId, `owner_inactive:${id}:%`])).rows[0].n;
+
+        await AutomationService.checkInactiveLeads();
+        assert.equal(await runsFor(quiet.lead_id), 1, 'quiet seller lead fires');
+        assert.equal(await runsFor(active.lead_id), 0, 'recent contact does not fire');
+        assert.equal(await runsFor(business.lead_id), 0, 'business contacts are not seller leads');
+        await AutomationService.checkInactiveLeads();
+        assert.equal(await runsFor(quiet.lead_id), 1, 'same quiet stretch fires only once');
+
+        const controls = await asJson(await json('PUT', '/automation-controls', { inactiveDays: 0 }));
+        assert.equal(controls.status, 400);
+        const set = await asJson(await json('PUT', '/automation-controls', { inactiveDays: 45 }));
+        assert.equal(set.body.controls.inactiveDays, 45);
+        assert.equal(set.body.controls.autoPause, false, 'changing days keeps auto-pause as it was');
+    } finally {
+        await json('PUT', '/automation-controls', { inactiveDays: 30 });
+        await pool.query('UPDATE ops.automation_rules SET enabled = false WHERE rule_id = $1', [ruleId]);
+    }
+});
+
+test('communications state is shared through the server and records who changed it', async () => {
+    const threadId = `state-${run}`;
+    await pool.query("INSERT INTO core.conversation_desk_threads (id, platform_id, contact_name, contact_phone, status) VALUES ($1, 'podio', 'State Test', '+19045550100', 'OPEN')", [threadId]);
+    const snoozed = await asJson(await json('PUT', `/communications/state/${threadId}`, { snoozeUntil: Date.now() + 86400e3, logText: 'Snoozed until tomorrow' }));
+    assert.equal(snoozed.status, 200, JSON.stringify(snoozed.body));
+    assert.equal(snoozed.body.state.log.at(-1).by, 'Test Admin');
+    await json('PUT', `/communications/state/${threadId}`, { owner: 'Dana', logText: 'Assigned to Dana' });
+    const all = await asJson(await json('GET', '/communications/state'));
+    const st = all.body.states[threadId];
+    assert.equal(st.owner, 'Dana');
+    assert.ok(st.snoozeUntil > Date.now(), 'earlier snooze kept when assigning');
+    assert.deepEqual(st.log.map(e => e.text), ['Snoozed until tomorrow', 'Assigned to Dana']);
+    const missing = await asJson(await json('PUT', '/communications/state/no-such-thread', { done: Date.now() }));
+    assert.equal(missing.status, 404);
+});
