@@ -161,6 +161,10 @@ export class DealFunnelService {
             source: row.source || '',
             notes: row.notes || '',
             history: Array.isArray(row.history) ? row.history : [],
+            offers: Array.isArray(row.offers) ? row.offers : [],
+            signature: row.signature || null,
+            inspectionDate: row.inspection_date ? new Date(row.inspection_date).toISOString().split('T')[0] : null,
+            assignedTo: row.assigned_to || null,
             created_at: row.created_at,
             updated_at: row.updated_at
         };

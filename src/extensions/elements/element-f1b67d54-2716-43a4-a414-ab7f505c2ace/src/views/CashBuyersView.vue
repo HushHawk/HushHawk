@@ -301,7 +301,7 @@
               <div class="buybox-item">
                 <small>Proof of Funds (POF)</small>
                 <strong :style="{ color: activeBuyerDossier.pofVerified ? '#35e6a2' : '#edcf7c' }">
-                  {{ activeBuyerDossier.pofVerified ? '✓ Verified Institutional Cash' : 'Pending Verification' }}
+                  {{ activeBuyerDossier.pofVerified ? 'Verified cash buyer' : 'Pending Verification' }}
                 </strong>
               </div>
               <div class="buybox-item">
@@ -665,34 +665,19 @@ export default {
     async function confirmSendDeal() {
       const b = targetBuyer.value;
       if (!b) return;
+      const email = deliveryChannel.value === 'email';
+      if (email ? !b.email : !b.phone) { sendNotice.value = 'Not sent: ' + b.name + ' has no ' + (email ? 'email address' : 'phone number') + ' on file.'; return; }
       try {
-        if (deliveryChannel.value === 'email') {
-          await fetch('/api/v1/outreach-actions/emails/send', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              recipientName: b.name,
-              email: b.email || 'acquisitions@buyer.com',
-              subject: `VIP Deal Opportunity: ${sendDealId.value || 'Jacksonville Off-Market Asset'}`,
-              body: sendDealMessage.value
-            })
-          });
-        } else {
-          await fetch('/api/v1/outreach-actions/texts/send', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contactName: b.name,
-              phone: b.phone || '',
-              message: sendDealMessage.value
-            })
-          });
-        }
-      } catch (_) {}
-      sendNotice.value = `Deal packet successfully dispatched to ${b.name} via ${deliveryChannel.value.toUpperCase()}!`;
-      if (typeof window.showHushHawkToast === 'function') {
-        window.showHushHawkToast('Deal Packet Delivered', `Matched deal packet dispatched to ${b.name} (${deliveryChannel.value.toUpperCase()}) & logged to interaction ledger.`, 'success');
+        const r = email
+          ? await fetch('/api/v1/outreach-actions/emails/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: b.email, recipientName: b.name, subject: `Deal Opportunity: ${sendDealId.value || 'Jacksonville Off-Market Property'}`, body: sendDealMessage.value }) })
+          : await fetch('/api/v1/outreach-actions/texts/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientPhone: b.phone, contactName: b.name, message: sendDealMessage.value }) });
+        if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.details || j.error || ('HTTP ' + r.status)); }
+      } catch (e) {
+        sendNotice.value = 'Not sent: ' + e.message;
+        return;
       }
+      sendNotice.value = `Deal sent to ${b.name} by ${email ? 'email' : 'text'}.`;
+      if (typeof window.showHushHawkToast === 'function') window.showHushHawkToast('Deal Sent', sendNotice.value, 'success');
       setTimeout(() => {
         closeModal();
       }, 1200);

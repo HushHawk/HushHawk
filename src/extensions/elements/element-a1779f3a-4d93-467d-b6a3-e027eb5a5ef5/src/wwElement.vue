@@ -5,15 +5,43 @@
 
   <!-- Main Workspace -->
   <div class="workspace">
+  <div class="dashboard-body">
+  <!-- Left Navigation Sidebar -->
+  <aside class="sidebar">
+    <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu"><HhIcon name="x" /></button>
+    <a href="/home" class="brand hh-brand" @click="handleNav('/home', $event)"><img class="hh-brand-logo" src="/images/hushhawk-nexus-logo.png" alt="HushHawk Nexus Properties"></a>
+
+    <HushHawkGroupedNav active-path="/home" @navigate="(p, e) => handleNav(p, e)" />
+
+    <!-- Sidebar Quick Logout Button -->
+    <div class="sidebar-logout-section" style="display: flex !important; justify-content: center !important; align-items: center !important; width: 100% !important; box-sizing: border-box !important;">
+      <button
+        type="button"
+        class="sidebar-logout-btn"
+        style="display: flex !important; align-items: center !important; justify-content: center !important; text-align: center !important; width: 100% !important; margin: 0 auto !important;"
+        @click="handleLogout"
+        title="Log out of HushHawk Command Center"
+        aria-label="Log out"
+      >
+        <svg style="margin: 0 !important; flex-shrink: 0 !important;" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+          <polyline points="16 17 21 12 16 7"/>
+          <line x1="21" y1="12" x2="9" y2="12"/>
+        </svg>
+        <span style="margin: 0 !important; text-align: center !important; display: inline-block !important; line-height: 1 !important;">Log Out</span>
+      </button>
+    </div>
+
+    <div class="sidebar-foil" aria-hidden="true"><img src="/icons/brand/hushhawk-emblem.svg" alt=""></div>
+
+  </aside>
+
+  <main class="command">
+  <HushHawkBrandBar active-path="/home" />
     <div class="topbar">
       <button class="mobile-menu" aria-label="Open navigation" @click="navOpen = !navOpen" :aria-expanded="navOpen">
         <span v-html="icons.sliders"></span>
       </button>
-
-      <a class="masthead-brand" href="/home" @click="handleNav('/home', $event)">
-        <img src="/icons/brand/hushhawk-emblem.svg" alt="" width="40" height="40">
-        <span>HushHawk<small>Real estate intelligence</small></span>
-      </a>
       <label class="global-search">
       <span class="icon" v-html="icons.search"></span>
       <input
@@ -141,39 +169,6 @@
       </div>
     </div>
   </div>
-  <div class="dashboard-body">
-  <!-- Left Navigation Sidebar -->
-  <aside class="sidebar">
-    <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu">✕</button>
-    <a href="/home" class="brand hh-brand" @click="handleNav('/home', $event)"><img class="hh-brand-logo" src="/images/hushhawk-nexus-logo.png" alt="HushHawk Nexus Properties"></a>
-
-    <HushHawkGroupedNav active-path="/home" @navigate="(p, e) => handleNav(p, e)" />
-
-    <!-- Sidebar Quick Logout Button -->
-    <div class="sidebar-logout-section" style="display: flex !important; justify-content: center !important; align-items: center !important; width: 100% !important; box-sizing: border-box !important;">
-      <button
-        type="button"
-        class="sidebar-logout-btn"
-        style="display: flex !important; align-items: center !important; justify-content: center !important; text-align: center !important; width: 100% !important; margin: 0 auto !important;"
-        @click="handleLogout"
-        title="Log out of HushHawk Command Center"
-        aria-label="Log out"
-      >
-        <svg style="margin: 0 !important; flex-shrink: 0 !important;" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-          <polyline points="16 17 21 12 16 7"/>
-          <line x1="21" y1="12" x2="9" y2="12"/>
-        </svg>
-        <span style="margin: 0 !important; text-align: center !important; display: inline-block !important; line-height: 1 !important;">Log Out</span>
-      </button>
-    </div>
-
-    <div class="sidebar-foil" aria-hidden="true"><img src="/icons/brand/hushhawk-emblem.svg" alt=""></div>
-
-  </aside>
-
-  <main class="command">
-  <HushHawkBrandBar active-path="/home" />
     <ClientDashboard @navigate="(p, e) => handleNav(p, e)" />
     <div v-if="showLegacyDashboard" class="dashboard-columns">
       <div class="dashboard-main">
@@ -227,7 +222,7 @@
                 <span class="tiny-svg" v-html="icons.plus"></span> Add Deal
               </button>
               <button v-if="selectedMilestoneIndex !== null" type="button" class="btn-funnel-close-tray" @click="closeFunnelDrawer" title="Close Stage Inspector">
-                ✕ Close Details
+                <HhIcon name="x" /> Close Details
               </button>
             </div>
           </div>
@@ -318,7 +313,7 @@
                 >
                   Open Full Workspace ↗
                 </a>
-                <button type="button" class="btn-close-tray" @click="closeFunnelDrawer" aria-label="Close tray">✕</button>
+                <button type="button" class="btn-close-tray" @click="closeFunnelDrawer" aria-label="Close tray"><HhIcon name="x" /></button>
               </div>
             </div>
 
@@ -388,7 +383,7 @@
                         <span v-if="isAdvancingDeal[deal.id]">Advancing…</span>
                         <span v-else>Advance to {{ getMilestoneName(deal.milestoneIndex + 1) }} →</span>
                       </button>
-                      <span v-else class="status-funded-badge">✓ Closed &amp; Fee Collected</span>
+                      <span v-else class="status-funded-badge"><HhIcon name="checkCircle" /> Closed &amp; Fee Collected</span>
                     </div>
                   </div>
                 </div>
@@ -407,7 +402,7 @@
               <div class="funnel-modal-window" @click.stop>
                 <div class="fm-header">
                   <h4>+ Add Deal to Funnel Pipeline</h4>
-                  <button type="button" class="btn-fm-close" @click="isAddDealOpen = false">✕</button>
+                  <button type="button" class="btn-fm-close" @click="isAddDealOpen = false"><HhIcon name="x" /></button>
                 </div>
                 <form @submit.prevent="submitNewDeal" class="fm-form">
                   <div class="fm-field">
@@ -642,7 +637,7 @@
                       <small>{{ selectedEmail.name || 'Direct Communication Relay' }}</small>
                     </div>
                   </div>
-                  <button type="button" class="btn-em-close" @click="isEmailModalOpen = false">✕</button>
+                  <button type="button" class="btn-em-close" @click="isEmailModalOpen = false"><HhIcon name="x" /></button>
                 </div>
                 <div class="em-body">
                   <div class="em-row">
@@ -749,7 +744,7 @@
 
   <!-- Global System Refresh Toast Notification -->
   <div v-if="refreshToast" class="system-refresh-toast" :class="refreshToast.type">
-    <span class="srt-icon">{{ refreshToast.type === 'success' ? '✓' : refreshToast.type === 'warning' ? '⚠️' : '✕' }}</span>
+    <span class="srt-icon"><HhIcon :name="refreshToast.type === 'success' ? 'checkCircle' : refreshToast.type === 'warning' ? 'alert' : 'x'" /></span>
     <span class="srt-text">{{ refreshToast.message }}</span>
   </div>
   </div>
@@ -1308,10 +1303,10 @@ async function refreshAllData() {
     if (issues.length > 0) {
       hasFetchIssue.value = true;
       fetchIssueMsg.value = `Some data was unreachable (${issues.join(', ')}). Click retry.`;
-      showRefreshToast(`⚠️ Refreshed with notice: ${issues.join(', ')}`, 'warning');
+      showRefreshToast(`Refreshed with notice: ${issues.join(', ')}`, 'warning');
     } else {
       hasFetchIssue.value = false;
-      showRefreshToast(`✓ All system data & Podio refreshed live!`, 'success');
+      showRefreshToast(`All system data & Podio refreshed live!`, 'success');
     }
   } catch (err) {
     hasFetchIssue.value = true;
@@ -1439,7 +1434,7 @@ async function advanceDeal(deal, targetIndex) {
       } else {
         await loadFunnelData();
       }
-      showFunnelToast(`✓ ${deal.address} advanced to "${data.nextMilestone?.name || stages[nextIdx]}"!`);
+      showFunnelToast(`${deal.address} advanced to "${data.nextMilestone?.name || stages[nextIdx]}"!`);
     } else {
       const err = await res.json();
       showFunnelToast(`Failed to advance deal: ${err.error || 'Server error'}`, 'error');
@@ -1475,7 +1470,7 @@ async function submitNewDeal() {
     if (res.ok) {
       isAddDealOpen.value = false;
       await loadFunnelData();
-      showFunnelToast(`✓ New deal "${addDealForm.value.address}" added to pipeline!`);
+      showFunnelToast(`New deal "${addDealForm.value.address}" added to pipeline!`);
     } else {
       const err = await res.json();
       showFunnelToast(`Failed to add deal: ${err.error || 'Server error'}`, 'error');
@@ -2617,7 +2612,7 @@ return{showLegacyDashboard:false,icons,uid,feedMode,isEditing,metrics,query,zip,
 .command button, .command a { cursor: pointer; }
 .command button:focus-visible, .command a:focus-visible, .command input:focus-visible { outline: 2px solid #f5cf72; outline-offset: 2px; }
 .command button:disabled { cursor: default; opacity: .5; }
-.command :deep(svg), .command :deep(.svg-icon) { display: block; width: 100%; height: 100%; }
+.command :deep(svg:not(.hh-icon)), .command :deep(.svg-icon) { display: block; width: 100%; height: 100%; }
 
 .demo-line i, .pulse-heading i {
   display: inline-block;
@@ -4444,5 +4439,26 @@ td a { color: var(--hh-link, #f5cf72) !important; }
   .stage-grid { grid-template-columns: repeat(2, 1fr) !important; }
   .btn-gold .caret-icon { display: none !important; }
   .btn-gold { font-size: 11px !important; padding: 6px 8px !important; }
+}
+
+/* Top bar: keep everything on one line at laptop widths */
+.topbar-right > * { flex-shrink: 0; }
+.topbar .btn-gold, .topbar .btn-topbar-properties, .topbar .live-clock { white-space: nowrap; }
+.global-search { min-width: 0; flex: 1 1 auto; }
+.user-identity { max-width: 230px; }
+.user-identity .identity-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.user-identity .identity-text strong, .user-identity .identity-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+@media (max-width: 1500px) {
+  .topbar-right { gap: .6rem; }
+  .live-clock .clock-label { display: none; }
+  .user-identity .identity-text strong, .user-identity .identity-text small { max-width: 120px; }
+}
+@media (max-width: 1300px) {
+  .user-identity .identity-text small { display: none; }
+  .btn-topbar-properties { padding-left: 10px; padding-right: 10px; }
+}
+@media (max-width: 1180px) {
+  .user-identity .identity-text, .user-identity .identity-caret { display: none; }
+  .live-clock { display: none; }
 }
 </style>

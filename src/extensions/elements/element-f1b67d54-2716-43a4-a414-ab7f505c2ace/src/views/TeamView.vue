@@ -795,7 +795,7 @@
                   class="btn-text-action" 
                   @click="generateRandomPassword('newMember')"
                 >
-                  ⚡ Auto-Generate Strong Key
+                  <HhIcon name="zap" /> Auto-Generate Strong Key
                 </button>
               </div>
 
@@ -855,7 +855,7 @@
                   class="btn-text-action" 
                   @click="generateRandomPassword('changePass')"
                 >
-                  ⚡ Generate
+                  <HhIcon name="zap" /> Generate
                 </button>
               </div>
 

@@ -50,7 +50,7 @@
               @click.stop="deleteNotification(n.id || n.notification_id)" 
               title="Dismiss notification"
             >
-              ✕
+              <HhIcon name="x" />
             </button>
           </div>
         </div>

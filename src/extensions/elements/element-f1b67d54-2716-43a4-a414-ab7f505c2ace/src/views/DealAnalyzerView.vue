@@ -478,7 +478,7 @@ export default {
 <body>
   <div class="header">
     <div>
-      <h1 class="brand-title">🦅 HUSHHAWK INTELLIGENCE</h1>
+      <h1 class="brand-title"><HhIcon name="emblem" :size="30" /> HUSHHAWK INTELLIGENCE</h1>
       <div class="brand-sub">Executive Deal Underwriting One-Pager · Jacksonville Market</div>
     </div>
     <div class="badge">OFFICIAL UNDERWRITING PACKET</div>

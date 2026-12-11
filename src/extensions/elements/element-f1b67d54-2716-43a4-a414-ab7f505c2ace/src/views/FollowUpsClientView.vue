@@ -15,6 +15,7 @@
       <label class="fu-sel"><HhIcon name="filter" /><select v-model="fType"><option value="">Type: All</option><option value="call">Call queue</option><option value="task">Tasks</option><option value="reply">Waiting for reply</option></select></label>
       <label class="fu-sel"><HhIcon name="flag" /><select v-model="fPri"><option value="">Priority: All</option><option>High</option><option>Normal</option></select></label>
       <label class="fu-sel"><HhIcon name="user" /><select v-model="fOwner"><option value="">Owner: All</option><option v-for="o in owners" :key="o">{{ o }}</option></select></label>
+      <label class="fu-sel"><HhIcon name="phone" /><select v-model="fCat"><option value="">Contact Type: All</option><option v-for="c in contactTypes" :key="c">{{ c }}</option></select></label>
       <label class="fu-sel"><HhIcon name="calendar" /><select v-model="fDue"><option value="">Due: Any</option><option value="overdue">Overdue</option><option value="today">Today</option><option value="week">Next 7 days</option></select></label>
     </div>
 
@@ -47,7 +48,13 @@
             <div class="fu-photo"><HhIcon :name="sel.kind === 'reply' ? 'user' : 'home'" :size="34" /></div>
             <div><h2>{{ sel.name }}</h2><p>{{ sel.address || sel.sub }}</p>
               <div class="fu-chips"><span class="cx-chip blue">{{ sel.kindLabel }}</span><span v-if="sel.category" class="cx-chip purple">{{ sel.category }}</span><span class="cx-chip" :class="sel.high ? 'red' : 'gray'">{{ sel.high ? 'High Priority' : 'Normal Priority' }}</span></div></div>
+            <button class="cx-btn sm fu-edit" :disabled="sel.kind === 'reply' || busy" :title="sel.kind === 'reply' ? 'Replies are edited in Communications' : 'Edit this follow-up'" @click="startEdit"><HhIcon name="edit" /> Edit</button>
           </div>
+          <form v-if="ef" class="fu-ef" @submit.prevent="saveEdit">
+            <template v-if="sel.kind === 'task'"><label>Assigned to<input v-model="ef.assignee" class="cx-input" placeholder="Team member" /></label></template>
+            <template v-else><label>Priority<select v-model="ef.priority" class="cx-input"><option>High</option><option>Normal</option></select></label><label class="fu-ef-wide">Notes<textarea v-model="ef.notes" rows="2" class="cx-input"></textarea></label></template>
+            <div class="fu-ef-btns"><button class="cx-btn gold sm" :disabled="busy"><HhIcon name="save" /> Save</button><button type="button" class="cx-btn sm" @click="ef = null">Cancel</button></div>
+          </form>
           <div class="fu-acts">
             <a class="cx-btn gold" :class="{ dis: !sel.phone }" :href="sel.phone ? 'tel:' + sel.phone : undefined"><HhIcon name="phone" /> Call</a>
             <button class="cx-btn gold" :disabled="!sel.phone || busy" @click="sendText"><HhIcon name="message" /> Text</button>
@@ -78,17 +85,18 @@
 </template>
 
 <script>
+import { taskDueDay } from './taskDue.js';
 const DAY = 864e5;
 const startOfDay = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
 export default {
   name: 'FollowUpsClientView',
   emits: ['navigate'],
-  data: () => ({ calls: [], tasks: [], threads: [], loaded: false, bucket: 'first', sel: null, q: '', fType: '', fPri: '', fOwner: '', fDue: '', page: 1, per: 5, notice: '', busy: false }),
+  data: () => ({ calls: [], tasks: [], threads: [], loaded: false, bucket: 'first', sel: null, q: '', fType: '', fPri: '', fOwner: '', fCat: '', fDue: '', page: 1, per: 5, notice: '', busy: false, ef: null }),
   computed: {
     items() {
       const today = startOfDay(Date.now());
       const calls = this.calls.map(c => ({ id: 'c-' + c.id, rid: c.id, kind: 'call', kindLabel: 'Call queue', name: c.seller || 'Seller', address: c.address, phone: c.phone, email: c.email, notes: c.notes, owner: c.assignedRep, high: ['High', 'Overdue'].includes(c.priority) || c.motivation === 'Hot', overdue: c.dueUrgency === 'urgent', due: today, created: c.created_at, category: c.cadenceStage }));
-      const tasks = this.tasks.filter(t => !t.done).map(t => { const d = t.dueDate ? new Date(t.dueDate).getTime() : null; return { id: 't-' + t.id, rid: t.id, kind: 'task', kindLabel: 'Task', name: t.title, sub: t.deal || t.description || '', address: t.deal || '', notes: t.description, owner: t.assignee, high: /high|urgent/i.test(t.priority || ''), overdue: d != null && d < today, due: d, created: t.created_at, category: t.category, title: t.title, priority: t.priority }; });
+      const tasks = this.tasks.filter(t => !t.done).map(t => { const d = taskDueDay(t); return { id: 't-' + t.id, rid: t.id, kind: 'task', kindLabel: 'Task', name: t.title, sub: t.deal || t.description || '', address: t.deal || '', notes: t.description, owner: t.assignee, high: /high|urgent/i.test(t.priority || ''), overdue: d != null && d < today, due: d, created: t.created_at, category: t.category, title: t.title, priority: t.priority }; });
       const replies = this.threads.filter(t => { const m = (t.messages || [])[t.messages.length - 1]; return m && m.sender !== 'contact'; }).map(t => { const m = t.messages[t.messages.length - 1]; return { id: 'r-' + t.id, kind: 'reply', kindLabel: 'Waiting for reply', name: t.contact, sub: t.type + ' sent – no response', address: t.address, phone: t.phone, email: t.email, notes: '', high: false, overdue: false, due: null, sentAt: m.sentAt || m.time, thread: t }; });
       return [...calls, ...tasks, ...replies].map(it => ({ ...it, ...this.whenOf(it, today) }));
     },
@@ -102,11 +110,12 @@ export default {
       ];
     },
     current() { return this.buckets.find(b => b.key === this.bucket) || this.buckets[0]; },
+    contactTypes() { return [...new Set(this.items.map(i => i.category || i.kindLabel).filter(Boolean))]; },
     owners() { return [...new Set(this.items.map(i => i.owner).filter(Boolean))]; },
     filtered() {
       const q = this.q.trim().toLowerCase(), today = startOfDay(Date.now());
       return this.current.items.filter(i => (!q || [i.name, i.address, i.notes, i.sub].join(' ').toLowerCase().includes(q))
-        && (!this.fType || i.kind === this.fType) && (!this.fPri || (this.fPri === 'High') === i.high) && (!this.fOwner || i.owner === this.fOwner)
+        && (!this.fType || i.kind === this.fType) && (!this.fPri || (this.fPri === 'High') === i.high) && (!this.fOwner || i.owner === this.fOwner) && (!this.fCat || (i.category || i.kindLabel) === this.fCat)
         && (!this.fDue || (this.fDue === 'overdue' ? i.overdue : this.fDue === 'today' ? i.due >= today && i.due < today + DAY : i.due != null && i.due < today + 8 * DAY)));
     },
     pageItems() { return this.filtered.slice((this.page - 1) * this.per, this.page * this.per); },
@@ -160,7 +169,7 @@ export default {
     },
     sendText() {
       const s = this.sel, msg = window.prompt('Text to ' + s.name + ' (' + s.phone + '):', 'Hi ' + String(s.name).split(' ')[0] + ', just following up on your property. Do you have a few minutes today?'); if (!msg) return;
-      this.run(() => this.call('/api/v1/outreach-actions/texts/send', 'POST', { recipientPhone: s.phone, contact_name: s.name, message: msg }), 'Text sent to ' + s.phone + '.');
+      this.run(() => this.call('/api/v1/outreach-actions/texts/send', 'POST', { recipientPhone: s.phone, contactName: s.name, message: msg }), 'Text sent to ' + s.phone + '.');
     },
     reschedule() {
       const s = this.sel, due = window.prompt('New due date for "' + s.name + '" (MM/DD/YYYY):', new Date(Date.now() + 2 * DAY).toLocaleDateString('en-US')); if (!due) return;
@@ -169,6 +178,11 @@ export default {
         if (s.kind === 'task') await this.call('/api/v1/tasks/' + s.rid, 'PATCH', { done: true });
         else await this.call('/api/v1/follow-ups/' + s.rid, 'PATCH', { status: 'COMPLETED', notes: (s.notes ? s.notes + ' | ' : '') + 'Rescheduled to ' + due });
       }, 'Rescheduled to ' + due + '.');
+    },
+    startEdit() { const s = this.sel; this.ef = s.kind === 'task' ? { assignee: s.owner || '' } : { priority: s.high ? 'High' : 'Normal', notes: s.notes || '' }; },
+    saveEdit() {
+      const s = this.sel, f = this.ef;
+      this.run(async () => { if (s.kind === 'task') await this.call('/api/v1/tasks/' + s.rid, 'PATCH', { assignee: f.assignee }); else await this.call('/api/v1/follow-ups/' + s.rid, 'PATCH', { priority: f.priority, notes: f.notes }); this.ef = null; }, 'Follow-up updated.');
     },
     complete() {
       const s = this.sel; if (!window.confirm('Mark "' + s.name + '" as done?')) return;
@@ -209,7 +223,7 @@ export default {
 .fu-pager span { display: flex; gap: 8px; align-items: center; } .fu-pager b { display: grid; place-items: center; width: 30px; height: 28px; border-radius: 8px; background: linear-gradient(180deg, #f3d27c, #d6a446); color: #1b1408; }
 .fu-person { display: flex; gap: 14px; align-items: center; }
 .fu-photo { flex: none; width: 140px; height: 86px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(145deg, #dfe8f6, #c4d3ea); color: #2c4c7c; }
-.fu-person h2 { margin: 0; font-family: 'Playfair Display', Georgia, serif; font-size: 22px; line-height: 1.2; color: #0c1a33; } .fu-person p { margin: 2px 0 8px; color: #33445e; font-size: 14px; }
+.fu-person h2 { margin: 0; font-family: 'Plus Jakarta Sans', Arial, sans-serif; font-weight: 800; letter-spacing: -.01em; font-size: 22px; line-height: 1.2; color: #0c1a33; } .fu-person p { margin: 2px 0 8px; color: #33445e; font-size: 14px; }
 .fu-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .fu-acts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 14px 0; }
 .fu-acts .cx-btn { padding: 11px 8px; font-size: 14px; } .fu-acts .dis { opacity: .45; pointer-events: none; }
@@ -225,4 +239,6 @@ export default {
 .fu-tl li { position: relative; padding-left: 26px; } .fu-tl b { display: block; font-size: 13px; color: #0c1a33; } .fu-tl small { font-size: 11.5px; color: #4a5a75; }
 .fu-tl i { position: absolute; left: 0; top: 1px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: #7d8aa3; } .fu-tl i.g { background: #1d9a55; } .fu-tl i.b { background: #1d5ead; }
 @media (max-width: 1300px) { .fu-grid { grid-template-columns: 200px 1fr; } .fu-detail { grid-column: 1 / -1; } .fu-motto { display: none; } }
+.fu-edit { margin-left: auto; align-self: flex-start; }
+.fu-ef { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 8px 0; padding: 10px; border-radius: 10px; background: #f3f6fb; } .fu-ef label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; font-weight: 700; color: #4a5a75; } .fu-ef-wide { flex: 1 1 100%; } .fu-ef-btns { display: flex; gap: 6px; }
 </style>

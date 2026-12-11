@@ -242,7 +242,7 @@ export class CarrierDispatchService {
                 fromEmail: process.env.SENDGRID_FROM_EMAIL || process.env.SMTP_USER || null
             },
             ai: {
-                provider: process.env.GEMINI_API_KEY ? 'Google Gemini 1.5 Flash (Live)' : (process.env.OPENAI_API_KEY ? 'OpenAI GPT-4o (Live)' : 'HushHawk Built-in Underwriting Engine'),
+                provider: process.env.GEMINI_API_KEY ? `Google Gemini (${process.env.GEMINI_MODEL || 'gemini-2.5-flash'})` : (process.env.OPENAI_API_KEY ? 'OpenAI GPT-4o (Live)' : 'HushHawk Built-in Underwriting Engine'),
                 configured: Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY)
             }
         };

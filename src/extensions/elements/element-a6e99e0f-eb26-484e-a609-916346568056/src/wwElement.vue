@@ -3,7 +3,7 @@
  <!-- Mobile Backdrop -->
  <div v-if="navOpen" class="sidebar-backdrop" @click="navOpen = false"></div>
  <aside class="sidebar">
-  <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu">✕</button>
+  <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu"><HhIcon name="x" /></button>
   <a href="/home" class="brand hh-brand" @click="handleNav('/home', $event)"><img class="hh-brand-logo" src="/images/hushhawk-nexus-logo.png" alt="HushHawk Nexus Properties"></a>
   <HushHawkGroupedNav active-path="/acquisitions" @navigate="(p, e) => handleNav(p, e)" />
   
@@ -486,18 +486,19 @@ export default {
    const text = draft.value.trim();
    const d = selected.value;
    try {
-     await fetch('/api/v1/outreach-actions/texts/send', {
+     const res = await fetch('/api/v1/outreach-actions/texts/send', {
        method: 'POST',
        headers: { 'Content-Type': 'application/json' },
-       body: JSON.stringify({ recipientPhone: d.phone, contact_name: d.owner, message: text })
+       body: JSON.stringify({ recipientPhone: d.phone, contactName: d.owner, message: text })
      });
+     if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.details || j.error || ('HTTP ' + res.status)); }
      if (!d.messages) d.messages = [];
      d.messages.push({ text, direction: 'outbound' });
-     notice.value = '✓ Live SMS dispatched via Twilio bridge to ' + (d.phone || d.owner);
+     notice.value = 'Text sent to ' + (d.phone || d.owner) + '.';
      draft.value = '';
    } catch(e) {
      drafts[d.id] = text;
-     notice.value = 'Draft saved in session';
+     notice.value = 'Not sent: ' + e.message + ' Your draft is kept.';
    }
  }
  async function saveNote(){
@@ -505,14 +506,15 @@ export default {
    const d = selected.value;
    d.note = note.value;
    try {
-     await fetch('/api/v1/deal-funnel/deals/' + encodeURIComponent(d.id), {
+     const res = await fetch('/api/v1/deal-funnel/deals/' + encodeURIComponent(d.id), {
        method: 'PUT',
        headers: { 'Content-Type': 'application/json' },
        body: JSON.stringify({ notes: note.value })
      });
-     notice.value = '✓ Note saved and synchronized to AWS RDS PostgreSQL';
+     if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.details || j.error || ('HTTP ' + res.status)); }
+     notice.value = 'Note saved.';
    } catch(e) {
-     notice.value = 'Note saved locally';
+     notice.value = 'Note not saved: ' + e.message;
    }
  }
  let previousFocus=null;
@@ -1391,4 +1393,25 @@ export default {
 .acq-app .more-workspaces summary{cursor:pointer;font-size:10px;color:#d9c47c;padding:9px 12px}
 .acq-app .more-workspaces a{font-size:10px!important;min-height:32px!important}
 @media(max-width:700px){.acq-app .topbar{gap:8px}.acq-app .hero{padding-top:14px;padding-bottom:14px}}
+
+/* Top bar: keep everything on one line at laptop widths */
+.topbar-right > * { flex-shrink: 0; }
+.topbar .btn-gold, .topbar .btn-topbar-properties, .topbar .live-clock { white-space: nowrap; }
+.global-search { min-width: 0; flex: 1 1 auto; }
+.user-identity { max-width: 230px; }
+.user-identity .identity-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.user-identity .identity-text strong, .user-identity .identity-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+@media (max-width: 1500px) {
+  .topbar-right { gap: .6rem; }
+  .live-clock .clock-label { display: none; }
+  .user-identity .identity-text strong, .user-identity .identity-text small { max-width: 120px; }
+}
+@media (max-width: 1300px) {
+  .user-identity .identity-text small { display: none; }
+  .btn-topbar-properties { padding-left: 10px; padding-right: 10px; }
+}
+@media (max-width: 1180px) {
+  .user-identity .identity-text, .user-identity .identity-caret { display: none; }
+  .live-clock { display: none; }
+}
 </style>

@@ -39,6 +39,7 @@
           <span class="cx-ico" v-html="icons.text"></span><div><h3>Ask HawkAI™</h3></div>
           <div class="cx-head-right">
             <label class="hk-scope">Scope: <select v-model="scope"><option>Entire Company</option><option>{{ agents[agentIndex].name }}</option></select></label>
+            <span class="hk-scope hk-src">Sources: <label v-for="x in ['Properties', 'Leads', 'County Data']" :key="x"><input v-model="sources" type="checkbox" :value="x" /> {{ x }}</label></span>
           </div>
         </div>
         <div class="hk-chat" ref="chat">
@@ -63,6 +64,7 @@
         <div class="hk-ask-actions">
           <button class="cx-btn" @click="newConversation"><HhIcon name="plus" /> New Conversation</button>
           <button class="cx-btn" @click="ask('What should our company focus on today?')">Today's Focus</button>
+          <button class="cx-btn" :disabled="thinking" title="Ask HawkAI for an executive report and download it" @click="generateReport"><HhIcon name="file" /> Generate Report</button>
           <button class="cx-btn gold" disabled title="AI actions need an AI account to be connected"><HhIcon name="check" /> Review Actions (0)</button>
         </div>
       </div>
@@ -116,7 +118,7 @@
       <div class="cx-panel">
         <div class="cx-head"><span class="cx-ico" v-html="icons.file"></span><div><h3>Knowledge Center / SOPs</h3></div></div>
         <ul class="cx-list hk-kb">
-          <li v-for="k in knowledge" :key="k"><span class="hk-kb-ico"><HhIcon name="book" /></span><span>{{ k }}</span><button class="cx-btn sm" disabled title="Add this document in the Document Center">Not added</button></li>
+          <li v-for="k in knowledge" :key="k"><span class="hk-kb-ico"><HhIcon name="book" /></span><span>{{ k }}</span><button class="cx-btn sm" title="Upload this document in the Document Center" @click="go('/document-center')">Add <HhIcon name="arrowRight" /></button></li>
         </ul>
       </div>
     </div>
@@ -137,7 +139,7 @@ export default {
     return {
       icons,
       aiConnected: false,
-      scope: 'Entire Company',
+      scope: 'Entire Company', sources: ['Properties', 'Leads', 'County Data'],
       agentIndex: 0,
       agents: [
         { name: 'Data & Research', desc: 'Records, comps, market & trends', icon: 'database' },
@@ -202,13 +204,22 @@ export default {
     },
     go(path, e) { if (e) e.preventDefault(); if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
     newConversation() { this.messages = []; this.question = ''; },
+    async generateReport() {
+      const before = this.messages.length;
+      await this.ask('Write an executive report for today: pipeline, new opportunities, deadlines at risk, handoff blockers and the top 5 next steps.');
+      const a = this.messages.slice(before).reverse().find(m => m.role === 'ai');
+      if (!a || /could not|unauthorized|no answer/i.test(a.text)) return;
+      const blob = new Blob(['HawkAI Executive Report – ' + new Date().toLocaleString('en-US') + '\n\n' + a.text], { type: 'text/plain' });
+      const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'hawkai-report-' + new Date().toISOString().slice(0, 10) + '.txt'; link.click();
+    },
     async ask(q) {
       q = String(q || '').trim(); if (!q || this.thinking) return;
       this.messages.push({ role: 'user', text: q }); this.question = ''; this.thinking = true;
       this.$nextTick(() => { const c = this.$refs.chat; if (c) c.scrollTop = c.scrollHeight; });
       try {
         const history = this.messages.slice(-8).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text }));
-        const r = await fetch(API + '/ai/query', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q, history, clientHour: new Date().getHours() }) });
+        const ctx = (this.scope !== 'Entire Company' ? 'Focus on ' + this.scope + '. ' : '') + (this.sources.length && this.sources.length < 3 ? 'Use only these data sources: ' + this.sources.join(', ') + '. ' : '');
+        const r = await fetch(API + '/ai/query', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: ctx ? ctx + q : q, history, clientHour: new Date().getHours() }) });
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.ok === false) throw new Error(d.error || 'HawkAI could not answer right now.');
         const text = String(d.answer || '').replace(/[*#`>]/g, '').replace(/\n{3,}/g, '\n\n').trim();
@@ -279,4 +290,5 @@ export default {
 .hk-kb li { justify-content: space-between; } .hk-kb li span:nth-child(2) { flex: 1; } .hk-kb-ico { color: #33445e; }
 .hk-kb .cx-btn { background: #e9eef7; color: #4a5a75; border-color: #c9d5e8; }
 @media (max-width: 1100px) { .hk-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hk-ask-actions { grid-template-columns: 1fr; } }
+.hk-src { margin-left: 10px; display: inline-flex; gap: 8px; align-items: center; } .hk-src label { display: inline-flex; gap: 3px; align-items: center; }
 </style>

@@ -102,7 +102,7 @@
             >
               {{ isSubmitting ? 'Queueing…' : '+ Auto-Queue Top Properties' }}
             </button>
-            <button type="button" class="modal-close-btn" @click="closeModals">✕</button>
+            <button type="button" class="modal-close-btn" @click="closeModals"><HhIcon name="x" /></button>
           </div>
         </header>
 
@@ -197,7 +197,7 @@
             <button type="button" class="btn-header-action" @click="isAddingCall = !isAddingCall">
               {{ isAddingCall ? 'Cancel' : '+ Schedule Call' }}
             </button>
-            <button type="button" class="modal-close-btn" @click="closeModals">✕</button>
+            <button type="button" class="modal-close-btn" @click="closeModals"><HhIcon name="x" /></button>
           </div>
         </header>
 
@@ -206,7 +206,7 @@
           <div v-if="isAddingCall" class="drawer-panel" style="margin-bottom: 14px;">
             <div class="drawer-header">
               <h4>Schedule New Seller Call</h4>
-              <button type="button" class="btn-mini-close" @click="isAddingCall = false">✕</button>
+              <button type="button" class="btn-mini-close" @click="isAddingCall = false"><HhIcon name="x" /></button>
             </div>
             <div class="drawer-body">
               <div class="batch-config-row">
@@ -300,7 +300,7 @@
           <div v-if="selectedCallItem" class="drawer-panel">
             <div class="drawer-header">
               <h4>Log Outcome for {{ selectedCallItem.contact_name }}</h4>
-              <button type="button" class="btn-mini-close" @click="selectedCallItem = null">✕</button>
+              <button type="button" class="btn-mini-close" @click="selectedCallItem = null"><HhIcon name="x" /></button>
             </div>
             <div class="drawer-body">
               <div class="config-field">
@@ -354,7 +354,7 @@
             <button type="button" class="btn-header-action" @click="isAddingText = !isAddingText">
               {{ isAddingText ? 'Cancel' : '+ Compose SMS' }}
             </button>
-            <button type="button" class="modal-close-btn" @click="closeModals">✕</button>
+            <button type="button" class="modal-close-btn" @click="closeModals"><HhIcon name="x" /></button>
           </div>
         </header>
 
@@ -363,7 +363,7 @@
           <div v-if="isAddingText" class="drawer-panel" style="margin-bottom: 14px;">
             <div class="drawer-header">
               <h4>Compose New Text Outreach</h4>
-              <button type="button" class="btn-mini-close" @click="isAddingText = false">✕</button>
+              <button type="button" class="btn-mini-close" @click="isAddingText = false"><HhIcon name="x" /></button>
             </div>
             <div class="drawer-body">
               <div class="batch-config-row">
@@ -436,7 +436,7 @@
           <div v-if="selectedTextItem" class="drawer-panel">
             <div class="drawer-header">
               <h4>Send SMS to {{ selectedTextItem.contact_name }} ({{ selectedTextItem.phone }})</h4>
-              <button type="button" class="btn-mini-close" @click="selectedTextItem = null">✕</button>
+              <button type="button" class="btn-mini-close" @click="selectedTextItem = null"><HhIcon name="x" /></button>
             </div>
             <div class="drawer-body">
               <div class="config-field">
@@ -480,7 +480,7 @@
             <button type="button" class="btn-header-action" @click="isAddingEmail = !isAddingEmail">
               {{ isAddingEmail ? 'Cancel' : '+ Compose Email' }}
             </button>
-            <button type="button" class="modal-close-btn" @click="closeModals">✕</button>
+            <button type="button" class="modal-close-btn" @click="closeModals"><HhIcon name="x" /></button>
           </div>
         </header>
 
@@ -489,7 +489,7 @@
           <div v-if="isAddingEmail" class="drawer-panel" style="margin-bottom: 14px;">
             <div class="drawer-header">
               <h4>Compose New Email Outreach</h4>
-              <button type="button" class="btn-mini-close" @click="isAddingEmail = false">✕</button>
+              <button type="button" class="btn-mini-close" @click="isAddingEmail = false"><HhIcon name="x" /></button>
             </div>
             <div class="drawer-body">
               <div class="batch-config-row">
@@ -581,7 +581,7 @@
           <div v-if="selectedEmailItem" class="drawer-panel">
             <div class="drawer-header">
               <h4>Dispatch Email to {{ selectedEmailItem.recipient_name }}</h4>
-              <button type="button" class="btn-mini-close" @click="selectedEmailItem = null">✕</button>
+              <button type="button" class="btn-mini-close" @click="selectedEmailItem = null"><HhIcon name="x" /></button>
             </div>
             <div class="drawer-body">
               <div class="config-field">

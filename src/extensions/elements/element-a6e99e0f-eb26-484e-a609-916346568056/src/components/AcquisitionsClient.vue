@@ -20,8 +20,8 @@
     </div>
 
     <div class="cx-panel">
-      <div class="cx-head"><span class="cx-ico"><HhIcon name="target" /></span><div><h3>Acquisition Pipeline ({{ items.length }} Active)</h3></div>
-        <div class="cx-head-right"><div class="cx-tabs flat"><button class="on"><HhIcon name="grid" /> Pipeline</button><button @click="go('/acquisitions?classic=1')"><HhIcon name="list" /> List</button><button @click="go('/county-data')"><HhIcon name="mapPin" /> Map</button><button @click="go('/calendar')"><HhIcon name="calendar" /> Calendar</button></div></div></div>
+      <div class="cx-head"><span class="cx-ico"><HhIcon name="target" /></span><div><h3>Acquisition Pipeline ({{ columns.reduce((a, c) => a + c.items.length, 0) }} Active)</h3></div>
+        <div class="cx-head-right"><div class="cx-tabs flat"><button class="on"><HhIcon name="grid" /> Pipeline</button><button @click="go('/acquisitions?classic=1')"><HhIcon name="list" /> List</button><button @click="go('/county-data')"><HhIcon name="mapPin" /> Map</button><button @click="go('/calendar')"><HhIcon name="calendar" /> Calendar</button></div><select v-model="period" class="cx-input acq-period" title="Show deals added in this period"><option value="all">All time</option><option value="month">This month</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select></div></div>
       <div v-if="!loaded" class="cx-empty">Loading your pipeline…</div>
       <div v-else class="acq-board">
         <div v-for="(c, ci) in columns" :key="c.key" class="acq-col">
@@ -80,7 +80,7 @@
         </div>
         <div class="cx-panel">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>Offer Versions</h3></div></div>
-          <div class="cx-table-wrap"><table class="cx-table"><thead><tr><th>Version</th><th>Date</th><th>Offer Amount</th><th>Status</th></tr></thead>
+          <div class="cx-table-wrap"><table class="cx-table acq-ver"><thead><tr><th>Version</th><th>Date</th><th>Offer Amount</th><th>Status</th></tr></thead>
             <tbody><tr v-for="(o, i) in offerVersions" :key="i"><td>V{{ i + 1 }}</td><td>{{ dt(o.at) }}</td><td><b>{{ money(o.amount) }}</b></td><td><span class="cx-chip" :class="o.status === 'Accepted' ? 'green' : o.status === 'Current' ? 'blue' : 'gray'">{{ o.status }}</span></td></tr>
               <tr v-if="!offerVersions.length"><td colspan="4" class="cx-muted">No offer amount recorded yet.</td></tr></tbody></table></div>
         </div>
@@ -130,7 +130,7 @@ const ACTIVE_LEAD = ['Appointment', 'Offer Made'];
 export default {
   name: 'AcquisitionsClient',
   emits: ['navigate', 'add'],
-  data: () => ({ deals: [], leads: [], loaded: false, sel: null, notice: '', busy: false, open: {} }),
+  data: () => ({ deals: [], leads: [], loaded: false, sel: null, notice: '', busy: false, open: {}, period: 'all' }),
   computed: {
     items() {
       const d = this.deals.map(x => ({ id: x.id, kind: 'deal', code: x.code, address: x.address || 'No address', city: x.city, state: x.state, zip: x.zip, seller: x.seller, phone: x.phone !== '—' ? x.phone : '', email: x.email,
@@ -140,7 +140,8 @@ export default {
       return [...d, ...l];
     },
     columns() {
-      return COLS.map(c => ({ ...c, items: this.items.filter(i => (i.kind === 'deal' ? c.ms.includes(i.ms) : c.leads.includes(i.status))) }));
+      const from = this.period === 'all' ? 0 : this.period === 'month' ? new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime() : Date.now() - Number(this.period) * 864e5;
+      return COLS.map(c => ({ ...c, items: this.items.filter(i => (!from || (i.created && new Date(i.created).getTime() >= from)) && (i.kind === 'deal' ? c.ms.includes(i.ms) : c.leads.includes(i.status))) }));
     },
     qualified() { return this.items.filter(i => (i.kind === 'lead') || i.ms <= 3); },
     offers() { return this.items.filter(i => (i.kind === 'deal' && i.ms === 3) || i.status === 'Offer Made'); },
@@ -255,6 +256,9 @@ export default {
 .acq-actions .cx-btn { padding: 13px; font-size: 15px; }
 .acq-dispo { border-color: rgba(233, 196, 106, .7); }
 .acq-notice { margin: 0; padding: 8px 12px; border-radius: 10px; background: rgba(233, 196, 106, .1); border: 1px solid rgba(233, 196, 106, .4); color: #f6dc95; font-size: 13px; }
+@media (max-width: 1500px) { .acq-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .acq-main > :last-child { grid-column: 1 / -1; } .acq-main .cx-table td, .acq-main .cx-table th { padding: 6px 6px; } }
 @media (max-width: 1300px) { .acq-board { grid-template-columns: repeat(4, minmax(0, 1fr)); } .acq-arrow { display: none; } }
 @media (max-width: 1100px) { .acq-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } .acq-actions { grid-template-columns: 1fr 1fr; } }
+.acq-period { width: auto; padding: 5px 10px; font-size: 12.5px; margin-left: 8px; }
+.acq-ver td:nth-child(2) { white-space: nowrap; }
 </style>

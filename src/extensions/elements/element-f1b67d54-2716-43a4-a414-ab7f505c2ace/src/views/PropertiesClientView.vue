@@ -128,7 +128,7 @@
           </div>
 
           <div class="cx-panel pc-mapbox">
-            <div class="pc-rec-head"><h3><HhIcon name="mapPin" /> Map View</h3><div class="pc-maptabs"><button :class="{ on: mapType === 'm' }" @click="mapType = 'm'">Map</button><button :class="{ on: mapType === 'k' }" @click="mapType = 'k'">Satellite</button></div></div>
+            <div class="pc-rec-head"><h3><HhIcon name="mapPin" /> Map View</h3><div class="pc-maptabs"><button :class="{ on: mapType === 'm' }" @click="mapType = 'm'">Map</button><button :class="{ on: mapType === 'k' }" @click="mapType = 'k'">Satellite</button><button :disabled="!sel || !sel.parcel_raw" :title="sel && sel.parcel_raw ? 'Open parcel ' + sel.parcel_raw + ' in the county property appraiser map' : 'No parcel number on this property'" @click="openParcel">Parcels</button></div></div>
             <iframe class="pc-map" :src="mapSrc(mapType)" loading="lazy" title="Property map"></iframe>
           </div>
 
@@ -170,8 +170,9 @@
             <div class="pc-contact">
               <a class="cx-btn gold" :class="{ dis: !phone }" :href="phone ? 'tel:' + phone : undefined"><HhIcon name="phone" /> Call</a>
               <a class="cx-btn" :class="{ dis: !email }" :href="email ? 'mailto:' + email : undefined"><HhIcon name="mail" /> Email</a>
-              <button class="cx-btn" :disabled="!phone" @click="go('/communications')"><HhIcon name="message" /> Text</button>
+              <button class="cx-btn" :disabled="!phone || texting" @click="sendText"><HhIcon name="message" /> Text</button>
             </div>
+            <p v-if="textNote" class="cx-muted pc-textnote">{{ textNote }}</p>
           </div>
           <div class="cx-panel">
             <div class="pc-rec-head"><h3><HhIcon name="search" /> SkipBuddy™ Skip Trace</h3><button class="cx-btn blue sm" @click="go('/skip-tracing')">Run Skip Trace</button></div>
@@ -187,6 +188,10 @@
               </ul>
             </template>
             <div v-else class="cx-empty">No owner contacts yet. Send this property to SkipBuddy to find them.</div>
+            <div v-if="owner.contacts.length" class="pc-rel"><p class="cx-muted"><HhIcon name="users" /> Relatives / Associates ({{ relatives.length }})</p>
+              <ul v-if="relatives.length" class="pc-skip"><li v-for="(r, i) in relatives" :key="'r' + i"><b>{{ r.name }}<small v-if="r.relation"> ({{ r.relation }})</small></b><span v-if="r.phone"><HhIcon name="phone" /> {{ r.phone }}</span></li></ul>
+              <small v-else class="cx-muted">None returned yet. Relatives show here when the skip-trace provider returns them.</small>
+              <p v-if="altMailing.length" class="cx-muted"><HhIcon name="mail" /> Additional mailing: {{ altMailing.join(' · ') }}</p></div>
           </div>
           <div class="cx-panel pc-drawer" @click="go('/communications')"><HhIcon name="mail" /> Communication Drawer ({{ owner.contacts.length }}) <HhIcon name="chevronDown" /></div>
         </section>
@@ -250,7 +255,7 @@ export default {
       compsState: { loading: false, error: '', data: null },
       tabs: ['Overview', 'Map', 'Comps', 'Calculator', 'Analysis', 'Notes'], tab: 'Overview',
       recTabs: ['Records', 'Intelligence', 'HawkRadar™', 'Connected'], recTab: 'Records', mapType: 'k',
-      calc: { arv: null, purchase: null, repairs: null, holding: null }, noteDraft: ''
+      calc: { arv: null, purchase: null, repairs: null, holding: null }, noteDraft: '', texting: false, textNote: ''
     };
   },
   computed: {
@@ -273,6 +278,12 @@ export default {
     roi() { return this.profit != null && this.allIn ? Math.round((this.profit / this.allIn) * 1000) / 10 : null; },
     codes() { return ((this.sel && this.sel.events) || []).map(e => e.pillar_code); },
     ownerType() { return this.codes.includes('OOS') ? 'Out-of-State Owner' : this.codes.includes('ABS') ? 'Absentee Owner' : this.owner.ownerMailing ? 'Owner Occupied' : '—'; },
+    relatives() {
+      const own = String(this.owner.ownerOfRecord || '').toLowerCase(), list = [];
+      this.owner.contacts.forEach((c, i) => { if (i > 0 && c.name && c.name.toLowerCase() !== own) list.push({ name: c.name, relation: 'Linked contact', phone: c.phones[0] }); (c.relatives || []).forEach(r => list.push(r)); });
+      return list;
+    },
+    altMailing() { const m = String(this.owner.ownerMailing || '').trim().toLowerCase(); return [...new Set(this.owner.contacts.map(c => (typeof c.mailing === 'string' ? c.mailing : c.mailing && [c.mailing.line1 || c.mailing.street, c.mailing.city, c.mailing.state, c.mailing.zip].filter(Boolean).join(', ')) || '').filter(x => x && x.trim().toLowerCase() !== m))]; },
     phone() { const c = this.owner.contacts.find(x => x.phones.length); return c ? c.phones[0] : ''; },
     email() { const c = this.owner.contacts.find(x => x.emails.length); return c ? c.emails[0] : ''; },
     opportunity() { return this.codes.length ? this.codes.map(c => this.pillar(c)).join(' • ') : 'No distress signal recorded'; },
@@ -310,12 +321,25 @@ export default {
     if (this.all.length) this.select(this.all[0]);
   },
   methods: {
+    async sendText() {
+      const name = this.owner.ownerOfRecord || (this.owner.contacts[0] && this.owner.contacts[0].name) || '', m = window.prompt('Text to ' + (name || this.phone) + ':');
+      if (!m || !m.trim()) return;
+      this.texting = true; this.textNote = '';
+      try { const r = await fetch('/api/v1/outreach-actions/texts/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientPhone: this.phone, contactName: name, message: m.trim() }) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); this.textNote = 'Text sent.'; }
+      catch (e) { this.textNote = 'Not sent: ' + e.message; }
+      this.texting = false;
+    },
     go(path, e) { if (e) e.preventDefault(); if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
     pillar(c) { return PILLARS[c] || c; },
     money(n) { n = Number(n); if (!Number.isFinite(n)) return '—'; return '$' + Math.round(n).toLocaleString('en-US'); },
     date(v) { try { return v ? new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'; } catch (e) { return '—'; } },
     size(b) { b = Number(b) || 0; return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b ? Math.round(b / 1024) + ' KB' : '—'; },
     toggleStar(p) { const id = p.property_id; this.starred = this.starred.includes(id) ? this.starred.filter(x => x !== id) : [...this.starred, id]; try { localStorage.setItem('hh_starred_props', JSON.stringify(this.starred)); } catch (e) { /* ignore */ } },
+    openParcel() {
+      const p = this.sel, c = String(p.county_name || p.county || '').toLowerCase();
+      const url = /duval/.test(c) || !c ? 'https://paopropertysearch.coj.net/Basic/Detail.aspx?RE=' + encodeURIComponent(String(p.parcel_raw).replace(/[^0-9]/g, '')) : 'https://www.google.com/search?q=' + encodeURIComponent(p.parcel_raw + ' ' + (p.county_name || '') + ' county property appraiser parcel');
+      window.open(url, '_blank', 'noopener');
+    },
     mapSrc(t) { return `https://maps.google.com/maps?q=${encodeURIComponent(this.fullAddress)}&t=${t}&z=18&output=embed`; },
     nextPhoto() { this.photoIndex = (this.photoIndex + 1) % Math.max(1, this.photoUrls.length || this.photos.length); },
     async select(p) {
@@ -414,7 +438,7 @@ export default {
 .pc-calc { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .pc-calc li { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #dbe5f5; }
 .pc-calc input { width: 96px; padding: 3px 6px; border-radius: 5px; border: 1px solid #5a7fb5; background: #c9d8ef; color: #0c1a33; font-size: 12px; text-align: right; }
-.pc-contact { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; } .pc-contact .dis { opacity: .5; pointer-events: none; }
+.pc-contact { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } .pc-contact .cx-btn { min-width: 0; padding-left: 6px; padding-right: 6px; justify-content: center; font-size: 12.5px; } .pc-contact .dis { opacity: .5; pointer-events: none; }
 .pc-skip { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 12px; } .pc-skip li { display: flex; flex-direction: column; gap: 2px; color: #dbe5f5; } .pc-skip b { color: #fff; }
 .pc-drawer { display: flex; justify-content: space-between; cursor: pointer; font-weight: 800; }
 .pc-none { grid-column: span 3; }
@@ -427,6 +451,8 @@ export default {
 .pc-classic { display: block; margin-top: 8px; font-size: 11px; color: #9fb2cf; }
 .pc-compavg td { font-weight: 800; background: #fff4cf !important; }
 @media (max-width: 1800px) { .pc-grid { grid-template-columns: 230px minmax(0, 1.2fr) minmax(0, 1fr); } .pc-owner { grid-column: 2 / span 2; display: grid; grid-template-columns: repeat(3, 1fr); } .pc-owner .pc-drawer { grid-column: span 3; } .pc-bottom { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 1500px) { .pc-tabbody, .pc-two { grid-template-columns: 1fr; } }
+@media (max-width: 1700px) { .pc-two { grid-template-columns: 1fr; } } @media (max-width: 1500px) { .pc-tabbody { grid-template-columns: 1fr; } }
+@media (max-width: 1500px) { .pc-grid { grid-template-columns: 220px minmax(0, 1fr); } .pc-dir { grid-row: span 3; } .pc-records, .pc-owner { grid-column: 2; } .pc-two { grid-template-columns: 1.3fr 1fr; } .pc-records { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; } .pc-records > .pc-two { grid-column: 1 / -1; } .pc-bottom { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1100px) { .pc-grid { grid-template-columns: 1fr; } .pc-dir { position: static; } .pc-owner { grid-column: auto; grid-template-columns: 1fr; } .pc-bottom, .pc-media, .pc-tabbody, .pc-two { grid-template-columns: 1fr; } }
+.pc-textnote { margin: 6px 0 0; font-size: 12px; }
 </style>

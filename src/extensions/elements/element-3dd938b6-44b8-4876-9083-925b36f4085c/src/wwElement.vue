@@ -2,7 +2,7 @@
 <section class="county-app hushhawk-gold gold-section" :class="{'nav-open':navOpen}">
  <div v-if="navOpen" class="sidebar-backdrop" @click="navOpen = false"></div>
  <aside class="sidebar">
-  <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu">✕</button>
+  <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu"><HhIcon name="x" /></button>
   <a href="/home" class="brand hh-brand" @click="guard"><img class="hh-brand-logo" src="/images/hushhawk-nexus-logo.png" alt="HushHawk Nexus Properties"></a>
   <HushHawkGroupedNav active-path="/county-data" @navigate="(p, e) => guard(e, p)" />
   
@@ -714,4 +714,25 @@ return{icons,isEditing,navigation,navOpen,query,county,records,imported,checked,
 
 .more-workspaces{margin:5px 0;border-top:1px solid #245173;padding-top:5px}.more-workspaces summary{cursor:pointer;font-size:10px;color:#d9c47c;padding:9px 12px}.more-workspaces a{font-size:10px!important;min-height:32px!important}
 .county-app button:hover:not(:disabled){filter:brightness(1.12)}.county-app button:disabled{cursor:not-allowed}.county-app .panel-head{min-width:0}.county-app th,.county-app td{vertical-align:middle}
+
+/* Top bar: keep everything on one line at laptop widths */
+.topbar-right > * { flex-shrink: 0; }
+.topbar .btn-gold, .topbar .btn-topbar-properties, .topbar .live-clock { white-space: nowrap; }
+.global-search { min-width: 0; flex: 1 1 auto; }
+.user-identity { max-width: 230px; }
+.user-identity .identity-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.user-identity .identity-text strong, .user-identity .identity-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+@media (max-width: 1500px) {
+  .topbar-right { gap: .6rem; }
+  .live-clock .clock-label { display: none; }
+  .user-identity .identity-text strong, .user-identity .identity-text small { max-width: 120px; }
+}
+@media (max-width: 1300px) {
+  .user-identity .identity-text small { display: none; }
+  .btn-topbar-properties { padding-left: 10px; padding-right: 10px; }
+}
+@media (max-width: 1180px) {
+  .user-identity .identity-text, .user-identity .identity-caret { display: none; }
+  .live-clock { display: none; }
+}
 </style>

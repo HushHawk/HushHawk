@@ -3,7 +3,7 @@
     <div class="cx-panel cx-titlebar">
       <span class="cx-title-ico"><HhIcon name="messages" /></span>
       <div><h1>Communications</h1><p>Every call, email, and text connected to the right contact, property, and deal.</p></div>
-      <div class="cm-ch"><span v-for="c in channels" :key="c.name" :class="{ off: !c.on }"><HhIcon :name="c.on ? 'checkCircle' : 'alert'" /> {{ c.name }}</span></div>
+      <div class="cm-ch"><span v-for="c in channels" :key="c.name" :class="{ off: !c.on }" :title="c.on ? c.name + ' is connected' : c.name + ' is not connected yet'"><HhIcon :name="c.on ? 'checkCircle' : 'alert'" /> {{ c.name }}</span></div>
       <div class="cx-title-actions">
         <button class="cx-btn" @click="go('/settings')"><HhIcon name="link" /> Integrations ({{ activeIntegrations }})</button>
         <button class="cx-btn gold" @click="go('/settings')"><HhIcon name="settings" /> Manage</button>
@@ -11,61 +11,323 @@
     </div>
 
     <div class="cm-kpis">
-      <button v-for="k in kpis" :key="k.label" class="cm-kpi" :class="{ hi: k.hi }" @click="k.go ? go(k.go) : setFilter(k.filter)"><span class="cm-kpi-ico"><HhIcon :name="k.icon" :size="24" /></span><div><span>{{ k.label }}</span><strong>{{ k.value }}</strong></div></button>
+      <button v-for="k in kpis" :key="k.label" class="cm-kpi" :class="{ hi: k.hi, on: k.status && f.status === k.status }" @click="k.go ? go(k.go) : (f.status = k.status || '')"><span class="cm-kpi-ico"><HhIcon :name="k.icon" :size="24" /></span><div><span>{{ k.label }}</span><strong>{{ k.value }}</strong></div></button>
     </div>
 
     <div class="cx-panel cm-bar">
-      <span class="cm-bar-label"><HhIcon name="filter" /> Channel</span>
-      <div class="cx-tabs flat"><button v-for="c in filters" :key="c" :class="{ on: filter === c }" @click="setFilter(c)">{{ c }}</button></div>
+      <label><HhIcon name="signal" /> Channel<select v-model="f.channel" class="cx-input"><option value="">All (Phone, Email, Text)</option><option v-for="c in channelNames" :key="c">{{ c }}</option></select></label>
+      <label><HhIcon name="workflow" /> Department<select v-model="f.dept" class="cx-input"><option value="">All</option><option v-for="d in ['Acquisitions', 'Contracts', 'Closing', 'Unassigned']" :key="d">{{ d }}</option></select></label>
+      <label><HhIcon name="flag" /> Priority<select v-model="f.pri" class="cx-input"><option value="">All</option><option value="high">High (waiting over 24h)</option><option value="normal">Normal</option></select></label>
+      <label><HhIcon name="home" /> Property<select v-model="f.property" class="cx-input"><option value="">All</option><option value="linked">Linked to a property</option><option value="none">No property yet</option></select></label>
+      <label><HhIcon name="user" /> Assignee<select v-model="f.owner" class="cx-input"><option value="">All</option><option v-for="o in owners" :key="o">{{ o }}</option></select></label>
+      <label><HhIcon name="checkCircle" /> Response status<select v-model="f.status" class="cx-input"><option value="">All</option><option>Unread</option><option>Awaiting reply</option><option>Replied</option><option>Snoozed</option><option>Completed</option></select></label>
+      <button class="cx-btn sm cm-reset" @click="resetFilters"><HhIcon name="refresh" /> Reset</button>
       <span class="cm-bar-sp"></span>
-      <button class="cx-btn sm" :disabled="busy" @click="sync"><HhIcon name="refresh" /> {{ busy ? 'Syncing…' : 'Sync Podio & smrtPhone' }}</button>
-      <button class="cx-btn sm" @click="go('/follow-ups')"><HhIcon name="plus" /> Create Task</button>
-      <button class="cx-btn sm" @click="go('/calendar')"><HhIcon name="calendar" /> Schedule Call</button>
-      <button class="cx-btn sm" @click="go('/acquisitions')"><HhIcon name="link" /> Link to Deal</button>
+      <button class="cx-btn sm" :disabled="syncing" @click="sync"><HhIcon name="refresh" /> {{ syncing ? 'Syncing…' : 'Sync Podio' }}</button>
+      <button class="cx-btn sm" @click="classic = !classic"><HhIcon :name="classic ? 'grid' : 'messages'" /> {{ classic ? 'Inbox view' : 'Message desk view' }}</button>
     </div>
 
-    <div class="cm-inbox"><CommunicationsView ref="inbox" /></div>
+    <div v-if="classic" class="cm-inbox"><CommunicationsView /></div>
 
-    <div class="cm-foot">
-      <div class="cx-panel cm-tip"><HhIcon name="sparkles" :size="22" /><div><b>HawkAI Suggested Reply</b><small>Open a conversation and use the quick replies under the message box, or ask HawkAI to draft one.</small></div><button class="cx-btn gold sm" @click="go('/hawkai')"><HhIcon name="send" /> Ask HawkAI</button></div>
-      <div class="cx-panel cm-tip"><HhIcon name="calendarCheck" :size="22" /><div><b>Next Action</b><small>{{ dueToday }} follow-up{{ dueToday === 1 ? '' : 's' }} due today.</small></div><button class="cx-btn gold sm" @click="go('/follow-ups')"><HhIcon name="plus" /> Create Follow-Up Task</button></div>
-      <div class="cx-panel cm-tip"><HhIcon name="shield" :size="22" /><div><b>Audit History</b><small>Every message and status change is recorded in the audit log.</small></div><button class="cx-btn sm" @click="go('/team')">View All <HhIcon name="arrowRight" /></button></div>
+    <div v-else class="cm-main">
+      <!-- unified inbox -->
+      <div class="cx-panel light cm-list">
+        <div class="cm-list-head">
+          <h3><HhIcon name="inbox" /> Unified Inbox ({{ filtered.length }})</h3>
+          <div class="cm-search"><HhIcon name="search" /><input v-model="q" placeholder="Search conversations, contacts, or properties…" /></div>
+        </div>
+        <div class="cx-table-wrap">
+          <table class="cx-table light cm-table">
+            <colgroup><col style="width:34px"><col style="width:23%"><col style="width:20%"><col><col style="width:64px"><col style="width:42px"><col style="width:104px"></colgroup>
+            <thead><tr><th></th><th>Contact</th><th>Property</th><th>Last message</th><th>Last Activity</th><th title="Assigned to">Owner</th><th>Status</th></tr></thead>
+            <tbody>
+              <tr v-for="t in pageRows" :key="t.id" :class="{ on: sel && sel.id === t.id, unread: t.unread }" @click="pick(t)">
+                <td><span class="cm-chan" :class="chanClass(t)" :title="t.type"><HhIcon :name="chanIcon(t)" /></span></td>
+                <td><b>{{ t.contact || 'Unknown' }}</b><small v-if="t.phone && t.phone !== t.contact">{{ t.phone }}</small></td>
+                <td><span v-if="t.address">{{ t.address }}</span><span v-else class="cx-muted">—</span></td>
+                <td><b class="cm-subj">{{ subject(t) }}</b><small>{{ preview(t) }}</small></td>
+                <td>{{ t.time || '—' }}</td>
+                <td><span v-if="lead(t) && lead(t).assignee" class="cm-av" :title="lead(t).assignee">{{ initials(lead(t).assignee) }}</span><span v-else class="cx-muted">—</span></td>
+                <td><span class="cx-chip" :class="statusOf(t).cls">{{ statusOf(t).label }}</span></td>
+              </tr>
+              <tr v-if="!pageRows.length"><td colspan="7" class="cx-muted">{{ loaded ? 'No conversations match these filters.' : 'Loading conversations…' }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="cm-pager">
+          <span>Showing {{ filtered.length ? (page - 1) * per + 1 : 0 }}–{{ Math.min(page * per, filtered.length) }} of {{ filtered.length }}</span>
+          <label>Rows <select v-model.number="per" class="cx-input"><option :value="8">8</option><option :value="12">12</option><option :value="20">20</option></select></label>
+          <div class="cm-pages"><button class="cx-btn sm" :disabled="page <= 1" @click="page--"><HhIcon name="arrowLeft" /></button><b>{{ page }} / {{ pages }}</b><button class="cx-btn sm" :disabled="page >= pages" @click="page++"><HhIcon name="arrowRight" /></button></div>
+        </div>
+      </div>
+
+      <!-- conversation detail -->
+      <div class="cm-detail">
+        <div class="cx-panel cm-actions">
+          <a class="cx-btn sm" :class="{ dis: !sel || !sel.phone }" :href="sel && sel.phone ? 'tel:' + sel.phone.replace(/[^\d+]/g, '') : undefined"><HhIcon name="phone" /> Call</a>
+          <a class="cx-btn sm" :class="{ dis: !sel || !sel.email }" :href="sel && sel.email ? 'mailto:' + sel.email : undefined"><HhIcon name="mail" /> Email</a>
+          <button class="cx-btn sm" :disabled="!sel || busy" title="Assign this conversation to a team member (creates a task for them)" @click="assign"><HhIcon name="userPlus" /> Assign</button>
+          <button class="cx-btn sm" :disabled="!sel || busy" title="Hand off to another department (creates a task)" @click="handoff"><HhIcon name="swap" /> Handoff</button>
+          <button class="cx-btn sm" :disabled="!sel" title="Hide from the inbox until a date" @click="snooze"><HhIcon name="clock" /> Snooze</button>
+          <button class="cx-btn sm green" :disabled="!sel" @click="markComplete"><HhIcon name="check" /> Mark Complete</button>
+          <button class="cx-btn sm" :disabled="!sel || busy" @click="createTask('Follow up with ' + (sel && sel.contact))"><HhIcon name="plus" /> Create Task</button>
+          <button class="cx-btn sm" @click="go('/calendar')"><HhIcon name="calendar" /> Schedule Call</button>
+          <button class="cx-btn sm" :disabled="!sel" @click="go(sel && sel.address ? '/properties?q=' + encodeURIComponent(sel.address) : '/acquisitions')"><HhIcon name="link" /> Link to Deal</button>
+        </div>
+
+        <div v-if="!sel" class="cx-panel cx-empty">Select a conversation to see the full history.</div>
+        <template v-else>
+          <div class="cx-panel light cm-who">
+            <div class="cm-who-main">
+              <span class="cm-big-av">{{ initials(sel.contact) }}</span>
+              <div><h3>{{ sel.contact }}</h3><small v-if="sel.phone"><HhIcon name="phone" /> {{ sel.phone }}</small><small v-if="sel.email"><HhIcon name="mail" /> {{ sel.email }}</small></div>
+            </div>
+            <div class="cm-who-prop">
+              <span class="cm-thumb"><HhIcon name="home" /></span>
+              <div><b>Property</b><small v-if="sel.address">{{ sel.address }}</small><small v-else class="cx-muted">Not linked yet</small></div>
+            </div>
+            <div class="cm-who-stage">
+              <b><HhIcon name="layers" /> Deal stage</b>
+              <span v-if="lead(sel)" class="cx-chip green">{{ lead(sel).status || 'New' }}</span>
+              <button v-else class="cx-btn sm" @click="go('/seller-leads')">Not a lead yet</button>
+            </div>
+          </div>
+
+          <div class="cx-tabs cm-tl-tabs"><button v-for="t in tlTabs" :key="t.key" :class="{ on: tl === t.key }" @click="tl = t.key"><HhIcon :name="t.icon" /> {{ t.label }} ({{ t.count }})</button></div>
+
+          <div class="cm-tl-grid">
+            <div class="cx-panel light cm-tl">
+              <ul>
+                <li v-for="(m, i) in timeline" :key="m.key" :class="{ on: msgKey === m.key }" @click="msgKey = m.key">
+                  <span class="cm-chan" :class="m.cls"><HhIcon :name="m.icon" /></span>
+                  <div><b>{{ m.kind }} — {{ m.outgoing ? 'Sent' : 'Received' }}</b><small>{{ m.text.slice(0, 90) }}{{ m.text.length > 90 ? '…' : '' }}</small></div>
+                  <em>{{ m.time }}</em>
+                  <i v-if="i < timeline.length - 1"></i>
+                </li>
+                <li v-if="!timeline.length" class="cx-muted">No {{ tl === 'all' ? '' : tl.toLowerCase() + ' ' }}messages with this contact.</li>
+              </ul>
+            </div>
+            <div class="cx-panel light cm-read">
+              <template v-if="msg">
+                <div class="cm-read-head"><b><HhIcon :name="msg.icon" /> {{ msg.kind }} — {{ msg.outgoing ? 'Sent' : 'Received' }}</b><small>{{ msg.time }}</small></div>
+                <p class="cm-from"><span>From:</span> {{ msg.name || (msg.outgoing ? 'HushHawk' : sel.contact) }}</p>
+                <div class="cm-body">{{ msg.text }}</div>
+                <div v-if="msg.attachments && msg.attachments.length" class="cm-att"><a v-for="(a, i) in msg.attachments" :key="i" :href="a.url || a" target="_blank" rel="noopener"><HhIcon name="paperclip" /> {{ a.name || 'Attachment ' + (i + 1) }}</a></div>
+              </template>
+              <div v-else class="cx-empty">Pick a message from the timeline.</div>
+            </div>
+          </div>
+
+          <div class="cx-panel light cm-ai">
+            <div class="cm-ai-head"><b><HhIcon name="sparkles" /> HawkAI Suggested Reply</b>
+              <button class="cx-btn sm" :disabled="aiBusy || !allMsgs.length" @click="suggest"><HhIcon name="sparkles" /> {{ aiBusy ? 'Thinking…' : ai ? 'New suggestion' : 'Suggest reply' }}</button>
+              <button v-if="ai && ai.reply" class="cx-btn gold sm" @click="draft = ai.reply"><HhIcon name="send" /> Use Reply</button></div>
+            <p v-if="ai && ai.reply" class="cm-ai-text">{{ ai.reply }}</p>
+            <p v-else class="cx-muted cm-ai-text">{{ aiErr || 'HawkAI drafts a reply from this conversation. Nothing is sent until you press Send Reply.' }}</p>
+          </div>
+
+          <div class="cx-panel cm-reply">
+            <div class="cm-reply-head"><b><HhIcon name="sparkles" /> Quick replies</b><button v-for="r in quickReplies" :key="r.label" class="cx-chip blue" :title="r.text.replace('{name}', firstName)" @click="draft = r.text.replace('{name}', firstName)">{{ r.label }}</button></div>
+            <textarea v-model="draft" class="cx-input" rows="3" :placeholder="'Reply to ' + sel.contact + '…'"></textarea>
+            <div class="cm-reply-foot">
+              <small :class="{ 'cx-down': sendErr, 'cx-up': sendOk }">{{ feedback || 'Replies go out through the connected provider for this conversation.' }}</small>
+              <button class="cx-btn gold" :disabled="!draft.trim() || sending" @click="send"><HhIcon name="send" /> {{ sending ? 'Sending…' : 'Send Reply' }}</button>
+            </div>
+          </div>
+
+          <div class="cm-foot">
+            <div class="cx-panel cm-tip"><HhIcon name="thermometer" :size="22" /><div><b>Sentiment</b><small :class="sentiment.cls">{{ sentiment.label }}</small></div></div>
+            <div class="cx-panel cm-tip"><HhIcon name="calendarCheck" :size="22" /><div><b>Next Action</b><small>{{ nextAction }}</small></div></div>
+            <button class="cx-btn gold cm-fu" :disabled="busy" @click="createTask('Follow up with ' + sel.contact, true)"><HhIcon name="plus" /> Create Follow-Up Task</button>
+          </div>
+          <div class="cx-panel cm-audit"><b><HhIcon name="shield" /> Audit History</b>
+            <span v-for="(a, i) in convoAudit.slice(0, 3)" :key="i">{{ a.text }} · <em>{{ a.when }}</em></span>
+            <span v-if="!convoAudit.length" class="cx-muted">No changes recorded for this conversation yet.</span>
+            <button class="cx-btn sm" @click="go('/settings')">View All <HhIcon name="arrowRight" /></button></div>
+        </template>
+      </div>
     </div>
   </div>
 </template>
 
 <script>
+import { taskDueDay } from './taskDue.js';
 import CommunicationsView from './CommunicationsView.vue';
-const MAP = { All: 'All', Text: 'SMS', Calls: 'Calls', Email: 'Email', smrtPhone: 'smrtPhone', Podio: 'Podio', Buyers: 'Buyers' };
+const digits = v => String(v || '').replace(/\D/g, '').slice(-10);
 export default {
   name: 'CommunicationsClientView',
   components: { CommunicationsView },
   emits: ['navigate'],
-  data: () => ({ threads: [], tasks: [], settings: null, filter: 'All', busy: false }),
+  data: () => ({
+    threads: [], tasks: [], leads: [], settings: null, loaded: false, classic: false, syncing: false, busy: false,
+    q: '', f: { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }, local: {}, me: '', ai: null, aiBusy: false, aiErr: '', audits: [], page: 1, per: 8,
+    sel: null, tl: 'all', msgKey: '', draft: '', sending: false, feedback: '', sendErr: false, sendOk: false,
+    quickReplies: [{ label: 'Ask for a call', text: 'Hi {name} — thanks for reaching out. When is a good time for a quick call today?' }, { label: 'Check in', text: 'Hi {name} — following up on our last conversation. Are you still considering selling?' }, { label: 'Offer by email', text: 'Hi {name} — I can send over a written offer. What is the best email for it?' }]
+  }),
   computed: {
-    filters() { return Object.keys(MAP); },
     integrations() { return (this.settings && this.settings.integrations) || []; },
     activeIntegrations() { return this.integrations.filter(i => i.status === 'active').length; },
     channels() { const on = n => this.integrations.some(i => i.name.includes(n) && i.status === 'active'); return [{ name: 'Phone', on: on('smrtPhone') }, { name: 'Email', on: true }, { name: 'Text', on: on('Twilio') }]; },
-    dueToday() { const t = new Date().toLocaleDateString('en-US'); return this.tasks.filter(x => !x.done && x.dueDate && new Date(x.dueDate).toLocaleDateString('en-US') === t).length; },
+    channelNames() { return [...new Set(this.threads.map(t => t.type).filter(Boolean))]; },
+    leadIndex() { const m = new Map(); this.leads.forEach(l => { if (l.email) m.set(String(l.email).toLowerCase(), l); if (digits(l.phone)) m.set(digits(l.phone), l); }); return m; },
+    owners() { return [...new Set(this.threads.map(t => this.ownerOf(t)).filter(Boolean))]; },
+    sentiment() {
+      if (this.ai && this.ai.sentiment) return { label: this.ai.sentiment + ' (HawkAI)', cls: this.ai.sentiment === 'Positive' ? 'cx-up' : this.ai.sentiment === 'Negative' ? 'cx-down' : '' };
+      const txt = this.allMsgs.filter(m => !m.outgoing).slice(0, 3).map(m => m.text).join(' ').toLowerCase(); if (!txt) return { label: 'No reply from them yet', cls: '' };
+      const pos = (txt.match(/\b(yes|interested|great|thanks|thank you|sounds good|ok|okay|call me|works)\b/g) || []).length, neg = (txt.match(/\b(no|not interested|stop|remove|unsubscribe|don't|scam|leave me)\b/g) || []).length;
+      return pos > neg ? { label: 'Positive (keyword estimate)', cls: 'cx-up' } : neg > pos ? { label: 'Negative (keyword estimate)', cls: 'cx-down' } : { label: 'Neutral (keyword estimate)', cls: '' };
+    },
+    convoAudit() {
+      const s = this.sel; if (!s) return [];
+      const L = (this.local[s.id] || {}).log || [];
+      const name = String(s.contact || '').toLowerCase();
+      const srv = this.audits.filter(a => name && JSON.stringify(a.diff || a.details || '').toLowerCase().includes(name)).map(a => ({ text: String(a.action || '').replace(/_/g, ' ').toLowerCase(), when: new Date(a.createdAt || a.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }));
+      return [...L.slice().reverse(), ...srv];
+    },
+    dueToday() { const t = new Date(); t.setHours(0, 0, 0, 0); return this.tasks.filter(x => !x.done && taskDueDay(x) === t.getTime()).length; },
     kpis() {
-      const T = this.threads, last = t => (t.messages || [])[t.messages.length - 1];
-      return [{ label: 'Unread', icon: 'mail', value: T.filter(t => t.unread).length, filter: 'All' },
-        { label: 'Calls', icon: 'phone', value: T.filter(t => t.type === 'Calls').length, filter: 'Calls' },
-        { label: 'Awaiting Our Reply', icon: 'message', value: T.filter(t => { const m = last(t); return m && m.sender === 'contact'; }).length, filter: 'All' },
-        { label: 'Conversations', icon: 'users', value: T.length, filter: 'All' },
+      const T = this.threads;
+      return [{ label: 'Unread', icon: 'mail', value: T.filter(t => t.unread).length, status: 'Unread' },
+        { label: 'Missed Calls', icon: 'phone', value: T.filter(t => t.type === 'Calls' && /missed|no answer|voicemail/i.test(t.lastMessage || '')).length },
+        { label: 'Awaiting Our Reply', icon: 'message', value: T.filter(t => this.statusOf(t).label === 'Awaiting reply').length, status: 'Awaiting reply' },
+        { label: this.me ? 'Assigned to Me' : 'Assigned', icon: 'users', value: T.filter(t => this.ownerOf(t) && (!this.me || this.ownerOf(t).toLowerCase() === this.me.toLowerCase())).length },
         { label: 'Follow-ups Due Today', icon: 'calendar', value: this.dueToday, go: '/follow-ups', hi: true }];
+    },
+    filtered() {
+      const q = this.q.trim().toLowerCase(), f = this.f;
+      return this.threads.filter(t => (!q || [t.contact, t.email, t.phone, t.address, t.lastMessage].join(' ').toLowerCase().includes(q))
+        && (!f.channel || t.type === f.channel) && (!f.property || (f.property === 'linked' ? !!t.address : !t.address))
+        && (!f.owner || this.ownerOf(t) === f.owner) && (!f.status || this.statusOf(t).label === f.status) && (f.status || !['Snoozed', 'Completed'].includes(this.statusOf(t).label))
+        && (!f.dept || this.deptOf(t) === f.dept) && (!f.pri || (f.pri === 'high') === this.isHigh(t)));
+    },
+    pages() { return Math.max(1, Math.ceil(this.filtered.length / this.per)); },
+    pageRows() { return this.filtered.slice((this.page - 1) * this.per, this.page * this.per); },
+    related() {
+      const s = this.sel; if (!s) return [];
+      const e = String(s.email || '').toLowerCase(), p = digits(s.phone);
+      return this.threads.filter(t => t.id === s.id || (e && String(t.email || '').toLowerCase() === e) || (p && digits(t.phone) === p));
+    },
+    allMsgs() {
+      const out = [];
+      this.related.forEach(t => (t.messages || []).forEach((m, i) => out.push({ ...m, text: String(m.text || ''), key: t.id + ':' + i, kind: this.kind(t), icon: this.chanIcon(t), cls: this.chanClass(t), outgoing: m.outgoing || m.sender === 'rep' })));
+      return out.reverse();
+    },
+    tlTabs() {
+      const c = k => this.allMsgs.filter(m => m.kind === k).length;
+      return [{ key: 'all', label: 'Timeline', icon: 'activity', count: this.allMsgs.length }, { key: 'Email', label: 'Email', icon: 'mail', count: c('Email') }, { key: 'Text', label: 'Text', icon: 'message', count: c('Text') }, { key: 'Call', label: 'Call', icon: 'phone', count: c('Call') }, { key: 'Podio', label: 'Podio', icon: 'database', count: c('Podio') }, { key: 'vm', label: 'Voicemail', icon: 'mic', count: this.allMsgs.filter(m => this.isVm(m)).length }, { key: 'notes', label: 'Notes', icon: 'pen', count: this.notesList.length }, { key: 'att', label: 'Attachments', icon: 'paperclip', count: this.allMsgs.filter(m => m.attachments && m.attachments.length).length }];
+    },
+    notesList() { const l = this.lead(this.sel); return [...(l && l.notes ? [{ key: 'lead-note', kind: 'Note', icon: 'pen', cls: 'k-podio', text: String(l.notes), time: 'Lead record', outgoing: true }] : []), ...this.allMsgs.filter(m => m.kind === 'Podio')]; },
+    timeline() { return this.tl === 'notes' ? this.notesList : this.tl === 'vm' ? this.allMsgs.filter(m => this.isVm(m)) : this.tl === 'all' ? this.allMsgs : this.tl === 'att' ? this.allMsgs.filter(m => m.attachments && m.attachments.length) : this.allMsgs.filter(m => m.kind === this.tl); },
+    msg() { return this.allMsgs.find(m => m.key === this.msgKey) || this.timeline[0] || null; },
+    firstName() { const n = (this.sel && this.sel.contact) || ''; return n.includes('@') ? 'there' : n.split(' ')[0]; },
+    nextAction() {
+      if (!this.sel) return '—';
+      const st = this.statusOf(this.sel).label;
+      return st === 'Awaiting reply' ? 'They wrote last — reply to keep the conversation moving.' : st === 'Unread' ? 'Read the new message and respond.' : 'Waiting on them. Set a follow-up so it does not go cold.';
     }
   },
+  watch: { q() { this.page = 1; }, per() { this.page = 1; }, f: { deep: true, handler() { this.page = 1; } } },
   async mounted() {
-    const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    const [c, t, s] = await Promise.all([J('/api/v1/communications'), J('/api/v1/tasks'), J('/api/v1/settings')]);
-    this.threads = (c && c.threads) || []; this.tasks = (t && t.tasks) || []; this.settings = s;
+    try { this.local = JSON.parse(localStorage.getItem('hh-comm-state') || '{}') || {}; } catch (e) { this.local = {}; }
+    try { const s = JSON.parse(sessionStorage.getItem('hushhawk_session') || localStorage.getItem('hushhawk_session') || 'null'); const u = s && (s.user || s); this.me = (u && u.name) || ''; } catch (e) { /* ignore */ }
+    fetch('/api/v1/audit/logs?limit=200').then(r => (r.ok ? r.json() : null)).then(j => { this.audits = (j && (j.logs || j.items || j.rows)) || []; }).catch(() => {});
+    await this.load();
   },
   methods: {
     go(p) { this.$emit('navigate', p); },
-    setFilter(f) { this.filter = f; if (this.$refs.inbox) this.$refs.inbox.channelFilter = MAP[f] || 'All'; },
-    async sync() { this.busy = true; try { if (this.$refs.inbox && this.$refs.inbox.syncPodioAndSmrtPhone) await this.$refs.inbox.syncPodioAndSmrtPhone(); } finally { this.busy = false; } }
+    async load() {
+      const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
+      const [c, t, s, l] = await Promise.all([J('/api/v1/communications'), J('/api/v1/tasks'), J('/api/v1/settings'), J('/api/v1/seller-leads')]);
+      this.threads = (c && c.threads) || []; this.tasks = (t && t.tasks) || []; this.settings = s; this.leads = (l && l.leads) || []; this.loaded = true;
+      if (this.sel) this.sel = this.threads.find(x => x.id === this.sel.id) || null;
+      if (!this.sel && this.threads.length) this.pick(this.threads[0], true);
+    },
+    resetFilters() { this.f = { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }; this.q = ''; },
+    pick(t, auto) { this.ai = null; this.aiErr = ''; this.sel = t; this.tl = 'all'; this.msgKey = ''; this.feedback = ''; this.draft = ''; if (!auto) t.unread = false; },
+    lead(t) { if (!t) return null; return this.leadIndex.get(String(t.email || '').toLowerCase()) || this.leadIndex.get(digits(t.phone)) || null; },
+    kind(t) { return t.type === 'Calls' ? 'Call' : t.type === 'SMS' || t.type === 'Text' ? 'Text' : t.type === 'Podio' ? 'Podio' : 'Email'; },
+    chanIcon(t) { return { Call: 'phone', Text: 'message', Podio: 'database', Email: 'mail' }[this.kind(t)]; },
+    chanClass(t) { return 'k-' + this.kind(t).toLowerCase(); },
+    subject(t) { const m = /Subject:\s*([^—\n]+)/.exec(t.lastMessage || ''); return m ? m[1].trim() : this.kind(t); },
+    preview(t) { return String(t.lastMessage || '').replace(/Subject:\s*[^—\n]+—?\s*/, '').slice(0, 80); },
+    statusOf(t) {
+      const last = (t.messages || [])[(t.messages || []).length - 1], st = this.local[t.id] || {};
+      if (st.done && st.done >= this.lastAt(t)) return { label: 'Completed', cls: 'gray' };
+      if (st.snoozeUntil && st.snoozeUntil > Date.now()) return { label: 'Snoozed', cls: 'blue' };
+      if (t.unread) return { label: 'Unread', cls: 'yellow' };
+      if (last && (last.sender === 'contact' || last.outgoing === false)) return { label: 'Awaiting reply', cls: 'pink' };
+      return { label: 'Replied', cls: 'green' };
+    },
+    initials(n) { const s = String(n || '?').replace(/@.*/, '').replace(/[^A-Za-z ]/g, ' ').trim().split(/\s+/); return ((s[0] || '?')[0] + ((s[1] || '')[0] || '')).toUpperCase(); },
+    lastAt(t) { const m = (t.messages || [])[(t.messages || []).length - 1]; const d = new Date((m && (m.at || m.timestamp || m.date)) || t.updatedAt || t.lastAt || 0).getTime(); return Number.isNaN(d) ? 0 : d; },
+    isHigh(t) { const a = this.lastAt(t); return this.statusOf(t).label === 'Awaiting reply' && !!a && Date.now() - a > 864e5; },
+    isVm(m) { return m.kind === 'Call' && /voicemail|voice mail/i.test(m.text); },
+    ownerOf(t) { const st = this.local[t.id]; return (st && st.owner) || (this.lead(t) && this.lead(t).assignee) || ''; },
+    deptOf(t) { const l = this.lead(t); if (!l) return 'Unassigned'; return /contract|escrow/i.test(l.status) ? 'Contracts' : /closed/i.test(l.status) ? 'Closing' : 'Acquisitions'; },
+    saveLocal(id, patch, logText) {
+      const cur = this.local[id] || {}, log = logText ? [...(cur.log || []), { text: logText, when: new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }].slice(-20) : cur.log;
+      this.local = { ...this.local, [id]: { ...cur, ...patch, log } };
+      try { localStorage.setItem('hh-comm-state', JSON.stringify(this.local)); } catch (e) { /* storage full */ }
+    },
+    async assign() {
+      const who = window.prompt('Assign the conversation with ' + this.sel.contact + ' to (team member name):', this.ownerOf(this.sel) || this.me || ''); if (!who) return;
+      const ok = await this.createTask('Handle conversation with ' + this.sel.contact, true, who.trim());
+      if (ok) this.saveLocal(this.sel.id, { owner: who.trim() }, 'Assigned to ' + who.trim());
+    },
+    async handoff() {
+      const d = window.prompt('Hand off ' + this.sel.contact + ' to which department? (Acquisitions, Contracts, Dispositions, Closing, Marketing)', 'Dispositions'); if (!d) return;
+      const ok = await this.createTask('Handoff from Communications: ' + this.sel.contact + (this.sel.address ? ' – ' + this.sel.address : ''), false, '', d.trim());
+      if (ok) this.saveLocal(this.sel.id, {}, 'Handed off to ' + d.trim());
+    },
+    snooze() {
+      const v = window.prompt('Snooze until (MM/DD/YYYY):', new Date(Date.now() + 2 * 864e5).toLocaleDateString('en-US')); if (!v) return;
+      const at = new Date(v).getTime(); if (Number.isNaN(at)) { this.feedback = 'That date was not understood.'; this.sendErr = true; return; }
+      this.saveLocal(this.sel.id, { snoozeUntil: at }, 'Snoozed until ' + new Date(at).toLocaleDateString('en-US')); this.feedback = 'Snoozed. Pick "Snoozed" in Response status to see it.'; this.sendOk = true; this.sendErr = false;
+    },
+    markComplete() { this.sel.unread = false; this.saveLocal(this.sel.id, { done: Date.now(), snoozeUntil: 0 }, 'Marked complete'); this.feedback = 'Marked complete. It comes back if they write again.'; this.sendOk = true; this.sendErr = false; },
+    async suggest() {
+      this.aiBusy = true; this.aiErr = '';
+      try {
+        const r = await fetch('/api/v1/communications/suggest-reply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contact: this.sel.contact, address: this.sel.address, messages: this.allMsgs.slice(0, 12).reverse().map(m => ({ kind: m.kind, text: m.text, outgoing: m.outgoing })) }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(r.status === 404 ? 'Suggested replies need the latest server update to be deployed.' : j.error || 'HawkAI could not draft a reply.');
+        this.ai = j;
+      } catch (e) { this.aiErr = e.message; this.ai = null; } finally { this.aiBusy = false; }
+    },
+    markRead() { if (this.sel) { this.sel.unread = false; this.feedback = 'Marked as read on this screen.'; this.sendOk = true; this.sendErr = false; } },
+    async createTask(title, followUp, assignee, dept) {
+      this.busy = true; this.sendErr = false; this.sendOk = false;
+      try {
+        const due = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+        const r = await fetch('/api/v1/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, category: dept || (followUp ? 'Follow-Up' : 'General'), priority: 'High', dueDate: due, deal: (this.sel && this.sel.address) || '', ...(assignee ? { assignee } : {}) }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'Could not create the task.');
+        this.tasks.push(j); this.feedback = 'Task created: "' + j.title + '" (due tomorrow' + (assignee ? ', for ' + assignee : '') + ').'; this.sendOk = true;
+        return true;
+      } catch (e) { this.feedback = e.message; this.sendErr = true; return false; } finally { this.busy = false; }
+    },
+    async send() {
+      const text = this.draft.trim(); if (!text || !this.sel) return;
+      this.sending = true; this.sendErr = false; this.sendOk = false; this.feedback = '';
+      try {
+        const token = window.localStorage.getItem('hushhawk_auth_token');
+        const r = await fetch('/api/v1/communications/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token || ''}` }, body: JSON.stringify({ threadId: this.sel.id, text }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.accepted) throw new Error(j.error || 'Could not send the message.');
+        this.draft = ''; this.sendOk = true;
+        this.feedback = j.historySaved ? 'Sent — accepted by the delivery provider.' : 'Sent, but the conversation history could not be saved.';
+        await this.load();
+      } catch (e) { this.feedback = e.message; this.sendErr = true; } finally { this.sending = false; }
+    },
+    async sync() {
+      this.syncing = true; this.sendErr = false; this.sendOk = false;
+      try {
+        const r = await fetch('/api/v1/integrations/podio/sync-communications', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.success) throw new Error(j.error || 'Could not sync conversations.');
+        this.feedback = j.synced + ' conversations refreshed from Podio.'; this.sendOk = true; await this.load();
+      } catch (e) { this.feedback = e.message; this.sendErr = true; } finally { this.syncing = false; }
+    }
   }
 };
 </script>
@@ -75,13 +337,64 @@ export default {
 .cm-ch span { display: flex; gap: 6px; align-items: center; } .cm-ch .hh-icon { color: #2fd47a; } .cm-ch .off { color: var(--cx-sub); } .cm-ch .off .hh-icon { color: #f0a03c; }
 .cm-kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
 .cm-kpi { display: flex; gap: 14px; align-items: center; padding: 12px 16px; border-radius: 14px; border: 1px solid #d6e0ee; background: #f7f9fd; cursor: pointer; text-align: left; transition: transform .15s; }
-.cm-kpi:hover { transform: translateY(-1px); } .cm-kpi span { display: block; font-size: 14px; font-weight: 700; color: #0c1a33; } .cm-kpi strong { font-size: 28px; font-weight: 800; color: #0c1a33; line-height: 1.1; }
+.cm-kpi:hover { transform: translateY(-1px); } .cm-kpi.on { box-shadow: 0 0 0 2px var(--cx-gold); } .cm-kpi span { display: block; font-size: 14px; font-weight: 700; color: #0c1a33; } .cm-kpi strong { font-size: 28px; font-weight: 800; color: #0c1a33; line-height: 1.1; }
 .cm-kpi-ico { flex: none; width: 48px; height: 48px; border-radius: 12px; display: grid !important; place-items: center; background: linear-gradient(180deg, #12305e, #0a1d3c); color: var(--cx-gold) !important; }
 .cm-kpi.hi { background: linear-gradient(180deg, #fff6d8, #f7e3a8); border-color: #ecd28f; }
-.cm-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; }
-.cm-bar-label { display: flex; gap: 6px; align-items: center; font-weight: 700; font-size: 13px; color: var(--cx-gold); } .cm-bar-sp { flex: 1; }
+.cm-bar { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; padding: 10px 14px; }
+.cm-bar label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; font-weight: 700; color: var(--cx-gold); min-width: 150px; } .cm-bar label .hh-icon { display: none; }
+.cm-bar .cx-input { padding: 6px 8px; font-size: 13px; }
+.cm-bar-sp { flex: 1; }
 .cm-inbox { border-radius: 14px; overflow: hidden; }
-.cm-foot { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.cm-tip { display: flex; gap: 12px; align-items: center; color: var(--cx-gold); } .cm-tip > div { flex: 1; } .cm-tip b { display: block; color: #fff; font-size: 14px; } .cm-tip small { color: var(--cx-sub); font-size: 12px; }
-@media (max-width: 1300px) { .cm-kpis { grid-template-columns: repeat(3, 1fr); } .cm-foot { grid-template-columns: 1fr; } .cm-ch { display: none; } }
+.cm-main { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.cm-list { padding: 0; overflow: hidden; }
+.cm-list-head { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: linear-gradient(180deg, #12305e, #0a1d3c); }
+.cm-list-head h3 { margin: 0; color: #fff; font-size: 17px; display: flex; gap: 8px; align-items: center; white-space: nowrap; } .cm-list-head h3 .hh-icon { color: var(--cx-gold); }
+.cm-search { flex: 1; display: flex; align-items: center; gap: 6px; background: #fff; border-radius: 8px; padding: 6px 10px; color: #4a5a75; min-width: 0; } .cm-search input { border: 0; outline: 0; flex: 1; font-size: 13px; min-width: 0; background: transparent; color: #13213a; }
+.cm-table { table-layout: fixed; width: 100%; font-size: 12.5px; }
+.cm-table td, .cm-table th { padding: 8px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.cm-table td b, .cm-table td small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cm-table td small { color: #4a5a75; font-size: 11.5px; }
+.cm-table tbody tr { cursor: pointer; } .cm-table tbody tr.on td { background: #fff4cf !important; } .cm-table tbody tr.unread td b { color: #0c1a33; font-weight: 800; }
+.cm-subj { color: #13213a; }
+.cm-chan { width: 26px; height: 26px; border-radius: 7px; display: inline-grid; place-items: center; color: #fff; flex: none; }
+.cm-chan.k-email { background: #2a6fc9; } .cm-chan.k-call { background: #c2410c; } .cm-chan.k-text { background: #1d9a55; } .cm-chan.k-podio { background: #6b4fd8; }
+.cm-av { width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center; background: #13305a; color: #f1c75b; font-size: 11px; font-weight: 800; }
+.cm-pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; font-size: 12.5px; color: #4a5a75; flex-wrap: wrap; }
+.cm-pager label { display: flex; gap: 6px; align-items: center; } .cm-pager select { width: auto; padding: 4px 6px; background: #fff; color: #13213a; }
+.cm-pages { display: flex; gap: 8px; align-items: center; color: #13213a; }
+.cm-detail { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.cm-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; } .cm-actions .dis { opacity: .45; pointer-events: none; }
+.cm-who { display: grid; grid-template-columns: 1.2fr 1fr auto; gap: 12px; align-items: center; }
+.cm-who-main { display: flex; gap: 10px; align-items: center; min-width: 0; } .cm-who-main > div { min-width: 0; }
+.cm-who h3 { margin: 0 0 2px; font-size: 16px; color: #0c1a33; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-who small { display: flex; gap: 5px; align-items: center; font-size: 12px; color: #4a5a75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-big-av { flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(180deg, #2a6fc9, #12305e); color: #fff; font-weight: 800; font-size: 16px; }
+.cm-who-prop { display: flex; gap: 8px; align-items: center; min-width: 0; padding-left: 12px; border-left: 1px solid #dde5f1; } .cm-who-prop > div { min-width: 0; } .cm-who-prop b, .cm-who-stage b { display: flex; gap: 5px; align-items: center; font-size: 12.5px; color: #0c1a33; }
+.cm-thumb { flex: none; width: 52px; height: 40px; border-radius: 8px; display: grid; place-items: center; background: #e7eef9; color: #2a6fc9; }
+.cm-who-stage { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; padding-left: 12px; border-left: 1px solid #dde5f1; }
+.cm-tl-tabs { flex-wrap: wrap; } .cm-tl-tabs button { font-size: 12.5px; }
+.cm-tl-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 10px; }
+.cm-tl { padding: 8px; max-height: 360px; overflow: auto; }
+.cm-tl ul { list-style: none; margin: 0; padding: 0; }
+.cm-tl li { position: relative; display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; padding: 8px 6px; border-radius: 8px; cursor: pointer; align-items: start; }
+.cm-tl li.on { background: #eef4ff; } .cm-tl li:hover { background: #f4f7fc; }
+.cm-tl li b { display: block; font-size: 12.5px; color: #0c1a33; } .cm-tl li small { display: block; font-size: 11.5px; color: #4a5a75; line-height: 1.35; }
+.cm-tl li em { font-style: normal; font-size: 11px; color: #4a5a75; white-space: nowrap; }
+.cm-tl li > i { position: absolute; left: 18px; top: 36px; bottom: -6px; width: 2px; background: #d6e0ee; }
+.cm-read { max-height: 360px; overflow: auto; }
+.cm-read-head { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid #e3e9f3; padding-bottom: 6px; margin-bottom: 6px; } .cm-read-head b { display: flex; gap: 6px; align-items: center; color: #0c1a33; font-size: 13px; } .cm-read-head small { color: #4a5a75; }
+.cm-from { margin: 0 0 6px; font-size: 12px; color: #13213a; } .cm-from span { color: #4a5a75; }
+.cm-body { white-space: pre-wrap; font-size: 13px; line-height: 1.5; color: #13213a; overflow-wrap: anywhere; }
+.cm-att { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .cm-att a { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: #1d5ead; }
+.cm-reply { display: flex; flex-direction: column; gap: 8px; }
+.cm-reply-head { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; } .cm-reply-head b { display: flex; gap: 5px; align-items: center; color: var(--cx-gold); font-size: 13px; margin-right: 4px; } .cm-reply-head .cx-chip { cursor: pointer; border: 0; }
+.cm-reply textarea { resize: vertical; min-height: 64px; }
+.cm-reply-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .cm-reply-foot small { color: var(--cx-sub); font-size: 12px; }
+.cm-foot { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: stretch; }
+.cm-tip { display: flex; gap: 12px; align-items: center; color: var(--cx-gold); } .cm-tip > div { flex: 1; min-width: 0; } .cm-tip b { display: block; color: #fff; font-size: 14px; } .cm-tip small { color: var(--cx-sub); font-size: 12px; }
+.cm-fu { padding: 12px 18px; font-size: 14px; }
+@media (max-width: 1600px) { .cm-main { grid-template-columns: 1fr; } }
+@media (max-width: 1300px) { .cm-kpis { grid-template-columns: repeat(3, 1fr); } .cm-ch { display: none; } }
+@media (max-width: 900px) { .cm-who, .cm-tl-grid, .cm-foot { grid-template-columns: 1fr; } .cm-who-prop, .cm-who-stage { border: 0; padding: 0; } }
+.cm-ai { padding: 10px 12px; } .cm-ai-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .cm-ai-head b { margin-right: auto; color: #0c1a33; } .cm-ai-text { margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: #13213a; white-space: pre-wrap; }
+.cm-audit { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; font-size: 12.5px; } .cm-audit em { color: #8fa3c2; font-style: normal; } .cm-audit .cx-btn { margin-left: auto; }
 </style>

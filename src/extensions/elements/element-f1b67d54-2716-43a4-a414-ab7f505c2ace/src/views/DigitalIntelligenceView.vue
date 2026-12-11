@@ -29,7 +29,7 @@
         <div v-for="g in platformGroups" :key="g.name" class="di-pgroup">
           <div class="di-pgroup-head" @click="g.open = !g.open"><span><HhIcon :name="g.icon" /> {{ g.name }} ({{ g.items.length }})</span><span><HhIcon :name="g.open ? 'chevronDown' : 'chevronRight'" /></span></div>
           <div v-if="g.open" class="di-picons">
-            <span v-for="p in g.items" :key="p.name" class="di-picon" :class="{ live: p.live }" :title="p.name + (p.live ? ' — connected' : ' — not connected')"><HhIcon v-if="p.abbr.length > 2" :name="p.abbr" /><template v-else>{{ p.abbr }}</template></span>
+            <span v-for="p in g.items" :key="p.name" class="di-picon" :class="{ live: p.live }" :style="{ '--b': BRAND[p.name] || '#2a4f86' }" :title="p.name + (p.live ? ' — connected' : ' — not connected')"><HhIcon v-if="p.abbr.length > 2" :name="p.abbr" /><template v-else>{{ p.abbr }}</template></span>
           </div>
         </div>
         <p class="cx-muted di-legend"><span class="cx-dot green"></span> connected &nbsp; <span class="cx-dot gray"></span> not connected yet</p>
@@ -39,10 +39,11 @@
       <div class="cx-panel light">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="alert" /></span><div><h3>Live Opportunities ({{ opportunities.length }})</h3></div><div class="cx-head-right"><select v-model="sourceFilter" class="cx-input di-select"><option value="">All Platforms</option><option v-for="s in sourceNames" :key="s">{{ s }}</option></select></div></div>
         <div v-if="filteredOpps.length" class="cx-table-wrap">
-          <table class="cx-table light">
-            <thead><tr><th>Source</th><th>Inquiry / Lead</th><th>Location</th><th>Time</th><th>Status</th></tr></thead>
+          <table class="cx-table light di-otable">
+            <colgroup><col style="width:25%"><col style="width:33%"><col style="width:15%"><col style="width:10%"><col style="width:17%"></colgroup>
+            <thead><tr><th>Source</th><th>Inquiry / Lead</th><th>Location</th><th>Time</th><th title="Lead score saved on the lead (0–100)">Intent Score</th></tr></thead>
             <tbody>
-              <tr v-for="o in filteredOpps.slice(0, 6)" :key="o.id"><td><span class="cx-chip gray">{{ o.source }}</span></td><td>{{ o.name || 'Seller lead' }}<br><small class="cx-muted">{{ o.address }}</small></td><td>{{ o.city || '—' }}</td><td>{{ o.age }}</td><td><span class="cx-chip blue">{{ o.status }}</span></td></tr>
+              <tr v-for="o in filteredOpps.slice(0, 6)" :key="o.id"><td><span class="cx-chip gray">{{ o.source }}</span></td><td>{{ o.name || 'Seller lead' }}<br><small class="cx-muted">{{ o.address }}</small></td><td>{{ o.city || '—' }}</td><td>{{ o.age }}</td><td><span v-if="o.score != null" class="cx-chip" :class="o.score >= 80 ? 'green' : o.score >= 50 ? 'yellow' : 'gray'">{{ o.score }}</span><span v-else class="cx-chip blue" title="No score on this lead yet">{{ o.status }}</span></td></tr>
             </tbody>
           </table>
         </div>
@@ -101,10 +102,12 @@
 
 <script>
 const P = (name, abbr) => ({ name, abbr, live: false });
+const BRAND = { Facebook: '#1877f2', Instagram: '#d62976', YouTube: '#ff0000', TikTok: '#111111', LinkedIn: '#0a66c2', X: '#000000', Snapchat: '#e6c200', Pinterest: '#e60023', Reddit: '#ff4500', Nextdoor: '#00b246', Quora: '#b92b27', Threads: '#101010', Google: '#4285f4', 'Google Business': '#1a73e8', Bing: '#008373', 'Apple Maps': '#555555', Yelp: '#d32323', BBB: '#005a78', Trustpilot: '#00b67a', Medium: '#000000', BiggerPockets: '#2d7dd2', 'Facebook Groups': '#1877f2', Discord: '#5865f2', Telegram: '#229ed9', Meetup: '#ed1c40', Eventbrite: '#f05537', WhatsApp: '#25d366', Messenger: '#0084ff', Substack: '#ff6719', Email: '#c9a227', SMS: '#2a6fc9', 'Website Chat': '#3b82f6' };
 export default {
   name: 'DigitalIntelligenceView',
   data() {
     return {
+      BRAND,
       loaded: false, leads: [], metrics: [], section: 'Overview', sourceFilter: '',
       navTiles: [
         { name: 'Overview', icon: 'home' }, { name: 'Platform Center', icon: 'library', sub: '(32 Channels)' }, { name: 'HawkListen™', icon: 'radar', sub: '(Social Listening)' },
@@ -138,7 +141,7 @@ export default {
       const now = Date.now();
       return [...this.sellers].sort((a, b) => new Date(b.date) - new Date(a.date)).map(l => {
         const days = l.date ? Math.max(0, Math.round((now - new Date(l.date).getTime()) / 86400000)) : null;
-        return { id: l.id, source: l.source || 'Unknown', name: l.name, address: l.address, city: l.city, status: l.status || 'New', age: days === null ? '—' : days === 0 ? 'Today' : `${days} d ago` };
+        return { id: l.id, source: l.source || 'Unknown', name: l.name, address: l.address, city: l.city, status: l.status || 'New', score: Number.isFinite(Number(l.score)) && l.score !== null && l.score !== '' ? Math.round(Number(l.score)) : null, age: days === null ? '—' : days === 0 ? 'Today' : `${days}d` };
       });
     },
     sourceNames() { return [...new Set(this.opportunities.map(o => o.source))]; },
@@ -182,8 +185,11 @@ export default {
 .di-pgroup { margin-bottom: 8px; }
 .di-pgroup-head { display: flex; justify-content: space-between; padding: 6px 10px; border-radius: 7px; background: linear-gradient(180deg, #f8d66c, #dfa835); color: #18130a; font-weight: 800; font-size: 13px; cursor: pointer; }
 .di-picons { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 2px 2px; }
-.di-picon { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 9px; background: #f7f9fd; color: #0c1a33; font-weight: 800; font-size: 13px; border: 2px solid #c9d5e8; opacity: .75; }
-.di-picon.live { border-color: #1d9a55; opacity: 1; box-shadow: 0 0 0 2px rgba(29, 154, 85, .25); }
+.di-picon { position: relative; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; background: linear-gradient(160deg, color-mix(in srgb, var(--b) 88%, #fff), var(--b)); color: #fff; font-weight: 800; font-size: 13px; letter-spacing: -.02em; border: 1px solid rgba(255, 255, 255, .18); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 2px 6px rgba(0, 0, 0, .35); filter: saturate(.55) brightness(.85); opacity: .8; }
+.di-picon .hh-icon { width: 18px; height: 18px; }
+.di-otable { table-layout: fixed; width: 100%; } .di-otable td, .di-otable th { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .di-otable .cx-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.di-picon.live { filter: none; opacity: 1; box-shadow: 0 0 0 2px #2fd47a, 0 2px 8px rgba(47, 212, 122, .35); }
+.di-picon.live::after { content: ''; position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: #2fd47a; border: 2px solid #0b1d3d; }
 .di-legend { margin: 6px 0 0; display: flex; align-items: center; gap: 5px; }
 .cx-panel.light { background: #f7f9fd; border-color: #c9d5e8; color: #13213a; }
 .cx-panel.light .cx-head h3 { color: #0c1a33; } .cx-panel.light .cx-empty { color: #4a5a75; border-color: #b9c7dd; } .cx-panel.light .cx-list li { color: #13213a; }
@@ -201,5 +207,7 @@ export default {
 .di-attr li { justify-content: space-between; }
 .di-attr { margin-bottom: 10px; }
 .di-strip { justify-content: space-around; flex-wrap: wrap; font-weight: 700; } .di-strip i { font-style: normal; color: #f1c75b; }
+@media (max-width: 1700px) { .di-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(250px, .85fr); } .di-picon { width: 36px; height: 36px; } }
+@media (max-width: 1450px) { .di-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .di-main > :nth-child(2) { grid-column: 1 / -1; grid-row: 1; } }
 @media (max-width: 1300px) { .di-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); } .di-bottom { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

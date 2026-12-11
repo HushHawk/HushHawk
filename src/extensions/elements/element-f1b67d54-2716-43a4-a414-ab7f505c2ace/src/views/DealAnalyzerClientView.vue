@@ -21,7 +21,7 @@
     </div>
 
     <div class="da-strats">
-      <button v-for="s in strategies" :key="s.name" :class="{ on: strategy === s.name }" :disabled="s.soon" :title="s.soon ? 'Coming soon' : ''" @click="strategy = s.name"><HhIcon :name="s.icon" /> {{ s.name }}</button>
+      <button v-for="s in strategies.filter(x => !x.extra || showMore)" :key="s.name" :class="{ on: strategy === s.name || (s.more && showMore) }" :title="s.more ? 'More strategies: Wholetail, Novation' : ''" @click="s.more ? (showMore = !showMore) : (strategy = s.name)"><HhIcon :name="s.icon" /> {{ s.name }}</button>
     </div>
 
     <div class="cx-row da-main">
@@ -38,8 +38,14 @@
           <li><span>Closing &amp; Selling Costs <i title="Title, agent and transfer costs when you buy and sell"><HhIcon name="info" :size="12" /></i></span><input type="number" v-model.number="f.closing" placeholder="0" /></li>
           <li><span>Financing &amp; Holding Costs <i title="Loan points, interest, insurance, utilities while you hold"><HhIcon name="info" :size="12" /></i></span><input type="number" v-model.number="f.holding" placeholder="0" /></li>
           <li v-if="strategy === 'Wholesale'"><span>Assignment Fee</span><input type="number" v-model.number="f.fee" placeholder="0" /></li>
-          <li v-if="['Rental', 'BRRRR', 'DSCR'].includes(strategy)"><span>Monthly Rent</span><input type="number" v-model.number="f.rent" placeholder="0" /></li>
-          <li v-if="['Rental', 'BRRRR', 'DSCR'].includes(strategy)"><span>Monthly Expenses (tax, ins., HOA)</span><input type="number" v-model.number="f.expenses" placeholder="0" /></li>
+          <li v-if="strategy === 'Owner Finance'"><span>Down Payment to Seller</span><input type="number" v-model.number="f.down" placeholder="0" /></li>
+          <li v-if="strategy === 'Owner Finance'"><span>Seller Note Rate (%)</span><input type="number" step="0.1" v-model.number="f.rate" placeholder="0" /></li>
+          <li v-if="strategy === 'Owner Finance'"><span>Note Term (years)</span><input type="number" v-model.number="f.term" placeholder="30" /></li>
+          <li v-if="strategy === 'Subject-To'"><span>Existing Loan Balance</span><input type="number" v-model.number="f.balance" placeholder="0" /></li>
+          <li v-if="strategy === 'Subject-To'"><span>Existing Monthly Payment (PITI)</span><input type="number" v-model.number="f.payment" placeholder="0" /></li>
+          <li v-if="strategy === 'Subject-To'"><span>Arrears to Reinstate</span><input type="number" v-model.number="f.arrears" placeholder="0" /></li>
+          <li v-if="['Rental', 'BRRRR', 'DSCR', 'Owner Finance', 'Subject-To'].includes(strategy)"><span>Monthly Rent</span><input type="number" v-model.number="f.rent" placeholder="0" /></li>
+          <li v-if="['Rental', 'BRRRR', 'DSCR', 'Owner Finance', 'Subject-To'].includes(strategy)"><span>Monthly Expenses (tax, ins., HOA)</span><input type="number" v-model.number="f.expenses" placeholder="0" /></li>
         </ul>
         <div class="da-total"><span><HhIcon name="calculator" /> Total Estimated Cost</span><b>{{ m(totalCost) }}</b></div>
       </div>
@@ -48,7 +54,8 @@
         <div class="cx-panel light">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="signal" /></span><div><h3>Exit Strategy Comparison</h3></div></div>
           <table class="cx-table light da-exit">
-            <thead><tr><th>Strategy</th><th>Est. Cash Required</th><th>Projected Profit / Cash Flow</th><th>Status</th></tr></thead>
+            <colgroup><col style="width:27%"><col style="width:20%"><col style="width:33%"><col style="width:20%"></colgroup>
+            <thead><tr><th>Strategy</th><th>Cash Needed</th><th>Profit / Cash Flow</th><th>Status</th></tr></thead>
             <tbody>
               <tr v-for="r in exits" :key="r.name" :class="{ sel: r.name === strategy || (r.name === 'Buy & Hold' && strategy === 'Rental') }">
                 <td><b><HhIcon :name="r.icon" /> {{ r.name }}</b></td><td>{{ r.cash != null ? m(r.cash) : '—' }}</td>
@@ -106,30 +113,34 @@
 
 <script>
 import { toCsv, downloadCsv } from '../csv.js';
-const EMPTY = () => ({ purchase: null, arv: null, repairs: null, closing: null, holding: null, fee: null, rent: null, expenses: null });
-const pmt = (principal, ratePct = 7.5, years = 30) => { const r = ratePct / 1200, n = years * 12; return principal > 0 ? principal * r / (1 - Math.pow(1 + r, -n)) : 0; };
+const EMPTY = () => ({ purchase: null, arv: null, repairs: null, closing: null, holding: null, fee: null, rent: null, expenses: null, down: null, rate: null, term: null, balance: null, payment: null, arrears: null });
+const pmt = (principal, ratePct = 7.5, years = 30) => { const r = ratePct / 1200, n = years * 12; if (!(principal > 0) || !(n > 0)) return 0; return r ? principal * r / (1 - Math.pow(1 + r, -n)) : principal / n; };
 export default {
   name: 'DealAnalyzerClientView',
   data() {
     return {
       properties: [], propertyId: '', prop: {}, photoUrl: '', f: EMPTY(), strategy: 'Fix & Flip', compTab: 'sales', comps: [], estimate: null, compsNote: '',
-      strategies: [{ name: 'Wholesale', icon: 'tag' }, { name: 'Fix & Flip', icon: 'gavel' }, { name: 'Rental', icon: 'home' }, { name: 'BRRRR', icon: 'library' }, { name: 'DSCR', icon: 'signal' }, { name: 'Owner Finance', icon: 'handshake', soon: true }, { name: 'Subject-To', icon: 'key', soon: true }, { name: 'More', icon: 'grid', soon: true }]
+      strategies: [{ name: 'Wholesale', icon: 'tag' }, { name: 'Fix & Flip', icon: 'gavel' }, { name: 'Rental', icon: 'home' }, { name: 'BRRRR', icon: 'library' }, { name: 'DSCR', icon: 'signal' }, { name: 'Owner Finance', icon: 'handshake' }, { name: 'Subject-To', icon: 'key' }, { name: 'More', icon: 'grid', more: true }, { name: 'Wholetail', icon: 'tag', extra: true }, { name: 'Novation', icon: 'handshake', extra: true }], showMore: false
     };
   },
   computed: {
-    n() { const v = k => Number(this.f[k]) || 0; return { purchase: v('purchase'), arv: v('arv'), repairs: v('repairs'), closing: v('closing'), holding: v('holding'), fee: v('fee'), rent: v('rent'), expenses: v('expenses') }; },
+    n() { const v = k => Number(this.f[k]) || 0; return { purchase: v('purchase'), arv: v('arv'), repairs: v('repairs'), closing: v('closing'), holding: v('holding'), fee: v('fee'), rent: v('rent'), expenses: v('expenses'), down: v('down'), rate: v('rate'), term: v('term'), balance: v('balance'), payment: v('payment'), arrears: v('arrears') }; },
     totalCost() { const n = this.n; const t = n.purchase + n.repairs + n.closing + n.holding; return t || null; },
     flip() { const n = this.n; return n.arv && this.totalCost ? n.arv - this.totalCost : null; },
     hold() { const n = this.n; if (!n.rent || !n.purchase) return { cash: null, flow: null }; const loan = n.purchase * 0.8; return { cash: n.purchase * 0.2 + n.repairs + n.closing, flow: Math.round(n.rent - n.expenses - pmt(loan)) }; },
     brrrr() { const n = this.n; if (!n.rent || !n.arv || !n.purchase) return { cash: null, flow: null }; const refi = n.arv * 0.75; return { cash: Math.max(0, n.purchase + n.repairs + n.closing + n.holding - refi), flow: Math.round(n.rent - n.expenses - pmt(refi)) }; },
     dscr() { const n = this.n; if (!n.rent || !n.purchase) return null; const debt = pmt(n.purchase * 0.8) + n.expenses; return debt ? Math.round((n.rent / debt) * 100) / 100 : null; },
+    ownerFin() { const n = this.n; if (!n.purchase) return { cash: null, flow: null, note: 0, pay: 0 }; const note = Math.max(0, n.purchase - n.down), pay = pmt(note, n.rate, n.term || 30); return { note, pay, cash: n.down + n.repairs + n.closing, flow: n.rent ? Math.round(n.rent - n.expenses - pay) : null }; },
+    subTo() { const n = this.n; if (!n.balance) return { cash: null, flow: null, equity: null }; return { cash: Math.max(0, n.purchase - n.balance) + n.arrears + n.repairs + n.closing, flow: n.rent && n.payment ? Math.round(n.rent - n.expenses - n.payment) : null, equity: n.arv ? n.arv - n.balance - n.repairs : null }; },
     exits() {
       const n = this.n;
       return [
         { name: 'Wholesale', icon: 'handshake', cash: n.fee ? Math.round(n.fee * 0.1) : null, value: n.fee || null, label: n.fee ? `${this.m(n.fee)} Profit` : '—', note: '(One-Time, assignment fee)' },
         { name: 'Fix & Flip', icon: 'gavel', cash: this.totalCost, value: this.flip, label: this.flip != null ? `${this.m(this.flip)} Profit` : '—', note: '(One-Time)' },
         { name: 'Buy & Hold', icon: 'home', cash: this.hold.cash, value: this.hold.flow, label: this.hold.flow != null ? `${this.m(this.hold.flow)} / Month` : '—', note: '(Cash Flow, 20% down, 7.5%)' },
-        { name: 'BRRRR', icon: 'library', cash: this.brrrr.cash, value: this.brrrr.flow, label: this.brrrr.flow != null ? `${this.m(this.brrrr.flow)} / Month` : '—', note: '(Cash Flow, refi 75% ARV)' }
+        { name: 'BRRRR', icon: 'library', cash: this.brrrr.cash, value: this.brrrr.flow, label: this.brrrr.flow != null ? `${this.m(this.brrrr.flow)} / Month` : '—', note: '(Cash Flow, refi 75% ARV)' },
+        { name: 'Owner Finance', icon: 'handshake', cash: this.ownerFin.cash, value: this.ownerFin.flow, label: this.ownerFin.flow != null ? `${this.m(this.ownerFin.flow)} / Month` : '—', note: '(Cash Flow, seller note)' },
+        { name: 'Subject-To', icon: 'key', cash: this.subTo.cash, value: this.subTo.flow, label: this.subTo.flow != null ? `${this.m(this.subTo.flow)} / Month` : '—', note: '(Cash Flow, existing loan)' }
       ];
     },
     selectedResult() {
@@ -137,12 +148,16 @@ export default {
       if (s === 'Wholesale') return { value: this.n.fee || null, label: this.n.fee ? this.m(this.n.fee) : '—' };
       if (s === 'Rental') return { value: this.hold.flow, label: this.hold.flow != null ? this.m(this.hold.flow) + '/mo' : '—' };
       if (s === 'BRRRR') return { value: this.brrrr.flow, label: this.brrrr.flow != null ? this.m(this.brrrr.flow) + '/mo' : '—' };
+      if (s === 'Owner Finance') return { value: this.ownerFin.flow, label: this.ownerFin.flow != null ? this.m(this.ownerFin.flow) + '/mo' : '—' };
+      if (s === 'Subject-To') return { value: this.subTo.flow, label: this.subTo.flow != null ? this.m(this.subTo.flow) + '/mo' : '—' };
       if (s === 'DSCR') return { value: this.dscr ? this.dscr - 1 : null, label: this.dscr ? 'DSCR ' + this.dscr : '—' };
       return { value: this.flip, label: this.flip != null ? this.m(this.flip) : '—' };
     },
     calcLines() {
       const n = this.n, mm = v => (v ? '– ' + this.m(v) : '—');
       if (this.strategy === 'Wholesale') return [{ label: 'Contract Price (Purchase)', value: this.m(n.purchase) }, { label: 'Assignment Fee', value: this.m(n.fee) }, { label: 'Buyer Price (Purchase + Fee)', value: n.purchase && n.fee ? this.m(n.purchase + n.fee) : '—' }, { label: 'Buyer All-In (with Repairs)', value: n.purchase ? this.m(n.purchase + n.fee + n.repairs) : '—' }];
+      if (this.strategy === 'Owner Finance') { const o = this.ownerFin; return [{ label: 'Seller Note (Price – Down)', value: this.m(o.note) }, { label: 'Note Payment (' + (n.rate || 0) + '%, ' + (n.term || 30) + ' yrs)', value: o.pay ? '– ' + this.m(Math.round(o.pay)) + '/mo' : '—' }, { label: 'Rent – Expenses', value: n.rent ? this.m(n.rent - n.expenses) + '/mo' : '—' }, { label: 'Cash Required (Down + Repairs + Closing)', value: this.m(o.cash) }]; }
+      if (this.strategy === 'Subject-To') { const t = this.subTo; return [{ label: 'Cash to Seller (Price – Loan Balance)', value: n.balance ? this.m(Math.max(0, n.purchase - n.balance)) : '—' }, { label: 'Arrears to Reinstate', value: this.m(n.arrears) }, { label: 'Equity at ARV (after repairs)', value: this.m(t.equity) }, { label: 'Cash Required', value: this.m(t.cash) }]; }
       if (['Rental', 'BRRRR', 'DSCR'].includes(this.strategy)) return [{ label: 'Monthly Rent', value: this.m(n.rent) }, { label: 'Less: Expenses', value: mm(n.expenses) }, { label: 'Less: Mortgage (P&I)', value: n.purchase ? '– ' + this.m(Math.round(pmt(this.strategy === 'BRRRR' ? n.arv * 0.75 : n.purchase * 0.8))) : '—' }, { label: this.strategy === 'DSCR' ? 'Debt Service Coverage' : 'Cash Required', value: this.strategy === 'DSCR' ? (this.dscr || '—') : this.m(this.strategy === 'BRRRR' ? this.brrrr.cash : this.hold.cash) }];
       return [{ label: 'Estimated Sale Price (ARV)', value: this.m(n.arv) }, { label: 'Less: Purchase Price', value: mm(n.purchase) }, { label: 'Less: Repairs (Rehab)', value: mm(n.repairs) }, { label: 'Less: Closing & Selling Costs', value: mm(n.closing) }, { label: 'Less: Financing & Holding Costs', value: mm(n.holding) }];
     },
@@ -191,7 +206,7 @@ export default {
 .da-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .da-kpi { display: flex; align-items: center; gap: 12px; padding: 12px 16px; } .da-kpi > span { font-size: 34px; } .da-kpi small { display: block; font-size: 14px; color: #dbe5f5; font-weight: 700; } .da-kpi b { display: block; font-size: 26px; color: #fff; font-weight: 800; }
 .da-kpi.hot { border: 2px solid #f1c75b; box-shadow: 0 0 18px rgba(241, 199, 91, .35); }
-.da-strats { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+.da-strats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
 .da-strats button { padding: 10px 6px; border-radius: 10px; border: 1px solid #c9d5e8; background: #f7f9fd; color: #0c1a33; font: 800 14px 'Plus Jakarta Sans', Arial, sans-serif; cursor: pointer; }
 .da-strats button.on { background: linear-gradient(180deg, #f8d66c, #dfa835); border-color: #f1c75b; } .da-strats button:disabled { opacity: .6; cursor: not-allowed; }
 .da-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.15fr); }
@@ -204,6 +219,7 @@ export default {
 .da-inputs i { font-style: normal; color: #4a5a75; cursor: help; }
 .da-total { display: flex; justify-content: space-between; margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: linear-gradient(180deg, #f8d66c, #dfa835); color: #18130a; font-weight: 800; } .da-total b { font-size: 20px; }
 .da-midcol, .da-rightcol { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.da-exit { table-layout: fixed; width: 100%; } .da-exit td, .da-exit th { padding: 7px 6px; white-space: normal; overflow: hidden; } .da-exit .cx-chip { max-width: 100%; } .da-exit td b .hh-icon { margin-right: 3px; }
 .da-exit tr.sel td { background: #fff4cf !important; } .da-exit small { color: #4a5a75; font-weight: 500; }
 .da-calc { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; align-items: center; }
 .da-calc ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; } .da-calc li { display: flex; justify-content: space-between; font-size: 13px; color: #13213a; }
@@ -216,5 +232,6 @@ tr.base td { background: #fff4cf !important; }
 .da-review-actions { display: flex; gap: 10px; } .da-review-actions .cx-btn { padding: 12px 16px; font-size: 14px; }
 .da-classic { font-size: 12px; color: #9fb2cf; }
 .cx-up { color: #1d9a55; } .cx-down { color: #c42e2a; }
+@media (max-width: 1700px) { .da-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); } .da-main > :last-child { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } }
 @media (max-width: 1400px) { .da-strats { grid-template-columns: repeat(4, minmax(0, 1fr)); } .da-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .da-review { grid-template-columns: 1fr; } }
 </style>

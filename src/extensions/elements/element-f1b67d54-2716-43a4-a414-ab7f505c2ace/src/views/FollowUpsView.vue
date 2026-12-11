@@ -583,19 +583,21 @@ export default {
         this.commModal.item.notes = `${new Date().toLocaleDateString()}: [${this.commModal.type.toUpperCase()}] ${this.commModal.message} | ` + this.commModal.item.notes;
         try {
           if (this.commModal.type === 'call') {
-            await fetch('/api/v1/calls/dispatch', {
+            const r = await fetch('/api/v1/calls/dispatch', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ phone: this.commModal.item.phone, contactName: this.commModal.item.seller, type: 'followup' })
             });
-            this.showToast('Twilio Voice Outbound', `Outbound voice bridge triggered for ${this.commModal.item.seller}.`, 'success');
+            if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.details || j.error || ('HTTP ' + r.status)); }
+            this.showToast('Call Logged', `Call to ${this.commModal.item.seller} logged.`, 'success');
           } else {
-            await fetch('/api/v1/outreach-actions/texts/send', {
+            const r = await fetch('/api/v1/outreach-actions/texts/send', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ recipientPhone: this.commModal.item.phone, contact_name: this.commModal.item.seller, message: this.commModal.message })
+              body: JSON.stringify({ recipientPhone: this.commModal.item.phone, contactName: this.commModal.item.seller, message: this.commModal.message })
             });
-            this.showToast('SMS Dispatched', `Live text message sent to ${this.commModal.item.seller}.`, 'success');
+            if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.details || j.error || ('HTTP ' + r.status)); }
+            this.showToast('Text Sent', `Text sent to ${this.commModal.item.seller}.`, 'success');
           }
 
           await fetch(`/api/v1/follow-ups/${this.commModal.item.id}`, {
@@ -607,7 +609,7 @@ export default {
             })
           });
         } catch (e) {
-          this.showToast('Action Recorded', `Recorded ${this.commModal.type.toUpperCase()} for ${this.commModal.item.seller}.`, 'info');
+          this.showToast(this.commModal.type === 'call' ? 'Call Not Logged' : 'Text Not Sent', e.message, 'warning');
         }
       }
       this.commModal.open = false;

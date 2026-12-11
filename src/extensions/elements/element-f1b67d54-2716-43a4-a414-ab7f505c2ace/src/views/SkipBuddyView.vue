@@ -38,8 +38,9 @@
       <div class="cx-panel light sb-queue">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="menu" /></span><div><h3>Trace Queue</h3></div><div class="cx-head-right"><b class="sb-ready">{{ queue.length }}</b>&nbsp;Records Ready to Trace</div></div>
         <div v-if="queue.length" class="cx-table-wrap sb-scroll">
-          <table class="cx-table light">
-            <thead><tr><th><input type="checkbox" :checked="allChecked" @change="toggleAll" /></th><th>Property Address</th><th>Owner / Entity</th><th>Signal</th><th>Contact Status</th><th>Last Traced</th><th>Missing Fields</th><th>Est. Cost</th></tr></thead>
+          <table class="cx-table light sb-qt">
+            <colgroup><col style="width:30px"><col style="width:22%"><col style="width:19%"><col style="width:15%"><col style="width:13%"><col style="width:11%"><col style="width:12%"><col style="width:8%"></colgroup>
+            <thead><tr><th><input type="checkbox" :checked="allChecked" @change="toggleAll" /></th><th>Property Address</th><th>Owner / Entity</th><th>Signal</th><th>Contact</th><th>Last Traced</th><th>Missing</th><th>Est. Cost</th></tr></thead>
             <tbody>
               <tr v-for="r in queue" :key="r.propertyId">
                 <td><input type="checkbox" :checked="picked.includes(r.propertyId)" @change="toggle(r)" /></td>
@@ -195,7 +196,7 @@ export default {
 .cx-field { margin-bottom: 10px; font-weight: 700; color: #fff; }
 .sb-note { margin: 4px 0 0; font-size: 12.5px; color: #dbe5f5; }
 .sb-queue .cx-head-right { font-size: 14px; color: #13213a; font-weight: 700; } .sb-ready { color: #b88a12; font-size: 18px; }
-.sb-scroll { max-height: 300px; }
+.sb-scroll { max-height: 430px; } .sb-qt { table-layout: fixed; width: 100%; } .sb-qt td, .sb-qt th { overflow: hidden; text-overflow: ellipsis; } .sb-qt .cx-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } .sb-queue .cx-table td, .sb-queue .cx-table th { padding: 6px 6px; font-size: 12px; } .sb-queue .cx-table td small { white-space: nowrap; }
 .sb-queue .cx-table { font-size: 12px; } .sb-queue .cx-table th, .sb-queue .cx-table td { padding: 7px 6px; }
 .sb-q { margin-left: 4px; }
 .sb-qfoot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; color: #13213a; }
@@ -214,5 +215,7 @@ export default {
 .sb-next-head { font-size: 15px; color: #fff; margin-bottom: 10px; }
 .sb-next { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; } .sb-next .cx-btn { padding: 14px 8px; font-size: 14px; }
 .sb-compliance { justify-content: space-between; flex-wrap: wrap; } .sb-compliance i { font-style: normal; color: #f1c75b; }
+@media (max-width: 1700px) { .sb-main { grid-template-columns: 220px minmax(0, 1fr) 250px; } }
+@media (max-width: 1450px) { .sb-main { grid-template-columns: 1fr 1fr; } .sb-main > .sb-queue { grid-column: 1 / -1; grid-row: 1; } }
 @media (max-width: 1400px) { .sb-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .sb-next { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

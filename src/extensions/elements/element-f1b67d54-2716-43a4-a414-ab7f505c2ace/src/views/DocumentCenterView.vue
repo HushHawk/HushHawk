@@ -6,8 +6,9 @@
       <div class="dc-title-actions">
         <button class="cx-btn gold" @click="go('/contracts')"><HhIcon name="plus" /> Create Document <HhIcon name="chevronDown" /></button>
         <button class="cx-btn" @click="go('/vault')"><HhIcon name="upload" /> Bulk Upload</button>
-        <button class="cx-btn" disabled title="Needs an OCR service"><HhIcon name="scan" /> Scan &amp; OCR</button>
-        <button class="cx-btn blue" @click="go('/hawkai')">AI HawkAI Review <HhIcon name="sparkles" /></button>
+        <button class="cx-btn" :disabled="ocrBusy || !caps.ocr || !caps.ocr.configured" :title="capTitle(caps.ocr, 'Read the text in a scanned page (PNG, JPEG, TIFF or a one-page PDF)', 'Needs AWS Textract.')" @click="$refs.ocrPick.click()"><HhIcon name="scan" /> {{ ocrBusy ? 'Reading…' : 'Scan & OCR' }}</button>
+        <input ref="ocrPick" type="file" accept="image/png,image/jpeg,image/tiff,application/pdf" hidden @change="scanOcr" />
+        <button class="cx-btn blue" @click="go('/hawkai')"><HhIcon name="bot" /> HawkAI Review <HhIcon name="sparkles" /></button>
       </div>
     </div>
 
@@ -94,14 +95,25 @@
       <div class="cx-panel">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="zap" /></span><div><h3>Quick Actions</h3></div></div>
         <div class="dc-quick">
-          <button v-for="q in quick" :key="q.name" class="dc-q" :disabled="!q.path" :title="q.path ? '' : 'Coming soon'" @click="q.path && go(q.path)"><span><HhIcon :name="q.icon" /></span>{{ q.name }}</button>
+          <button v-for="q in quick" :key="q.name" class="dc-q" :disabled="pdfBusy && !q.path" :title="q.tip || ''" @click="q.path ? go(q.path) : $refs[q.pick].click()"><span><HhIcon :name="q.icon" /></span>{{ q.name }}</button>
         </div>
+        <input ref="mergePick" type="file" accept="application/pdf" multiple hidden @change="mergePdfs" />
+        <input ref="convertPick" type="file" accept="image/png,image/jpeg" multiple hidden @change="imagesToPdf" />
+        <p v-if="pdfNote" class="dc-pdfnote">{{ pdfNote }}</p>
+      </div>
+    </div>
+    <div v-if="ocr" class="dc-modal" @click.self="ocr = null">
+      <div class="cx-panel dc-ocr">
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="scan" /></span><div><h3>Scanned Text</h3><p>{{ ocr.name }} · {{ ocr.lineCount }} lines · {{ ocr.confidence }}% confidence</p></div><div class="cx-head-right"><button class="cx-btn sm" @click="ocr = null"><HhIcon name="x" /></button></div></div>
+        <textarea v-model="ocr.text" class="dc-ocrtext" spellcheck="false" />
+        <div class="dc-ocrbtns"><button class="cx-btn gold" @click="copyOcr"><HhIcon name="copy" /> Copy Text</button><button class="cx-btn" @click="downloadOcr"><HhIcon name="download" /> Download .txt</button><span class="cx-muted">{{ ocrNote }}</span></div>
       </div>
     </div>
   </div>
 </template>
 
 <script>
+import { loadCaps, capTitle } from './integrationCaps.js';
 const TEMPLATES = [
   ['Purchase Agreement', 'file', 'Acquisitions'], ['Assignment Agreement', 'refresh', 'Acquisitions'], ['Wholesale Contract', 'handshake', 'Acquisitions'], ['Option Agreement', 'file', 'Acquisitions'],
   ['Owner Finance Agreement', 'bank', 'Acquisitions'], ['Promissory Note', 'pen', 'Legal'], ['Mortgage / Deed of Trust', 'landmark', 'Legal'], ['Lease Agreement', 'home', 'Tenant / Lease'],
@@ -119,7 +131,8 @@ export default {
       templates: TEMPLATES,
       aiChecks: ['Extract key details (names, dates, amounts)', 'Find missing or incomplete documents', 'Auto-categorize and file to the right property', 'Summarize contracts and flag risks', 'Generate a closing / due diligence checklist'],
       packages: [{ name: 'Buyer Package', icon: 'users', path: '/dispositions' }, { name: 'Lender Package', icon: 'landmark', path: '/deal-analyzer' }, { name: 'Contractor Package', icon: 'hardHat', path: '/properties' }, { name: 'Closing Package', icon: 'flag', path: '/contracts' }],
-      quick: [{ name: 'New Template', icon: 'edit', path: '/contracts' }, { name: 'Merge PDFs', icon: 'library', path: null }, { name: 'Convert to PDF', icon: 'file', path: null }, { name: 'Share Securely', icon: 'link', path: '/vault' }, { name: 'Download', icon: 'download', path: '/vault' }, { name: 'Organize', icon: 'folder', path: '/vault' }]
+      pdfBusy: false, pdfNote: '', caps: {}, ocr: null, ocrBusy: false, ocrNote: '',
+      quick: [{ name: 'New Template', icon: 'edit', path: '/contracts' }, { name: 'Merge PDFs', icon: 'library', path: null, pick: 'mergePick', tip: 'Pick two or more PDFs — they are joined on this computer and downloaded' }, { name: 'Convert to PDF', icon: 'file', path: null, pick: 'convertPick', tip: 'Pick JPG or PNG images — each becomes a page of one PDF' }, { name: 'Share Securely', icon: 'link', path: '/vault' }, { name: 'Download', icon: 'download', path: '/vault' }, { name: 'Organize', icon: 'folder', path: '/vault' }]
     };
   },
   computed: {
@@ -160,10 +173,55 @@ export default {
     }
   },
   async mounted() {
+    loadCaps().then(c => { this.caps = c; });
     try { const r = await fetch('/api/v1/vault/files'); if (r.ok) this.files = (await r.json()).files || []; } catch (e) { /* shows the empty state */ }
     this.loaded = true;
   },
   methods: {
+    capTitle,
+    async scanOcr(e) {
+      const f = e.target.files[0]; e.target.value = '';
+      if (!f) return;
+      if (f.size > 7 * 1024 * 1024) { this.pdfNote = 'That file is larger than 7 MB. Scan one page at a time.'; return; }
+      this.ocrBusy = true; this.pdfNote = 'Reading ' + f.name + '…';
+      try {
+        const base64 = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => bad(new Error('Could not read the file.')); r.readAsDataURL(f); });
+        const r = await fetch('/api/v1/ocr/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ base64, contentType: f.type, name: f.name }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+        if (!j.lineCount) { this.pdfNote = 'No text was found in ' + f.name + '.'; return; }
+        this.ocr = { ...j, name: f.name }; this.ocrNote = ''; this.pdfNote = '';
+      } catch (err) { this.pdfNote = 'Could not scan: ' + err.message; } finally { this.ocrBusy = false; }
+    },
+    copyOcr() { navigator.clipboard.writeText(this.ocr.text).then(() => { this.ocrNote = 'Copied.'; }, () => { this.ocrNote = 'Copy was blocked by the browser. Select the text and copy it.'; }); },
+    downloadOcr() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([this.ocr.text], { type: 'text/plain' })); a.download = this.ocr.name.replace(/\.[^.]+$/, '') + '.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); },
+    saveBlob(bytes, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); },
+    async mergePdfs(e) {
+      const files = [...e.target.files]; e.target.value = '';
+      if (files.length < 2) { this.pdfNote = 'Pick at least two PDF files to merge.'; return; }
+      this.pdfBusy = true; this.pdfNote = 'Merging ' + files.length + ' PDFs…';
+      try {
+        const { PDFDocument } = await import('pdf-lib'), out = await PDFDocument.create();
+        for (const f of files) { const src = await PDFDocument.load(await f.arrayBuffer(), { ignoreEncryption: true }); (await out.copyPages(src, src.getPageIndices())).forEach(p => out.addPage(p)); }
+        this.saveBlob(await out.save(), 'merged.pdf'); this.pdfNote = 'Merged ' + files.length + ' files (' + out.getPageCount() + ' pages) into merged.pdf.';
+      } catch (err) { this.pdfNote = 'Could not merge: ' + err.message; }
+      this.pdfBusy = false;
+    },
+    async imagesToPdf(e) {
+      const files = [...e.target.files]; e.target.value = '';
+      if (!files.length) return;
+      this.pdfBusy = true; this.pdfNote = 'Converting ' + files.length + ' image(s)…';
+      try {
+        const { PDFDocument } = await import('pdf-lib'), out = await PDFDocument.create();
+        for (const f of files) {
+          const bytes = await f.arrayBuffer(), img = /png$/i.test(f.type) ? await out.embedPng(bytes) : await out.embedJpg(bytes);
+          const scale = Math.min(1, 612 / img.width, 792 / img.height), w = img.width * scale, h = img.height * scale, page = out.addPage([612, 792]);
+          page.drawImage(img, { x: (612 - w) / 2, y: (792 - h) / 2, width: w, height: h });
+        }
+        this.saveBlob(await out.save(), files.length === 1 ? files[0].name.replace(/\.[^.]+$/, '') + '.pdf' : 'images.pdf'); this.pdfNote = 'Created a ' + files.length + '-page PDF.';
+      } catch (err) { this.pdfNote = 'Could not convert: ' + err.message; }
+      this.pdfBusy = false;
+    },
     go(path, e) { if (e) e.preventDefault(); if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
     openTemplate(t) { if (window.showHushHawkToast) window.showHushHawkToast(t.name, 'This template file has not been added yet. Upload it once and it will auto-fill for every deal.', 'info'); },
     ext(d) { const n = String(d.original_filename || d.filename || ''); return (n.split('.').pop() || 'FILE').slice(0, 4).toUpperCase(); },
@@ -205,4 +263,9 @@ export default {
 .dc-q { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px; border-radius: 10px; border: 1px solid rgba(64, 140, 230, .55); background: linear-gradient(180deg, #123a73, #0b2550); color: #fff; font: 700 13px/1.2 'Plus Jakarta Sans', Arial, sans-serif; cursor: pointer; }
 .dc-q span { font-size: 24px; } .dc-q:disabled { opacity: .55; cursor: not-allowed; }
 @media (max-width: 1300px) { .dc-tpl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.dc-modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(3, 10, 24, .65); backdrop-filter: blur(3px); }
+.dc-ocr { width: min(760px, 92vw); display: flex; flex-direction: column; gap: 10px; } .dc-ocr .cx-head p { margin: 2px 0 0; color: var(--cx-sub); font-size: 12.5px; }
+.dc-ocrtext { width: 100%; min-height: 380px; resize: vertical; padding: 12px; border-radius: 10px; border: 1px solid var(--cx-line); background: #fff; color: #13213a; font: 13px/1.5 ui-monospace, Menlo, monospace; box-sizing: border-box; }
+.dc-ocrbtns { display: flex; gap: 10px; align-items: center; }
+.dc-pdfnote { margin: 8px 0 0; font-size: 12.5px; color: #f6dc95; }
 </style>

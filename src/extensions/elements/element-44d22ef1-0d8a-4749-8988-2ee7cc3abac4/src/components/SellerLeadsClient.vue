@@ -19,8 +19,8 @@
     </div>
 
     <div class="cx-panel">
-      <div class="cx-head"><span class="cx-ico"><HhIcon name="filter" /></span><div><h3>Lead Pipeline ({{ sellers.length }})</h3></div>
-        <div class="cx-head-right"><div class="cx-tabs sl-views"><button class="on"><HhIcon name="grid" /> Kanban</button><button @click="go('/seller-leads?classic=1')"><HhIcon name="menu" /> List</button><button @click="go('/county-data')"><HhIcon name="mapPin" /> Map</button><button @click="go('/analytics')"><HhIcon name="barChart" /> Analytics</button></div></div></div>
+      <div class="cx-head"><span class="cx-ico"><HhIcon name="filter" /></span><div><h3>Lead Pipeline ({{ inPeriod.length }})</h3></div>
+        <div class="cx-head-right"><select v-model="period" class="cx-input sl-period" title="Show leads added in this period"><option value="all">All time</option><option value="month">This month</option><option value="30">Last 30 days</option><option value="7">Last 7 days</option></select><div class="cx-tabs sl-views"><button class="on"><HhIcon name="grid" /> Kanban</button><button @click="go('/seller-leads?classic=1')"><HhIcon name="menu" /> List</button><button @click="go('/county-data')"><HhIcon name="mapPin" /> Map</button><button @click="go('/analytics')"><HhIcon name="barChart" /> Analytics</button></div></div></div>
       <div class="sl-kanban">
         <div v-for="col in columns" :key="col.key" class="sl-col" :class="col.key">
           <div class="sl-col-head"><b><HhIcon :name="col.icon" /> {{ col.label }} ({{ col.items.length }})</b><span>{{ col.value ? money(col.value) : '' }}</span></div>
@@ -59,10 +59,10 @@
           </div>
         </div>
         <div class="sl-d-row"><span><HhIcon name="phone" /> Last Contact: <b>{{ lastContact }}</b></span><span><HhIcon name="calendar" /> Next Action: <b>{{ nextTask ? nextTask.title : 'None scheduled' }}</b></span></div>
-        <div class="sl-ai"><b>AI HawkAI Priority Insight</b><p>{{ insight }}</p><div class="sl-prob"><b>{{ chip(sel).label }}</b><small>Current stage</small></div></div>
+        <div class="sl-ai"><b><HhIcon name="sparkles" /> HawkAI Priority Insight</b><p>{{ insight }}</p><div class="sl-prob" :title="'Estimate from stage and lead data: ' + prob.why.join(', ')"><b>{{ prob.pct }}%</b><small>Deal Probability</small></div></div>
         <div class="sl-btns">
           <a class="cx-btn green" :class="{ dis: !sel.phone }" :href="sel.phone ? 'tel:' + sel.phone : undefined"><HhIcon name="phone" /> Call</a>
-          <button class="cx-btn blue" :disabled="!sel.phone" @click="go('/communications')"><HhIcon name="message" /> Text</button>
+          <button class="cx-btn blue" :disabled="!sel.phone" @click="sendText"><HhIcon name="message" /> Text</button>
           <a class="cx-btn blue" :class="{ dis: !sel.email }" :href="sel.email ? 'mailto:' + sel.email : undefined"><HhIcon name="mail" /> Email</a>
           <button class="cx-btn" :disabled="!sel.phone" @click="scheduleFollowUp"><HhIcon name="calendar" /> Schedule Follow-Up</button>
           <button class="cx-btn" @click="addNote"><HhIcon name="edit" /> Add Note</button>
@@ -100,14 +100,15 @@ const COLS = [
 export default {
   name: 'SellerLeadsClient',
   emits: ['add', 'import', 'navigate'],
-  data() { return { leads: [], followUps: [], threads: [], loaded: false, q: '', page: 1, sel: null, bulk: '', notice: '', actTab: 'All Activity', actTabs: ['All Activity', 'Calls', 'Texts', 'Emails', 'Notes'] }; },
+  data() { return { period: 'all', leads: [], followUps: [], threads: [], loaded: false, q: '', page: 1, sel: null, bulk: '', notice: '', actTab: 'All Activity', actTabs: ['All Activity', 'Calls', 'Texts', 'Emails', 'Notes'] }; },
   computed: {
     sellers() { return this.leads.filter(l => !l.leadKind || ['SELLER', 'NEEDS_REVIEW'].includes(l.leadKind)); },
     newLeads() { const wk = Date.now() - 7 * 86400000; return this.sellers.filter(l => l.date && new Date(l.date).getTime() >= wk).length; },
     hot() { return this.sellers.filter(l => ['Appointment', 'Offer Made'].includes(l.status)); },
     overdue() { return this.followUps.filter(f => f.dueUrgency === 'urgent').length; },
     pipelineValue() { return this.sellers.reduce((s, l) => s + (Number(l.arv) || 0), 0); },
-    columns() { return COLS.map(c => { const items = this.sellers.filter(l => c.match.includes(l.status)); return { ...c, items, value: items.reduce((s, l) => s + (Number(l.arv) || 0), 0) }; }); },
+    inPeriod() { if (this.period === 'all') return this.sellers; const now = new Date(), from = this.period === 'month' ? new Date(now.getFullYear(), now.getMonth(), 1).getTime() : Date.now() - Number(this.period) * 86400000; return this.sellers.filter(l => l.date && new Date(l.date + 'T00:00:00').getTime() >= from); },
+    columns() { return COLS.map(c => { const items = this.inPeriod.filter(l => c.match.includes(l.status)); return { ...c, items, value: items.reduce((s, l) => s + (Number(l.arv) || 0), 0) }; }); },
     filtered() { const q = this.q.trim().toLowerCase(); return this.sellers.filter(l => !q || [l.name, l.address, l.phone, l.email].join(' ').toLowerCase().includes(q)); },
     pages() { return Math.max(1, Math.ceil(this.filtered.length / 6)); },
     pageItems() { return this.filtered.slice((this.page - 1) * 6, this.page * 6); },
@@ -126,6 +127,19 @@ export default {
     lastContact() { const t = this.sellerThread; return t ? `${t.time || ''} (${t.type || 'Message'})` : 'No contact yet'; },
     sellerTasks() { const l = this.sel; if (!l) return []; const phone = String(l.phone || '').replace(/\D/g, '').slice(-10); return this.followUps.filter(f => (phone && String(f.phone).replace(/\D/g, '').slice(-10) === phone) || (l.name && f.seller === l.name)).map(f => ({ id: f.id, title: f.notes || `Follow up with ${f.seller}`, due: f.dueDate || (f.dueUrgency === 'urgent' ? 'Overdue' : '') })); },
     nextTask() { return this.sellerTasks[0] || null; },
+    prob() {
+      const l = this.sel; if (!l) return { pct: 0, why: [] };
+      const base = { New: 10, Contacted: 20, 'Follow Up': 25, Appointment: 40, 'Offer Made': 60, 'Under Contract': 90, Closed: 100, Lost: 0 }[l.status];
+      let pct = base == null ? 10 : base; const why = ['stage ' + this.chip(l).label];
+      if (pct > 0 && pct < 90) {
+        if (l.phone) { pct += 5; why.push('phone on file'); }
+        if (this.sellerThread) { pct += 5; why.push('active conversation'); }
+        if (l.arv) { pct += 5; why.push('ARV set'); }
+        if (Number(l.equity) > 0) { pct += 5; why.push('equity'); }
+        if (l.motivation) { pct += 5; why.push('motivation noted'); }
+      }
+      return { pct: Math.min(pct, 100), why };
+    },
     insight() {
       const l = this.sel; if (!l) return '';
       const parts = [];
@@ -158,6 +172,7 @@ export default {
       catch (e) { this.notice = 'Not done: ' + e.message; }
     },
     scheduleFollowUp() { const l = this.sel; if (!l || !l.phone) return; const note = window.prompt('Follow-up note (what to do next):', 'Follow up with seller'); if (note === null) return; this.post('/api/v1/follow-ups', { seller: l.name || l.email || 'Seller', phone: l.phone, address: l.address, notes: note, priority: 'High' }, 'Follow-up scheduled.'); },
+    sendText() { const l = this.sel; if (!l || !l.phone) return; const m = window.prompt('Text to ' + (l.name || l.phone) + ':'); if (!m || !m.trim()) return; this.post('/api/v1/outreach-actions/texts/send', { recipientPhone: l.phone, contactName: l.name || '', message: m.trim() }, 'Text sent to ' + (l.name || l.phone) + '.'); },
     addNote() { const l = this.sel; const note = window.prompt('Note for this seller:'); if (!note || !note.trim()) return; this.post(`/api/v1/leads/${l.id}/touchpoints`, { contactMethod: 'OTHER', direction: 'OUTBOUND', notes: note.trim() }, 'Note added.'); },
     convert() {
       const l = this.sel; if (!l.address) { this.notice = 'Add a property address to this lead before converting it.'; return; }
@@ -217,4 +232,5 @@ export default {
 .sl-timeline li { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; font-size: 12px; color: #13213a; } .sl-timeline b { display: block; } .sl-timeline small { color: #4a5a75; } .sl-timeline em { font-style: normal; font-size: 11px; color: #4a5a75; white-space: nowrap; }
 .sl-tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; } .sl-tasks li { display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; font-size: 12.5px; color: #13213a; } .sl-tasks em { font-style: normal; color: #c42e2a; font-weight: 700; font-size: 11.5px; }
 @media (max-width: 1400px) { .sl-main { grid-template-columns: minmax(240px, .9fr) minmax(0, 2fr); } .sl-right { grid-column: span 2; display: grid; grid-template-columns: 1fr 1fr; } .sl-btns { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.sl-period { width: auto; padding: 5px 10px; font-size: 12.5px; margin-right: 8px; }
 </style>

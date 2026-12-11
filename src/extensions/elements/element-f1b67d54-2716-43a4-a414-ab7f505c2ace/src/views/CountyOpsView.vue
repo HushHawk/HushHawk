@@ -83,8 +83,8 @@
           <div class="co-health">
             <div class="co-ring" :style="{ '--pct': (k.sourceHealth || 0) + '%' }"><b>{{ k.sourceHealth != null ? k.sourceHealth + '%' : '—' }}</b><small>{{ k.sourceHealth >= 95 ? 'Healthy' : k.sourceHealth != null ? 'Check' : 'No scan yet' }}</small></div>
             <ul class="cx-list">
-              <li><span class="cx-up"><HhIcon name="check" /></span>Successful Checks <b class="co-r">{{ last ? last.checked : 0 }}</b></li>
-              <li><span class="cx-gold"><HhIcon name="alert" /></span>Not on County Roll <b class="co-r">{{ last ? last.notOnRoll : 0 }}</b></li>
+              <li><span class="cx-up"><HhIcon name="check" /></span>Successful Scans <b class="co-r">{{ last ? last.checked : 0 }}</b></li>
+              <li><span class="cx-gold"><HhIcon name="alert" /></span>Completed w/ Warnings (not on roll) <b class="co-r">{{ last ? last.notOnRoll : 0 }}</b></li>
               <li><span class="cx-down"><HhIcon name="x" /></span>Failed / Errors <b class="co-r">{{ last ? last.failedCount : 0 }}</b></li>
               <li><span class="cx-muted"><HhIcon name="dot" /></span>New Signals Found <b class="co-r">{{ last ? last.eventsCreated : 0 }}</b></li>
             </ul>
@@ -201,5 +201,6 @@ export default {
 .co-health .cx-list li { font-size: 12.5px; } .co-r { margin-left: auto; color: #fff; }
 .co-bar { display: inline-block; width: 80px; height: 8px; border-radius: 999px; background: #e3e9f3; overflow: hidden; vertical-align: middle; } .co-bar i { display: block; height: 100%; background: #2a6fc9; }
 .co-send { display: flex; align-items: center; gap: 10px; color: #fff; font-weight: 700; } .co-send .cx-btn { flex: 1; padding: 13px; font-size: 14px; }
+@media (max-width: 1700px) { .co-bottom { grid-template-columns: 1fr; } .co-rightcol { display: grid; grid-template-columns: 1fr 1fr; } .co-rightcol .co-send { grid-column: 1 / -1; } .co-scan-row { grid-template-columns: 1fr 1fr; } .co-scan-row > :first-child { grid-row: span 2; } }
 @media (max-width: 1400px) { .co-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .co-cat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .co-health { grid-template-columns: 1fr; } }
 </style>

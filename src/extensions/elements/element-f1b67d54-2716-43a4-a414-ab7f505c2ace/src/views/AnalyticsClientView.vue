@@ -4,7 +4,8 @@
       <span class="cx-title-ico"><HhIcon name="barChart" /></span>
       <div><h1>Analytics</h1><p>Executive performance · profitability · source quality · pipeline</p></div>
       <div class="cx-title-actions">
-        <select v-model="range" class="cx-input"><option value="12">Last 12 months</option><option value="6">Last 6 months</option><option value="3">Last 3 months</option></select>
+        <label class="an-f"><HhIcon name="calendar" /> Date Range<select v-model="range" class="cx-input"><option value="ytd">Year to date</option><option value="12">Last 12 months</option><option value="6">Last 6 months</option><option value="3">Last 3 months</option></select></label>
+        <label class="an-f"><HhIcon name="mapPin" /> Market<select v-model="market" class="cx-input"><option value="">All Markets</option><option v-for="m in markets" :key="m">{{ m }}</option></select></label>
         <label class="an-toggle"><input v-model="realOnly" type="checkbox" /> Hide system / auto senders</label>
         <button class="cx-btn" @click="exportCsv"><HhIcon name="download" /> Export</button>
       </div>
@@ -14,13 +15,41 @@
       <div v-for="k in kpis" :key="k.l" class="cx-panel an-kpi" :class="k.c"><HhIcon :name="k.i" :size="30" /><div><span>{{ k.l }}</span><strong>{{ k.v }}</strong><small>{{ k.s }}</small></div></div>
     </div>
 
+    <div class="cx-panel an-exec">
+      <div class="an-goal">
+        <div class="an-ring" :style="{ '--p': goalPct }"><b>{{ goal ? goalPct + '%' : '—' }}</b></div>
+        <div><span>Annual Goal Progress</span><strong>{{ closedYtd.length }} <small>of</small> <input v-model.number="goalInput" type="number" min="1" class="an-goal-in" placeholder="goal" :title="goalNote || 'Closed-deal goal for this year, shared with the team'" @change="saveGoal" /></strong><small>Closed deals in {{ new Date().getFullYear() }}</small></div>
+      </div>
+      <div class="an-exec-title"><HhIcon name="pen" :size="22" /><div><b>Executive Summary</b><small>Key operational &amp; profitability metrics</small></div></div>
+      <div v-for="m in execStrip" :key="m.l" class="an-exec-m"><HhIcon :name="m.i" :size="24" /><div><span>{{ m.l }}</span><strong>{{ m.v }}</strong><small>{{ m.s }}</small></div></div>
+    </div>
+
     <div class="an-row">
-      <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="barChart" /></span><div><h3>Monthly Leads vs. Under Contract</h3></div></div>
-        <div class="an-chart"><div v-for="m in months" :key="m.k" class="an-col"><div class="an-bars"><i :style="{ height: (m.leads / maxM) * 100 + '%' }"><em v-if="m.leads">{{ m.leads }}</em></i><i class="g" :style="{ height: (m.uc / maxM) * 100 + '%' }"></i></div><small>{{ m.l }}</small></div></div>
-        <div class="an-legend"><span><i></i> Leads</span><span><i class="g"></i> Under contract</span></div></div>
+      <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="barChart" /></span><div><h3>{{ monthView === 'goal' ? 'Monthly Closed Deals: Actual vs. Goal' : 'Monthly Leads vs. Under Contract' }}</h3></div>
+        <div class="cx-head-right"><select v-model="monthView" class="cx-input an-mini"><option value="leads">Leads vs. contract</option><option value="goal">Closed vs. goal</option></select></div></div>
+        <div v-if="monthView === 'goal'" class="an-chart"><div v-for="m in closedMonths" :key="m.k" class="an-col"><div class="an-bars"><i :style="{ height: (m.n / maxC) * 100 + '%' }"><em v-if="m.n">{{ m.n }}</em></i><i class="y" :style="{ height: (monthlyGoal / maxC) * 100 + '%' }"></i></div><small>{{ m.l }}</small></div></div>
+        <p v-if="monthView === 'goal' && !goal" class="cx-muted an-note">Set the annual goal above to draw the monthly target (goal ÷ 12).</p>
+        <div v-if="monthView !== 'goal'" class="an-chart"><div v-for="m in months" :key="m.k" class="an-col"><div class="an-bars"><i :style="{ height: (m.leads / maxM) * 100 + '%' }"><em v-if="m.leads">{{ m.leads }}</em></i><i class="g" :style="{ height: (m.uc / maxM) * 100 + '%' }"></i></div><small>{{ m.l }}</small></div></div>
+        <div v-if="monthView === 'goal'" class="an-legend"><span><i></i> Actual (closed deals)</span><span><i class="y"></i> Goal (monthly target {{ monthlyGoal ? monthlyGoal.toFixed(1) : '—' }})</span></div>
+        <div v-else class="an-legend"><span><i></i> Leads</span><span><i class="g"></i> Under contract</span></div></div>
       <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="filter" /></span><div><h3>Lead-to-Contract-to-Close Funnel</h3></div></div>
         <div class="an-funnel"><div v-for="(f, i) in funnel" :key="f.label" class="an-f" :style="{ width: 100 - i * 7 + '%' }"><b>{{ f.value }}</b><span>{{ f.label }}</span></div></div>
         <div class="an-rates"><span>Lead → Contract <b>{{ pct(stage(3), stage(0)) }}</b></span><span>Contract → Close <b>{{ pct(stage(5), stage(3)) }}</b></span><span class="hi">Overall <b>{{ pct(stage(5), stage(0)) }}</b></span></div></div>
+    </div>
+
+    <div class="an-row3">
+      <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="barChart" /></span><div><h3>Quarterly Performance: Revenue</h3><p>{{ new Date().getFullYear() }} · by closing date</p></div></div>
+        <div class="an-chart an-q"><div v-for="q in quarters" :key="q.l" class="an-col"><div class="an-bars"><i :style="{ height: (q.actual / maxQ) * 100 + '%' }"><em v-if="q.actual">{{ short(q.actual) }}</em></i><i class="y" :style="{ height: (q.proj / maxQ) * 100 + '%' }"><em v-if="q.proj">{{ short(q.proj) }}</em></i></div><small>{{ q.l }}</small></div></div>
+        <div class="an-legend"><span><i></i> Actual (closed)</span><span><i class="y"></i> Projected (pipeline)</span></div>
+        <p v-if="!quarters.some(q => q.actual || q.proj)" class="cx-muted an-note">No assignment fees with a closing date this year yet. Add fees and closing dates in Contracts.</p></div>
+      <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="mapPin" /></span><div><h3>County / Market Performance</h3><p>By city on each lead and contract</p></div></div>
+        <table class="cx-table light"><thead><tr><th>Market</th><th>Leads</th><th>Contracts</th><th>Closed</th><th>Revenue</th><th>Conv.</th></tr></thead>
+          <tbody><tr v-for="z in areas" :key="z.k"><td><b>{{ z.k }}</b></td><td>{{ z.n }}</td><td>{{ z.uc }}</td><td>{{ z.closed }}</td><td>{{ money(z.rev) }}</td><td>{{ pct(z.uc, z.n) }}</td></tr><tr v-if="!areas.length"><td colspan="6" class="cx-muted">No leads with a city yet.</td></tr></tbody></table></div>
+      <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="layers" /></span><div><h3>Pillar / Signal Performance</h3></div></div>
+        <table class="cx-table light"><thead><tr><th>Signal</th><th>Records</th><th>Share</th></tr></thead>
+          <tbody><tr v-for="p in pillars" :key="p.code"><td><b>{{ p.name }}</b></td><td>{{ p.count }}</td><td>{{ pct(p.count, pillarTotal) }}</td></tr><tr v-if="!pillars.length"><td colspan="3" class="cx-muted">No county signals recorded yet.</td></tr></tbody>
+          <tfoot v-if="pillars.length"><tr><td>Total</td><td>{{ pillarTotal }}</td><td>100%</td></tr></tfoot></table>
+        <button class="cx-btn sm an-more" @click="go('/county-data')">County Data <HhIcon name="arrowRight" /></button></div>
     </div>
 
     <div class="an-row3">
@@ -37,6 +66,30 @@
     </div>
 
     <div class="an-row">
+      <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="pieChart" /></span><div><h3>Revenue Mix (by contract type)</h3></div></div>
+        <div class="an-mix"><div class="an-donut" :style="{ background: mixDonut }"><strong>{{ money(mixTotal) }}</strong><small>{{ mixByFee ? 'Fees' : 'Contract value' }}</small></div>
+          <ul><li v-for="(m, i) in mix" :key="m.k"><i :style="{ background: colors[i % colors.length] }"></i>{{ m.k }}<b>{{ money(m.v) }}</b><small>{{ pct(m.v, mixTotal) }}</small></li><li v-if="!mix.length" class="cx-muted">No contracts yet.</li></ul></div></div>
+      <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="target" /></span><div><h3>Forecast &amp; Pipeline Confidence</h3></div></div>
+        <div class="an-fc">
+          <div><HhIcon name="calendarCheck" :size="30" /><span>Forecastable deals</span><strong>{{ pct(deals.filter(d => d.closingDate).length, deals.length) }}</strong><small>{{ deals.filter(d => d.closingDate).length }} of {{ deals.length }} have a closing date</small></div>
+          <div><HhIcon name="layers" :size="30" /><span>Pipeline Coverage</span><strong>{{ goal ? ((closedYtd.length + openDeals.length) / goal).toFixed(1) + '×' : '—' }}</strong><small>{{ goal ? '(closed ' + closedYtd.length + ' + open ' + openDeals.length + ') ÷ goal ' + goal : 'Set an annual goal above' }}</small></div>
+        </div></div>
+    </div>
+
+    <div class="an-row an-pl">
+      <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="dollar" /></span><div><h3>Profit &amp; EBITDA ({{ new Date().getFullYear() }})</h3></div></div>
+        <div class="an-plk"><div><span>Closed fee revenue</span><strong>{{ money(revYtd) }}</strong><small>{{ closedYtd.length }} closed deal(s)</small></div><div><span>Expenses</span><strong>{{ expErr ? '—' : money(expTotal) }}</strong><small>{{ money(expMarketing) }} marketing</small></div>
+          <div class="hi"><span>EBITDA</span><strong :class="revYtd - expTotal < 0 ? 'neg' : ''">{{ expErr ? '—' : money(revYtd - expTotal) }}</strong><small>revenue − expenses entered</small></div><div><span>Margin</span><strong>{{ expErr || !revYtd ? '—' : Math.round(((revYtd - expTotal) / revYtd) * 100) + '%' }}</strong><small>of closed fees</small></div></div>
+        <p class="cx-muted an-note">{{ expErr || 'EBITDA here is closed assignment fees minus the expenses recorded on the right (before interest, taxes, depreciation and amortization).' }}</p></div>
+      <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="receipt" /></span><div><h3>Company Expenses</h3></div><div class="cx-head-right"><button class="cx-btn sm gold" :disabled="!!expErr && !expErr.includes('Could not')" @click="ef = ef ? null : newExpense()"><HhIcon :name="ef ? 'x' : 'plus'" /> {{ ef ? 'Cancel' : 'Add Expense' }}</button></div></div>
+        <form v-if="ef" class="an-ef" @submit.prevent="addExpense"><input v-model="ef.spentOn" type="date" class="cx-input" required /><select v-model="ef.category" class="cx-input"><option v-for="c in expCats" :key="c">{{ c }}</option></select><input v-model="ef.amount" class="cx-input" inputmode="decimal" placeholder="Amount $" required /><input v-model="ef.source" class="cx-input" placeholder="Campaign / source" /><input v-model="ef.vendor" class="cx-input" placeholder="Vendor" /><button class="cx-btn gold sm" :disabled="expBusy"><HhIcon name="save" /> Save</button></form>
+        <table class="cx-table light an-exp"><thead><tr><th>Date</th><th>Category</th><th>Source / Vendor</th><th>Amount</th><th></th></tr></thead>
+          <tbody><tr v-for="x in expenses.slice(0, 6)" :key="x.id"><td>{{ x.spentOn }}</td><td>{{ x.category }}</td><td>{{ [x.source, x.vendor].filter(Boolean).join(' · ') || '—' }}</td><td>{{ money(x.amount) }}</td><td><button class="cx-btn sm" :disabled="expBusy" title="Delete" @click="delExpense(x)"><HhIcon name="trash" /></button></td></tr>
+            <tr v-if="!expenses.length"><td colspan="5" class="cx-muted">{{ expErr || 'No expenses recorded this year. Add marketing spend, payroll, software and other costs to see EBITDA.' }}</td></tr></tbody></table>
+        <p v-if="expenses.length > 6" class="cx-muted an-note">{{ expenses.length - 6 }} more this year. Export CSV includes them all.</p></div>
+    </div>
+
+    <div class="an-row">
       <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="coins" /></span><div><h3>Deals &amp; Pipeline</h3></div></div>
         <table class="cx-table light"><thead><tr><th>Deal</th><th>Status</th><th>Purchase</th><th>Assignment Fee</th><th>Closing</th></tr></thead>
           <tbody><tr v-for="d in deals" :key="d.id"><td><b>{{ d.address }}</b><small class="an-sub">{{ d.code }}</small></td><td><span class="cx-chip green">{{ d.status }}</span></td><td>{{ money(d.buyPrice) }}</td><td>{{ d.fee ? money(d.fee) : '—' }}</td><td>{{ d.closingDate || 'Not set' }}</td></tr><tr v-if="!deals.length"><td colspan="5" class="cx-muted">No deals yet.</td></tr></tbody></table></div>
@@ -50,20 +103,66 @@
 export default {
   name: 'AnalyticsClientView',
   emits: ['navigate'],
-  data: () => ({ allLeads: [], tasks: [], deals: [], funnel: [], kp: {}, range: '12', realOnly: true, colors: ['#1d5ead', '#d6a446', '#1d9a55', '#7d55d8', '#d9473f', '#0f9bb5'] }),
+  data: () => ({ allLeads: [], tasks: [], allDeals: [], funnel: [], kp: {}, range: 'ytd', market: '', monthView: 'goal', realOnly: true, pillars: [], goalNote: '', expenses: [], expErr: '', ef: null, expBusy: false, goal: Number(localStorage.getItem('hh_annual_goal')) || 0, goalInput: Number(localStorage.getItem('hh_annual_goal')) || null, colors: ['#1d5ead', '#d6a446', '#1d9a55', '#7d55d8', '#d9473f', '#0f9bb5'] }),
   computed: {
-    leads() { const from = new Date(); from.setMonth(from.getMonth() - Number(this.range) + 1, 1); from.setHours(0, 0, 0, 0); return this.allLeads.filter(l => (!this.realOnly || l.leadKind !== 'AUTOMATED') && (!l.date || new Date(l.date + 'T00:00:00') >= from)); },
+    rangeMonths() { return this.range === 'ytd' ? new Date().getMonth() + 1 : Number(this.range); },
+    leads() { const from = new Date(); from.setMonth(from.getMonth() - this.rangeMonths + 1, 1); from.setHours(0, 0, 0, 0); return this.allLeads.filter(l => (!this.realOnly || l.leadKind !== 'AUTOMATED') && (!this.market || l.city === this.market) && (!l.date || new Date(l.date + 'T00:00:00') >= from)); },
     isUC() { return l => /contract|closed|won/i.test(l.status); },
     kpis() {
-      const fees = this.deals.reduce((a, d) => a + (Number(d.fee) || 0), 0), pipe = this.deals.reduce((a, d) => a + (Number(d.buyPrice) || 0), 0), uc = this.leads.filter(this.isUC).length;
-      return [{ l: 'Leads', v: this.leads.length, s: 'in the selected range', i: 'inbox', c: 'hi' }, { l: 'Under Contract', v: uc, s: this.pct(uc, this.leads.length) + ' of leads', i: 'fileSign' }, { l: 'Realized Revenue', v: this.money(this.kp.totalRevenue || 0), s: 'closed & disbursed', i: 'dollar' },
-        { l: 'Projected Fees', v: this.money(fees), s: 'assignment fees in pipeline', i: 'trendingUp' }, { l: 'Pipeline Value', v: this.money(pipe), s: this.deals.length + ' deal(s) under contract', i: 'coins' }, { l: 'Avg. Days to Sell', v: this.kp.dispoSpeedDays == null ? '—' : this.kp.dispoSpeedDays, s: 'once a deal closes', i: 'calendar' }];
+      const proj = this.openDeals.reduce((a, d) => a + (Number(d.fee) || 0), 0), rev = this.revYtd, exp = this.expTotal, total = rev + proj, noExp = !!this.expErr;
+      return [{ l: 'Realized Net Profit', v: noExp ? this.money(rev) : this.money(rev - exp), s: noExp ? 'closed fees (expenses not loaded)' : 'closed fees − expenses', i: 'dollar', c: 'hi' },
+        { l: 'Projected Profit', v: this.money(proj), s: 'fees on ' + this.openDeals.length + ' open deal(s)', i: 'trendingUp' },
+        { l: 'Revenue Total', v: this.money(total), s: 'actual + projected', i: 'coins' },
+        { l: 'Expenses Total', v: noExp ? '—' : this.money(exp), s: noExp ? 'needs server update' : this.expenses.length + ' expense(s) this year', i: 'receipt' },
+        { l: 'EBITDA Margin', v: noExp || !rev ? '—' : Math.round(((rev - exp) / rev) * 100) + '%', s: 'net profit ÷ closed revenue', i: 'pieChart' },
+        { l: 'Leads', v: this.leads.length, s: 'in the selected range', i: 'inbox' }];
     },
-    months() {
-      const out = [], now = new Date();
-      for (let i = Number(this.range) - 1; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1), k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), L = this.leads.filter(l => (l.date || '').startsWith(k)); out.push({ k, l: d.toLocaleDateString('en-US', { month: 'short' }), leads: L.length, uc: L.filter(this.isUC).length }); }
+    markets() { return [...new Set([...this.allLeads.map(l => l.city), ...this.allDeals.map(d => d.city)].filter(Boolean))].sort(); },
+    deals() { return this.allDeals.filter(d => !this.market || d.city === this.market); },
+    monthlyGoal() { return this.goal ? this.goal / 12 : 0; },
+    closedMonths() {
+      const out = [], y = new Date().getFullYear();
+      for (let i = 0; i < 12; i++) { const k = y + '-' + String(i + 1).padStart(2, '0'); out.push({ k, l: new Date(y, i, 1).toLocaleDateString('en-US', { month: 'short' }), n: this.closedYtd.filter(d => String(d.closingDate || '').startsWith(k)).length }); }
       return out;
     },
+    maxC() { return Math.max(1, this.monthlyGoal, ...this.closedMonths.map(m => m.n)); },
+    months() {
+      const out = [], now = new Date();
+      for (let i = this.rangeMonths - 1; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1), k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), L = this.leads.filter(l => (l.date || '').startsWith(k)); out.push({ k, l: d.toLocaleDateString('en-US', { month: 'short' }), leads: L.length, uc: L.filter(this.isUC).length }); }
+      return out;
+    },
+    isClosed() { return d => /closed|funded|disburs/i.test(d.status || ''); },
+    expCats: () => ['Marketing', 'Direct Mail', 'Skip Tracing', 'Payroll', 'Commissions', 'Software', 'Office', 'Travel', 'Legal & Title', 'Other'],
+    expTotal() { return this.expenses.reduce((a, x) => a + (Number(x.amount) || 0), 0); },
+    expMarketing() { return this.expenses.filter(x => /marketing|mail|skip/i.test(x.category)).reduce((a, x) => a + (Number(x.amount) || 0), 0); },
+    revYtd() { return this.closedYtd.reduce((a, d) => a + (Number(d.fee) || 0), 0); },
+    closedYtd() { const y = String(new Date().getFullYear()); return this.deals.filter(d => this.isClosed(d) && (!d.closingDate || String(d.closingDate).includes(y))); },
+    openDeals() { return this.deals.filter(d => !this.isClosed(d)); },
+    goalPct() { return this.goal ? Math.min(100, Math.round((this.closedYtd.length / this.goal) * 100)) : 0; },
+    execStrip() {
+      const withFee = this.deals.filter(d => Number(d.fee) > 0), avgFee = withFee.length ? withFee.reduce((a, d) => a + Number(d.fee), 0) / withFee.length : 0;
+      return [{ l: 'Closed Deals', v: this.closedYtd.length, s: 'this year', i: 'handshake' }, { l: 'Avg. Assignment Fee', v: avgFee ? this.money(Math.round(avgFee)) : '—', s: withFee.length + ' deal(s) with a fee', i: 'tag' },
+        { l: 'Avg. Days to Close', v: this.kp.dispoSpeedDays == null ? '—' : this.kp.dispoSpeedDays, s: 'contract to close', i: 'calendar' },
+        { l: 'Cost per Closed Deal', v: this.expErr || !this.closedYtd.length ? '—' : this.money(Math.round(this.expTotal / this.closedYtd.length)), s: 'expenses ÷ closed deals', i: 'coins' },
+        { l: 'Lead → Close Rate', v: this.pct(this.closedYtd.length, this.leads.length), s: 'closed ÷ leads in range', i: 'target' }];
+    },
+    quarters() {
+      const y = new Date().getFullYear(), q = [1, 2, 3, 4].map(n => ({ l: 'Q' + n, actual: 0, proj: 0 }));
+      this.deals.forEach(d => { const dt = d.closingDate && new Date(d.closingDate); if (!dt || isNaN(dt) || dt.getFullYear() !== y) return; const i = Math.floor(dt.getMonth() / 3), f = Number(d.fee) || 0; if (this.isClosed(d)) q[i].actual += f; else q[i].proj += f; });
+      return q;
+    },
+    maxQ() { return Math.max(1, ...this.quarters.map(q => Math.max(q.actual, q.proj))); },
+    areas() {
+      const m = {}, g = k => (m[k] = m[k] || { k, n: 0, uc: 0, closed: 0, rev: 0 });
+      this.leads.forEach(l => { const k = l.city || l.zip; if (!k) return; g(k).n++; if (this.isUC(l)) g(k).uc++; });
+      this.deals.forEach(d => { const k = d.city || d.zip; if (!k || !this.isClosed(d)) return; g(k).closed++; g(k).rev += Number(d.fee) || 0; });
+      return Object.values(m).sort((a, b) => b.rev - a.rev || b.n - a.n).slice(0, 8);
+    },
+    pillarTotal() { return this.pillars.reduce((a, p) => a + (Number(p.count) || 0), 0); },
+    mixByFee() { return this.deals.some(d => Number(d.fee) > 0); },
+    mix() { const m = {}; this.deals.forEach(d => { const k = d.type || 'Other', v = this.mixByFee ? Number(d.fee) || 0 : Number(d.buyPrice) || 0; m[k] = (m[k] || 0) + v; }); return Object.entries(m).map(([k, v]) => ({ k, v })).filter(x => x.v > 0).sort((a, b) => b.v - a.v); },
+    mixTotal() { return this.mix.reduce((a, m) => a + m.v, 0); },
+    mixDonut() { let a = 0; const t = this.mixTotal || 1; return 'radial-gradient(closest-side, #fff 64%, transparent 66% 100%), conic-gradient(' + (this.mix.map((s, i) => { const b = a + (s.v / t) * 100, seg = this.colors[i % this.colors.length] + ' ' + a + '% ' + b + '%'; a = b; return seg; }).join(', ') || '#e3e9f3 0 100%') + ')'; },
     maxM() { return Math.max(1, ...this.months.map(m => m.leads)); },
     sources() { const m = {}; this.leads.forEach(l => { const k = l.source || 'Unknown'; m[k] = m[k] || { k, n: 0, worked: 0, uc: 0 }; m[k].n++; if (!/^new$/i.test(l.status)) m[k].worked++; if (this.isUC(l)) m[k].uc++; }); return Object.values(m).sort((a, b) => b.n - a.n); },
     statuses() { const m = {}; this.leads.forEach(l => { m[l.status || 'Unknown'] = (m[l.status || 'Unknown'] || 0) + 1; }); return Object.entries(m).map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n); },
@@ -79,18 +178,42 @@ export default {
     }
   },
   async mounted() {
+    this.loadTeamGoal();
+    this.loadExpenses();
     const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    const [l, t, c, a] = await Promise.all([J('/api/v1/seller-leads'), J('/api/v1/tasks'), J('/api/v1/contracts'), J('/api/v1/analytics')]);
-    this.allLeads = (l && l.leads) || []; this.tasks = (t && t.tasks) || []; this.deals = (c && c.contracts) || []; this.funnel = (a && a.funnel) || []; this.kp = (a && a.kpis) || {};
+    const [l, t, c, a, o] = await Promise.all([J('/api/v1/seller-leads'), J('/api/v1/tasks'), J('/api/v1/contracts'), J('/api/v1/analytics'), J('/api/v1/dashboard/overview')]);
+    this.pillars = (o && o.liveData && o.liveData.byPillar) || [];
+    this.allLeads = (l && l.leads) || []; this.tasks = (t && t.tasks) || []; this.allDeals = (c && c.contracts) || []; this.funnel = (a && a.funnel) || []; this.kp = (a && a.kpis) || {};
   },
   methods: {
     go(p) { this.$emit('navigate', p); },
+    async loadExpenses() {
+      const r = await fetch('/api/v1/company-expenses?from=' + new Date().getFullYear() + '-01-01').catch(() => null);
+      const j = r ? await r.json().catch(() => ({})) : {};
+      if (r && r.ok) { this.expenses = j.expenses || []; this.expErr = ''; } else this.expErr = r && r.status === 503 ? (j.error || 'Expenses need the latest server update.') : r && r.status === 404 ? 'Expenses need the latest server update to be deployed.' : 'Could not load expenses.';
+    },
+    newExpense() { const d = new Date(); return { spentOn: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), category: 'Marketing', amount: '', source: '', vendor: '' }; },
+    async addExpense() {
+      this.expBusy = true;
+      try { const r = await fetch('/api/v1/company-expenses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.ef) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); this.ef = null; await this.loadExpenses(); } catch (e) { window.alert('Expense not saved: ' + e.message); }
+      this.expBusy = false;
+    },
+    async delExpense(x) {
+      if (!window.confirm('Delete the ' + x.category + ' expense of ' + this.money(x.amount) + ' on ' + x.spentOn + '?')) return;
+      this.expBusy = true;
+      try { const r = await fetch('/api/v1/company-expenses/' + x.id, { method: 'DELETE' }); if (!r.ok) throw new Error('HTTP ' + r.status); await this.loadExpenses(); } catch (e) { window.alert('Not deleted: ' + e.message); }
+      this.expBusy = false;
+    },
+    async loadTeamGoal() { const r = await fetch('/api/v1/team-goal').then(x => (x.ok ? x.json() : null)).catch(() => null); if (r && r.goal && r.goal.deals && r.goal.year === new Date().getFullYear()) { this.goal = r.goal.deals; this.goalInput = r.goal.deals; localStorage.setItem('hh_annual_goal', String(r.goal.deals)); } },
+    async putTeamGoal(g) { const r = await fetch('/api/v1/team-goal', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ year: new Date().getFullYear(), deals: g }) }).catch(() => null); const j = r ? await r.json().catch(() => ({})) : {}; return r && r.ok ? '' : (j.error || 'The shared goal is not on the server yet'); },
+    async saveGoal() { const g = Math.max(0, Math.round(Number(this.goalInput) || 0)); this.goal = g; if (g) localStorage.setItem('hh_annual_goal', String(g)); else localStorage.removeItem('hh_annual_goal'); if (g) { const err = await this.putTeamGoal(g); this.goalNote = err ? err + ' – saved on this computer only.' : 'Shared with the whole team.'; } },
+    short(v) { return v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? '$' + Math.round(v / 1e3) + 'K' : '$' + v; },
     stage(i) { return this.funnel[i] ? this.funnel[i].value : 0; },
     pct(a, b) { return b ? ((a / b) * 100).toFixed(1).replace(/\.0$/, '') + '%' : '0%'; },
     money(v) { v = Number(v) || 0; return v >= 1e6 ? '$' + (v / 1e6).toFixed(2) + 'M' : '$' + v.toLocaleString('en-US'); },
     exportCsv() {
       const cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-      const rows = [['Source', 'Leads', 'Contacted or later', 'Under contract'], ...this.sources.map(s => [s.k, s.n, s.worked, s.uc]), [], ['Month', 'Leads', 'Under contract'], ...this.months.map(m => [m.k, m.leads, m.uc])];
+      const rows = [['Source', 'Leads', 'Contacted or later', 'Under contract'], ...this.sources.map(s => [s.k, s.n, s.worked, s.uc]), [], ['Month', 'Leads', 'Under contract'], ...this.months.map(m => [m.k, m.leads, m.uc]), [], ['Expense date', 'Category', 'Source', 'Vendor', 'Amount'], ...this.expenses.map(x => [x.spentOn, x.category, x.source, x.vendor, x.amount]), [], ['Closed fee revenue YTD', this.revYtd], ['Expenses YTD', this.expTotal], ['EBITDA YTD', this.revYtd - this.expTotal]];
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + rows.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv' })); a.download = 'hushhawk-analytics.csv'; a.click();
     }
   }
@@ -122,4 +245,27 @@ export default {
 .an-ins { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; } .an-ins li { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, .04); border: 1px solid var(--cx-line); }
 .an-ins div { flex: 1; min-width: 0; } .an-ins b { display: block; font-size: 13px; color: #fff; } .an-ins small { font-size: 11.5px; color: var(--cx-sub); } .an-ins .cx-blue { color: #6fb2ff; } .an-ins .cx-btn { white-space: nowrap; }
 @media (max-width: 1700px) { .an-kpis { grid-template-columns: repeat(3, 1fr); } .an-row3 { grid-template-columns: 1fr 1fr; } .an-row3 > :last-child { grid-column: 1 / -1; } .cx-title-actions { flex-wrap: wrap; } }
+
+.an-exec { display: grid; grid-template-columns: auto auto repeat(4, minmax(0, 1fr)); gap: 0; align-items: center; padding: 10px 6px; }
+.an-exec > * { padding: 0 14px; border-left: 1px solid rgba(233, 196, 106, .25); } .an-exec > :first-child { border-left: 0; }
+.an-goal { display: flex; gap: 12px; align-items: center; padding: 8px 14px !important; border-radius: 12px; border: 1px solid rgba(233, 196, 106, .55) !important; background: rgba(233, 196, 106, .06); margin-right: 8px; }
+.an-goal span, .an-exec-m span { display: block; font-size: 12.5px; color: #dbe5f5; font-weight: 600; } .an-goal strong, .an-exec-m strong { display: flex; gap: 6px; align-items: baseline; font-size: 24px; font-weight: 800; color: #fff; line-height: 1.15; } .an-goal strong small { font-size: 13px; color: var(--cx-sub); }
+.an-goal > div > small, .an-exec-m small { display: block; font-size: 11.5px; color: var(--cx-sub); }
+.an-goal-in { width: 64px; padding: 2px 6px; font-size: 20px; font-weight: 800; border-radius: 6px; border: 1px solid rgba(233, 196, 106, .55); background: rgba(8, 22, 46, .8); color: #fff; }
+.an-ring { --p: 0; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(closest-side, #0b1d3d 74%, transparent 76%), conic-gradient(var(--cx-gold) calc(var(--p) * 1%), rgba(255, 255, 255, .12) 0); } .an-ring b { color: #fff; font-size: 15px; }
+.an-exec-title { display: flex; gap: 10px; align-items: center; color: var(--cx-gold); } .an-exec-title b { display: block; color: #fff; font-size: 15px; } .an-exec-title small { color: var(--cx-sub); font-size: 11.5px; }
+.an-exec-m { display: flex; gap: 10px; align-items: center; color: var(--cx-gold); min-width: 0; }
+.an-q .an-bars i.y { background: linear-gradient(180deg, #f1c75b, #c9971f); } .an-legend i.y { background: #e0b03c; }
+.an-note { margin: 6px 0 0; font-size: 12px; }
+.an-more { margin-top: 8px; }
+.an-fc { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .an-fc > div { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 12px; border: 1px solid #dde5f1; background: #f7f9fd; color: #1d5ead; }
+.an-fc span { font-size: 13px; font-weight: 700; color: #13213a; margin-top: 6px; } .an-fc strong { font-size: 30px; font-weight: 800; color: #0c1a33; } .an-fc small { font-size: 12px; color: #4a5a75; }
+@media (max-width: 1700px) { .an-exec { grid-template-columns: auto repeat(4, minmax(0, 1fr)); } .an-exec-title { display: none; } .an-exec > * { padding: 0 10px; } }
+@media (max-width: 1250px) { .an-exec { grid-template-columns: auto repeat(2, minmax(0, 1fr)); row-gap: 12px; } }
+.an-plk { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; } .an-plk > div { padding: 10px; border-radius: 10px; border: 1px solid #dde5f1; background: #f7f9fd; min-width: 0; } .an-plk > div.hi { border-color: #d6a446; background: #fff8e6; }
+.an-plk span { display: block; font-size: 12px; font-weight: 700; color: #33445e; } .an-plk strong { display: block; font-size: 22px; font-weight: 800; color: #0c1a33; } .an-plk strong.neg { color: #b42318; } .an-plk small { font-size: 11px; color: #5b6b86; }
+.an-ef { display: grid; grid-template-columns: 130px 120px 90px 1fr 1fr auto; gap: 6px; margin-bottom: 8px; } .an-ef .cx-input { min-width: 0; padding: 6px 8px; font-size: 12.5px; }
+.an-exp td { padding: 6px 8px; } .an-exp td:last-child { width: 40px; }
+.an-f { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #cfd9ea; } .an-f select { height: 34px; width: auto; padding-top: 0; padding-bottom: 0; line-height: 32px; }
+.an-mini { height: 30px; font-size: 12px; width: auto; padding-top: 0; padding-bottom: 0; line-height: 28px; }
 </style>

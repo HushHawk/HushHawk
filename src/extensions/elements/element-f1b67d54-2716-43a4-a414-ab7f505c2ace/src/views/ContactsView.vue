@@ -398,26 +398,29 @@ export default {
     },
     async quickCall(c) {
       try {
-        await fetch('/api/v1/calls/dispatch', {
+        const r = await fetch('/api/v1/calls/dispatch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone: c.phone, contactName: c.name, type: 'contact' })
         });
-        this.showToast('Twilio Voice Outbound', `Connecting bridge to ${c.name} (${c.phone}). Dispatched.`, 'success');
+        if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.details || j.error || ('HTTP ' + r.status)); }
+        this.showToast('Call Logged', `Call to ${c.name} (${c.phone}) logged. Opening your phone.`, 'success');
+        window.location.href = 'tel:' + String(c.phone || '').replace(/\D/g, '');
       } catch (err) {
-        this.showToast('Outbound Call', `Connecting to ${c.name} (${c.phone}).`, 'info');
+        this.showToast('Call Not Logged', err.message, 'warning');
       }
     },
     async quickSms(c) {
       try {
-        await fetch('/api/v1/outreach-actions/texts/send', {
+        const r = await fetch('/api/v1/outreach-actions/texts/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ recipientPhone: c.phone, contact_name: c.name, message: `Hi ${c.name}, following up regarding your Jacksonville properties.` })
+          body: JSON.stringify({ recipientPhone: c.phone, contactName: c.name, message: `Hi ${c.name}, following up regarding your Jacksonville properties.` })
         });
-        this.showToast('SMS Dispatched', `Live SMS dispatched to ${c.name} at ${c.phone}.`, 'success');
+        if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.details || j.error || ('HTTP ' + r.status)); }
+        this.showToast('Text Sent', `Text sent to ${c.name} at ${c.phone}.`, 'success');
       } catch (err) {
-        this.showToast('SMS Dispatch', `Opening 2-way conversation channel with ${c.name} at ${c.phone}.`, 'info');
+        this.showToast('Text Not Sent', err.message, 'warning');
       }
     },
     resetFilters() {

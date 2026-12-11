@@ -3,7 +3,7 @@
  <!-- Mobile Backdrop -->
  <div v-if="navOpen" class="sidebar-backdrop" @click="navOpen = false"></div>
  <aside class="sidebar">
-  <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu">✕</button>
+  <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu"><HhIcon name="x" /></button>
   <a href="/home" class="brand hh-brand" @click="handleNav('/home', $event)"><img class="hh-brand-logo" src="/images/hushhawk-nexus-logo.png" alt="HushHawk Nexus Properties"></a>
   <HushHawkGroupedNav active-path="/seller-leads" @navigate="(p, e) => handleNav(p, e)" />
   
@@ -530,18 +530,19 @@ async function keepDraft(){
   const lead = selected.value;
   const text = smsDraft.value.trim();
   try {
-    await fetch('/api/v1/outreach-actions/texts/send', {
+    const res = await fetch('/api/v1/outreach-actions/texts/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recipientPhone: lead.phone, contact_name: lead.name, message: text })
+      body: JSON.stringify({ recipientPhone: lead.phone, contactName: lead.name, message: text })
     });
+    if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.details || j.error || ('HTTP ' + res.status)); }
     if (!messages.value) messages.value = [];
     messages.value.push({ body: text, out: true, time: 'Just now' });
-    draftNotice.value = '✓ Dispatched SMS to ' + (lead.phone || lead.name) + ' via Twilio bridge';
+    draftNotice.value = 'Text sent to ' + (lead.phone || lead.name) + '.';
     smsDraft.value = '';
   } catch(e) {
     drafts[selectedId.value]=text;
-    draftNotice.value='Draft saved for this lead';
+    draftNotice.value='Not sent: ' + e.message + ' Draft kept for this lead.';
   }
 }
 const modal=ref(''),modalBox=ref(null),closeButton=ref(null);let previousFocus=null;
@@ -553,29 +554,30 @@ async function openModal(v){if(isEditing.value)return;if(!['add','import','notif
 function closeModal(){modal.value='';nextTick(()=>previousFocus?.focus?.());}
 function modalKeys(e){if(e.key==='Escape'){e.preventDefault();closeModal();}if(e.key==='Tab'){const els=[...modalBox.value.querySelectorAll('button:not([disabled]),a[href],input,select,textarea,[tabindex="0"]')];const first=els[0],last=els[els.length-1],active=wwLib.getFrontDocument().activeElement;if(e.shiftKey&&active===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&active===last){e.preventDefault();first?.focus();}}}
 async function addPreview(){if(isEditing.value||!newLead.name.trim()||!newLead.address.trim()||!/^\d{5}$/.test(newLead.zip))return;const leadPayload={name:newLead.name.trim(),address:newLead.address.trim(),zip:newLead.zip,phone:newLead.phone,email:newLead.email,source:newLead.source,actor:activeUserName.value||'Acquisitions Admin'};try{const res=await fetch('/api/v1/leads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(leadPayload)});if(res.ok){const data=await res.json();liveRows.value.unshift(data);selectedId.value=data.id;}}catch(e){console.error('Lead creation fallback:',e);}closeModal();Object.assign(newLead,{name:'',address:'',zip:'',phone:'',source:'Direct Mail'});}
-async function submitBulkImport(){if(!importDataText.value.trim()||isImporting.value)return;isImporting.value=true;importNotice.value='Ingesting records into PostgreSQL & generating CrownKeys...';try{const res=await fetch('/api/v1/leads/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:importDataText.value,sourceCode:importSourceCode.value,listName:importBatchName.value,actor:activeUserName.value||'Acquisitions Admin'})});const result=await res.json();if(res.ok&&result.success){importNotice.value=`✓ Ingested ${result.count} leads into AWS RDS PostgreSQL with CrownKeys!`;await loadSellerLeads();setTimeout(()=>{closeModal();importDataText.value='';importNotice.value='';},1200);}else{importNotice.value='Error: '+(result.error||'Failed to import');}}catch(e){importNotice.value='Network error: '+e.message;}finally{isImporting.value=false;}}
+async function submitBulkImport(){if(!importDataText.value.trim()||isImporting.value)return;isImporting.value=true;importNotice.value='Ingesting records into PostgreSQL & generating CrownKeys...';try{const res=await fetch('/api/v1/leads/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:importDataText.value,sourceCode:importSourceCode.value,listName:importBatchName.value,actor:activeUserName.value||'Acquisitions Admin'})});const result=await res.json();if(res.ok&&result.success){importNotice.value=`Imported ${result.count} leads.`;await loadSellerLeads();setTimeout(()=>{closeModal();importDataText.value='';importNotice.value='';},1200);}else{importNotice.value='Error: '+(result.error||'Failed to import');}}catch(e){importNotice.value='Network error: '+e.message;}finally{isImporting.value=false;}}
 function addTag(){if(!selected.value||!tagDraft.value.trim())return;if(!selected.value.tags)selected.value.tags=[];if(!selected.value.tags.includes(tagDraft.value.trim()))selected.value.tags.push(tagDraft.value.trim());const r=previewRows.value.find(r=>r.id===selectedId.value);if(r&&!r.tags.includes(tagDraft.value.trim()))r.tags.push(tagDraft.value.trim());closeModal();}
 async function keepEmail(){
   if(isEditing.value||!selected.value)return;
   const lead = selected.value;
   try {
-    await fetch('/api/v1/outreach-actions/emails/send', {
+    const res = await fetch('/api/v1/outreach-actions/emails/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recipientEmail: lead.email, recipient_name: lead.name, subject: emailSubject.value, body: emailDraft.value })
+      body: JSON.stringify({ email: lead.email, recipientName: lead.name, subject: emailSubject.value, body: emailDraft.value })
     });
-    emailNotice.value = '✓ Live email dispatched to ' + (lead.email || lead.name) + ' via SendGrid relay';
+    if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.details || j.error || ('HTTP ' + res.status)); }
+    emailNotice.value = 'Email sent to ' + (lead.email || lead.name) + '.';
     setTimeout(() => { closeModal(); }, 1200);
   } catch(e) {
     drafts['email-'+selectedId.value]={subject:emailSubject.value,body:emailDraft.value};
-    emailNotice.value='Draft kept on this page · not sent';
+    emailNotice.value='Not sent: ' + e.message + ' Draft kept on this page.';
   }
 }
 async function keepOffer(){
   if(isEditing.value||offerMAO.value==null||!selected.value)return;
   const lead = selected.value;
   try {
-    await fetch('/api/v1/deal-analysis', {
+    const res = await fetch('/api/v1/deal-analysis', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -586,14 +588,15 @@ async function keepOffer(){
         notes: `Factor: ${offerValues.factor}%, Assignment Fee: $${offerValues.fee}`
       })
     });
+    if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.details || j.error || ('HTTP ' + res.status)); }
     lead.arv = offerValues.arv;
     lead.repairs = offerValues.repairs;
     lead.mao = offerMAO.value;
-    offerNotice.value = '✓ MAO Offer saved to PostgreSQL Deal Analysis ledger!';
+    offerNotice.value = 'Offer worksheet saved.';
     setTimeout(() => { closeModal(); }, 1200);
   } catch(e) {
     drafts['offer-'+selectedId.value]={...offerValues,mao:offerMAO.value};
-    offerNotice.value='Worksheet kept on this page · no offer sent';
+    offerNotice.value='Not saved: ' + e.message + ' Worksheet kept on this page.';
   }
 }
 return{classicView:typeof window!=='undefined'&&/[?&]classic=1/.test(window.location.search),kindFilter,KIND_LABEL,kindOf,changeKind,uid,isEditing,icons,navigation,navOpen,heroStyle,mode,metrics,tabs,columns,statuses,query,stage,statusFilter,sourceFilter,zipFilter,sortKey,sortAscending,extraFilters,checked,filtered,selected,selectedIndex,photoUrl,photoFailed,availableSources,sourceChart,donutGradient,allChecked,number,money,dateLabel,statusClass,initials,guard,handleNav,resetFilters,setMode,setStage,metricAction,sortBy,selectLead,stepLead,toggleRow,toggleAll,changeStatus,onZip,chooseSource,firstName,messages,smsInput,smsDraft,draftNotice,focusDraft,keepDraft,modal,modalTitle,modalBox,closeButton,openModal,closeModal,modalKeys,newLead,addPreview,sourceNames,tagDraft,addTag,emailSubject,emailDraft,emailNotice,keepEmail,offerValues,offerMAO,offerNotice,keepOffer,rows,isQuickAddOpen,isNotifOpen,currentTime,notifications,unreadCount,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout,importBatchName,importSourceCode,importDataText,importNotice,isImporting,submitBulkImport,isRefreshing,refreshLeads};
@@ -1414,4 +1417,25 @@ return{classicView:typeof window!=='undefined'&&/[?&]classic=1/.test(window.loca
 .badge-source-batchleads{display:inline-flex;align-items:center;gap:4px;background:rgba(139,92,246,0.22);color:#c4b5fd;border:1px solid rgba(139,92,246,0.55);padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.3px;box-shadow:0 0 8px rgba(139,92,246,0.3)}
 .crownkey-badge{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:9.5px;background:#03162c;color:#38bdf8;padding:2px 6px;border-radius:4px;border:1px solid #1e3a5f;word-break:break-all}
 @media(max-width:700px){.seller-app .hero{padding-top:14px;padding-bottom:14px}}
+
+/* Top bar: keep everything on one line at laptop widths */
+.topbar-right > * { flex-shrink: 0; }
+.topbar .btn-gold, .topbar .btn-topbar-properties, .topbar .live-clock { white-space: nowrap; }
+.global-search { min-width: 0; flex: 1 1 auto; }
+.user-identity { max-width: 230px; }
+.user-identity .identity-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.user-identity .identity-text strong, .user-identity .identity-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+@media (max-width: 1500px) {
+  .topbar-right { gap: .6rem; }
+  .live-clock .clock-label { display: none; }
+  .user-identity .identity-text strong, .user-identity .identity-text small { max-width: 120px; }
+}
+@media (max-width: 1300px) {
+  .user-identity .identity-text small { display: none; }
+  .btn-topbar-properties { padding-left: 10px; padding-right: 10px; }
+}
+@media (max-width: 1180px) {
+  .user-identity .identity-text, .user-identity .identity-caret { display: none; }
+  .live-clock { display: none; }
+}
 </style>

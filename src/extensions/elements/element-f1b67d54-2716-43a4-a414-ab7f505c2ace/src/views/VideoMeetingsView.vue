@@ -6,8 +6,8 @@
       <div class="vm-divider"></div>
       <div class="vm-sub">Company Meeting &amp; Collaboration Center</div>
       <div class="vm-actions">
-        <button class="cx-btn gold" @click="startNow"><HhIcon name="video" /> Start Meeting Now</button>
-        <button class="cx-btn" @click="go('/calendar')"><HhIcon name="calendar" /> Schedule Meeting</button>
+        <button class="cx-btn gold" :disabled="zbusy" :title="zoomOn ? 'Starts a Zoom meeting on the company account' : 'Starts a private Jitsi room (no account needed)'" @click="zoomOn ? zoomNow() : startNow()"><HhIcon name="video" /> Start Meeting Now</button>
+        <button class="cx-btn" @click="zoomOn ? openZoomForm() : go('/calendar?new=meeting')"><HhIcon name="calendar" /> Schedule Meeting</button>
         <button class="cx-btn" @click="joinByLink"><HhIcon name="link" /> Join by Link</button>
       </div>
     </div>
@@ -30,16 +30,16 @@
           <span class="cx-ico"><HhIcon name="calendar" /></span><div><h3>{{ tab === 'Upcoming Meetings' ? 'Upcoming Meetings' : tab }} <small class="cx-muted" v-if="tab === 'Upcoming Meetings'">(Next 7 Days)</small></h3></div>
           <div class="cx-head-right" v-if="tab === 'Upcoming Meetings'">
             <span class="vm-range"><HhIcon name="calendar" /> {{ rangeLabel }}</span>
-            <button class="cx-btn gold sm" @click="go('/calendar')"><HhIcon name="plus" /> Schedule Meeting</button>
+            <button class="cx-btn gold sm" @click="zoomOn ? openZoomForm() : go('/calendar?new=meeting')"><HhIcon name="plus" /> Schedule Meeting</button>
           </div>
         </div>
         <template v-if="tab === 'Upcoming Meetings'">
           <div v-if="upcoming.length" class="cx-table-wrap">
             <table class="cx-table light">
-              <thead><tr><th>Date</th><th>Time</th><th>Meeting Title</th><th>Platform</th><th>Host</th><th>Property / Deal</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Date</th><th>Time</th><th>Meeting Title</th><th>Platform</th><th>Host</th><th>Participants</th><th>Property / Deal</th><th>Actions</th></tr></thead>
               <tbody>
                 <tr v-for="m in upcoming" :key="m.id" :class="{ sel: selected && selected.id === m.id }" @click="selected = m">
-                  <td>{{ m.dayLabel }}</td><td>{{ m.time }}</td><td><b>{{ m.title }}</b></td><td>{{ m.platform }}</td><td>{{ m.rep || '—' }}</td>
+                  <td>{{ m.dayLabel }}</td><td>{{ m.time }}</td><td><b>{{ m.title }}</b></td><td>{{ m.platform }}</td><td>{{ m.rep || '—' }}</td><td><HhIcon name="users" /> {{ people(m) }}</td>
                   <td><span class="vm-pill">{{ m.address || 'Company' }}</span></td>
                   <td><button class="cx-btn green sm" :disabled="!m.link" :title="m.link ? 'Open the meeting link' : 'No meeting link on this appointment'" @click.stop="open(m.link)"><HhIcon name="play" /> Join</button></td>
                 </tr>
@@ -48,8 +48,22 @@
           </div>
           <div v-else class="cx-empty">{{ loaded ? 'No meetings in the next 7 days. Use Schedule Meeting to add one.' : 'Loading…' }}</div>
         </template>
-        <div v-else-if="tab === 'Settings'" class="cx-empty">Connect a meeting platform to create links automatically and bring recordings in. <b>Jitsi Meet</b> works now with no account.</div>
-        <div v-else class="cx-empty">Meeting history, recordings and transcripts appear here once a meeting platform is connected.</div>
+        <div v-else-if="tab === 'Settings'" class="vm-settings">
+          <dl><dt>Zoom</dt><dd><span class="cx-chip" :class="zoomOn ? 'green' : 'yellow'">{{ zoomOn ? 'Connected' : 'Not connected' }}</span> <small v-if="!zoomOn && caps.zoom" class="cx-muted">{{ caps.zoom.offline ? 'Available after the latest server update is deployed.' : 'Set ' + caps.zoom.missing.join(', ') + ' on the server.' }}</small></dd>
+            <dt>AI summaries</dt><dd><span class="cx-chip" :class="aiOn ? 'green' : 'yellow'">{{ aiOn ? caps.ai.provider : 'Not connected' }}</span> <small v-if="!aiOn" class="cx-muted">{{ caps.ai && caps.ai.offline ? 'Available after the latest server update is deployed.' : 'Set GEMINI_API_KEY or OPENAI_API_KEY on the server.' }}</small></dd>
+            <dt>Jitsi Meet</dt><dd><span class="cx-chip green">Works now</span> <small class="cx-muted">No account needed.</small></dd></dl>
+          <p class="cx-muted">With Zoom connected, Start Meeting Now and Schedule Meeting create real Zoom meetings, cloud recordings are turned on, and recordings and transcripts show below.</p></div>
+        <template v-else-if="tab === 'Meeting History'">
+          <div v-if="past.length" class="cx-table-wrap"><table class="cx-table light"><thead><tr><th>Date</th><th>Time</th><th>Meeting Title</th><th>Platform</th><th>Host</th><th>Property / Deal</th></tr></thead>
+            <tbody><tr v-for="m in past" :key="'p' + m.id" :class="{ sel: selected && selected.id === m.id }" @click="selected = m"><td>{{ m.dayLabel }}</td><td>{{ m.time }}</td><td><b>{{ m.title }}</b></td><td>{{ m.platform }}</td><td>{{ m.rep || '—' }}</td><td><span class="vm-pill">{{ m.address || 'Company' }}</span></td></tr></tbody></table></div>
+          <div v-else class="cx-empty">No past meetings yet.</div>
+        </template>
+        <template v-else>
+          <div v-if="recs.length" class="cx-table-wrap"><table class="cx-table light"><thead><tr><th>Date</th><th>Meeting</th><th>Length</th><th>Files</th><th>Actions</th></tr></thead>
+            <tbody><tr v-for="r in recs" :key="r.uuid"><td>{{ fmtDay(r.start) }}</td><td><b>{{ r.topic }}</b></td><td>{{ r.duration }} min</td><td>{{ r.files.length }}{{ r.hasTranscript ? ' · transcript' : '' }}</td>
+              <td class="vm-racts"><button class="cx-btn sm" :disabled="!r.shareUrl" @click="open(r.shareUrl)"><HhIcon name="play" /> Watch</button><button class="cx-btn sm" :disabled="!r.hasTranscript || zbusy" @click="viewTranscript(r)"><HhIcon name="file" /> Transcript</button><button class="cx-btn gold sm" :disabled="!r.hasTranscript || !aiOn || zbusy" :title="!aiOn ? 'Needs an AI key on the server' : !r.hasTranscript ? 'No transcript for this recording' : 'Summarize with HawkAI'" @click="summarize(r)"><HhIcon name="sparkles" /> Summarize</button></td></tr></tbody></table></div>
+          <div v-else class="cx-empty">{{ zoomOn ? (recsLoaded ? 'No Zoom cloud recordings in the last 30 days.' : 'Loading recordings…') : 'Recordings appear here once Zoom is connected.' }}</div>
+        </template>
       </div>
 
       <div class="vm-right">
@@ -70,10 +84,12 @@
               <li><span><HhIcon name="users" /> Attendees:</span><b>{{ selected.contactName || '—' }}</b></li>
               <li><span><HhIcon name="edit" /> Agenda:</span><b>{{ selected.notes || '—' }}</b></li>
             </ul>
+            <div class="vm-devs"><span><HhIcon name="video" /> Camera: <b :class="dev.cam === 'Ready' ? 'cx-up' : dev.cam === 'Not checked' ? '' : 'cx-down'">{{ dev.cam }}</b></span><span><HhIcon name="mic" /> Mic: <b :class="dev.mic === 'Ready' ? 'cx-up' : dev.mic === 'Not checked' ? '' : 'cx-down'">{{ dev.mic }}</b></span><button class="cx-btn sm" @click="checkDevices">Test camera &amp; mic</button></div>
             <div class="vm-detail-actions">
               <button class="cx-btn green" :disabled="!selected.link" @click="open(selected.link)"><HhIcon name="play" /> Open Meeting Link</button>
               <button class="cx-btn" @click="go('/tasks')"><HhIcon name="checkSquare" /> Create Tasks</button>
               <button class="cx-btn" @click="go('/calendar')"><HhIcon name="calendar" /> Add to Calendar</button>
+              <a class="cx-btn" :href="inviteHref(selected)"><HhIcon name="send" /> Send Invite</a>
             </div>
           </template>
           <div v-else class="cx-empty">Select a meeting to see its details.</div>
@@ -84,39 +100,62 @@
     <div class="cx-row vm-bottom">
       <div class="cx-panel light">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="play" /></span><div><h3>Meeting History &amp; Recordings</h3></div></div>
-        <div class="cx-tabs"><button class="on">All Meetings ({{ past.length }})</button><button>Recordings (0)</button><button>Transcripts (0)</button><button>Action Items (0)</button></div>
-        <ul v-if="past.length" class="cx-list vm-history"><li v-for="m in past" :key="'h' + m.id"><span class="cx-muted">{{ m.dayLabel }}</span><b>{{ m.title }}</b><span class="cx-chip gray">{{ m.completed ? 'Completed' : 'Held' }}</span></li></ul>
+        <div class="cx-tabs"><button v-for="h in ['All Meetings', 'Recordings', 'Transcripts', 'Action Items']" :key="h" :class="{ on: htab === h }" @click="htab = h">{{ h }} ({{ { 'All Meetings': past.length, Recordings: recs.length, Transcripts: recs.filter(r => r.hasTranscript).length, 'Action Items': actions.length }[h] }})</button></div>
+        <ul v-if="htab === 'Recordings' && recs.length" class="cx-list vm-history"><li v-for="r in recs" :key="'r' + r.uuid"><span class="cx-muted">{{ fmtDay(r.start) }}</span><b>{{ r.topic }}</b><button class="cx-btn sm" :disabled="!r.shareUrl" @click="open(r.shareUrl)"><HhIcon name="play" /> Watch</button></li></ul>
+        <ul v-else-if="htab === 'Transcripts' && recs.some(r => r.hasTranscript)" class="cx-list vm-history"><li v-for="r in recs.filter(x => x.hasTranscript)" :key="'t' + r.uuid"><span class="cx-muted">{{ fmtDay(r.start) }}</span><b>{{ r.topic }}</b><button class="cx-btn sm" :disabled="zbusy" @click="viewTranscript(r)"><HhIcon name="file" /> Open</button></li></ul>
+        <ul v-else-if="htab === 'Action Items' && actions.length" class="cx-list vm-history"><li v-for="(a, i) in actions" :key="'a' + i"><HhIcon name="checkSquare" class="cx-gold" /><b>{{ a }}</b></li></ul>
+        <div v-else-if="htab !== 'All Meetings'" class="cx-empty">{{ htab === 'Action Items' ? 'No action items yet. Summarize a recorded meeting to pull them out.' : zoomOn ? 'No ' + htab.toLowerCase() + ' in the last 30 days.' : 'No ' + htab.toLowerCase() + ' yet. They appear here once Zoom is connected.' }}</div>
+        <ul v-else-if="past.length" class="cx-list vm-history"><li v-for="m in past" :key="'h' + m.id"><span class="cx-muted">{{ m.dayLabel }}</span><b>{{ m.title }}</b><span class="cx-chip gray">{{ m.completed ? 'Completed' : 'Held' }}</span></li></ul>
         <div v-else class="cx-empty">No past meetings yet.</div>
+        <button class="cx-btn sm vm-full" @click="tab = 'Meeting History'; $el.scrollIntoView({ behavior: 'smooth' })">View Full Meeting History <HhIcon name="arrowRight" /></button>
       </div>
       <div class="cx-panel light">
         <div class="cx-head"><img class="vm-hawk" src="/icons/brand/hushhawk-emblem.svg" alt=""><div><h3>HawkAI™ Meeting Intelligence</h3></div><div class="cx-head-right"><span class="cx-chip gray">Auto Summary &amp; Action Items</span></div></div>
-        <div class="cx-empty">Summaries, key decisions and action items are created from meeting recordings.<br>Connect Zoom, Google Meet or Teams recordings and an AI account to turn this on.</div>
+        <div v-if="summary" class="vm-summary"><b>{{ summary.topic }}</b><small class="cx-muted">{{ fmtDay(summary.start) }}</small><pre>{{ summary.summary }}</pre></div>
+        <div v-else class="cx-empty">{{ zoomOn && aiOn ? 'Pick a recording with a transcript and press Summarize.' : 'Summaries, key decisions and action items are created from meeting recordings. Needs ' + [zoomOn ? '' : 'Zoom', aiOn ? '' : 'an AI key'].filter(Boolean).join(' and ') + ' on the server.' }}</div>
       </div>
       <div class="cx-panel light">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="star" /></span><div><h3>Action Items</h3></div></div>
-        <div class="cx-empty">No action items yet.</div>
-        <button class="cx-btn gold block" style="margin-top:10px" @click="go('/tasks')"><HhIcon name="check" /> Create Tasks from Meeting</button>
+        <ul v-if="actions.length" class="cx-list vm-history"><li v-for="(a, i) in actions" :key="'ai' + i"><HhIcon name="dot" class="cx-gold" /><span>{{ a }}</span></li></ul>
+        <div v-else class="cx-empty">No action items yet.</div>
+        <button class="cx-btn gold block" style="margin-top:10px" :disabled="zbusy" @click="actions.length ? createTasks() : go('/tasks')"><HhIcon name="check" /> {{ actions.length ? 'Create ' + actions.length + ' Tasks from Meeting' : 'Open Tasks' }}</button>
+        <p v-if="znote" class="vm-note">{{ znote }}</p>
       </div>
+    </div>
+    <div v-if="zf" class="vm-modal" @click.self="zf = null">
+      <form class="cx-panel vm-form" @submit.prevent="createZoom">
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="video" /></span><div><h3>Schedule Zoom Meeting</h3></div><div class="cx-head-right"><button type="button" class="cx-btn sm" @click="zf = null"><HhIcon name="x" /></button></div></div>
+        <label class="cx-field">Topic<input v-model="zf.topic" required placeholder="Seller call – 9102 San Jose Blvd" /></label>
+        <div class="vm-two"><label class="cx-field">Date<input v-model="zf.date" type="date" required /></label><label class="cx-field">Time<input v-model="zf.time" type="time" required /></label></div>
+        <div class="vm-two"><label class="cx-field">Length (minutes)<input v-model.number="zf.durationMinutes" type="number" min="15" step="15" /></label><label class="cx-field">Contact<input v-model="zf.contactName" /></label></div>
+        <label class="cx-field">Agenda<input v-model="zf.agenda" /></label>
+        <button class="cx-btn gold" :disabled="zbusy"><HhIcon name="save" /> {{ zbusy ? 'Creating…' : 'Create Meeting' }}</button>
+      </form>
+    </div>
+    <div v-if="transcript" class="vm-modal" @click.self="transcript = null">
+      <div class="cx-panel vm-form wide"><div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>{{ transcript.topic }}</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="transcript = null"><HhIcon name="x" /></button></div></div><pre class="vm-transcript">{{ transcript.text }}</pre></div>
     </div>
   </div>
 </template>
 
 <script>
+import { loadCaps } from './integrationCaps.js';
 export default {
   name: 'VideoMeetingsView',
   data() {
     return {
-      loaded: false, events: [], selected: null, tab: 'Upcoming Meetings',
+      loaded: false, events: [], selected: null, dev: { cam: 'Not checked', mic: 'Not checked' }, tab: 'Upcoming Meetings', htab: 'All Meetings',
+      caps: {}, recs: [], recsLoaded: false, zf: null, zbusy: false, znote: '', transcript: null, summary: null, actions: [],
       tabs: ['Upcoming Meetings', 'Meeting History', 'Recordings & Notes', 'Settings'],
       platforms: [
         { name: 'Zoom', icon: 'video', primary: true, badge: 'Primary', badgeClass: 'gold', note: 'Not connected yet', url: 'https://zoom.us/start' },
-        { name: 'Google Meet', icon: 'dot', note: 'Opens Google Meet', url: 'https://meet.google.com/new' },
-        { name: 'GoTo Meeting', icon: 'dot', note: 'Opens GoTo Meeting', url: 'https://meet.goto.com/' },
-        { name: 'Microsoft Teams', icon: 'dot', note: 'Opens Microsoft Teams', url: 'https://teams.microsoft.com/' },
-        { name: 'Cisco Webex', icon: 'dot', note: 'Opens Webex', url: 'https://web.webex.com/' },
-        { name: 'RingCentral®', icon: 'dot', note: 'Opens RingCentral', url: 'https://v.ringcentral.com/' },
+        { name: 'Google Meet', icon: 'video', note: 'Opens Google Meet', url: 'https://meet.google.com/new' },
+        { name: 'GoTo Meeting', icon: 'globe', note: 'Opens GoTo Meeting', url: 'https://meet.goto.com/' },
+        { name: 'Microsoft Teams', icon: 'users', note: 'Opens Microsoft Teams', url: 'https://teams.microsoft.com/' },
+        { name: 'Cisco Webex', icon: 'signal', note: 'Opens Webex', url: 'https://web.webex.com/' },
+        { name: 'RingCentral®', icon: 'phone', note: 'Opens RingCentral', url: 'https://v.ringcentral.com/' },
         { name: 'Slack Huddles', icon: 'message', note: 'Opens Slack', url: 'https://app.slack.com/' },
-        { name: 'Jitsi Meet', icon: 'loader', badge: 'Works now', badgeClass: 'green', note: 'Starts a private room right away, no account needed', jitsi: true },
+        { name: 'Jitsi Meet', icon: 'shield', badge: 'Works now', badgeClass: 'green', note: 'Starts a private room right away, no account needed', jitsi: true },
         { name: 'HushHawk Meeting Room™', icon: 'emblem', dark: true, badge: 'Planned', badgeClass: 'blue', note: 'Planned' }
       ]
     };
@@ -134,16 +173,30 @@ export default {
     startOfToday() { const d = new Date(); d.setHours(0, 0, 0, 0); return d; },
     upcoming() { const end = new Date(this.startOfToday.getTime() + 7 * 86400000); return this.normalized.filter(m => m.when >= this.startOfToday && m.when < end); },
     today() { const end = new Date(this.startOfToday.getTime() + 86400000); return this.normalized.filter(m => m.when >= this.startOfToday && m.when < end); },
+    zoomOn() { return Boolean(this.caps.zoom && this.caps.zoom.configured); },
+    aiOn() { return Boolean(this.caps.ai && this.caps.ai.configured); },
     past() { return this.normalized.filter(m => m.when < this.startOfToday).slice(-6).reverse(); },
     todayLabel() { return new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }); },
     rangeLabel() { const s = this.startOfToday, e = new Date(s.getTime() + 6 * 86400000); const f = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); return `${f(s)} – ${f(e)}, ${e.getFullYear()}`; }
   },
   async mounted() {
+    this.loadCaps();
     try { const r = await fetch('/api/v1/calendar'); if (r.ok) this.events = (await r.json()).events || []; } catch (e) { /* empty state */ }
     this.loaded = true;
     this.selected = this.upcoming[0] || null;
   },
   methods: {
+    people(m) { const n = String(m.contactName || '').split(/,|;| and /).map(x => x.trim()).filter(Boolean).length; return n + (m.rep ? 1 : 0) || '—'; },
+    inviteHref(m) {
+      const body = [m.title, (m.dayLabel || '') + ' ' + (m.time || ''), m.link ? 'Join: ' + m.link : '', m.address ? 'Property: ' + m.address : '', m.notes ? 'Agenda: ' + m.notes : ''].filter(Boolean).join('\n');
+      return 'mailto:' + encodeURIComponent(m.contactEmail || '') + '?subject=' + encodeURIComponent('Meeting invite: ' + m.title) + '&body=' + encodeURIComponent(body);
+    },
+    async checkDevices() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { this.dev = { cam: 'Not supported', mic: 'Not supported' }; return; }
+      const test = async c => { try { const st = await navigator.mediaDevices.getUserMedia(c); st.getTracks().forEach(t => t.stop()); return 'Ready'; } catch (e) { return /NotFound/.test(e.name) ? 'Not found' : 'Blocked'; } };
+      this.dev = { cam: 'Checking…', mic: 'Checking…' };
+      this.dev = { cam: await test({ video: true }), mic: await test({ audio: true }) };
+    },
     go(path, e) { if (e) e.preventDefault(); if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
     open(url) { if (url && /^https?:\/\//.test(url)) window.open(url, '_blank', 'noopener'); },
     startNow() {
@@ -151,7 +204,46 @@ export default {
       this.open(`https://meet.jit.si/HushHawk-${id}`);
     },
     joinByLink() { const url = window.prompt('Paste the meeting link (Zoom, Google Meet, Teams, Webex, Jitsi…):'); if (url && /^https:\/\//i.test(url.trim())) this.open(url.trim()); },
-    pick(p) { if (p.jitsi) this.startNow(); else if (p.url) this.open(p.url); }
+    pick(p) { if (p.name === 'Zoom' && this.zoomOn) this.zoomNow(); else if (p.jitsi) this.startNow(); else if (p.url) this.open(p.url); },
+    fmtDay(v) { const d = new Date(v); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); },
+    async api(url, opts) { const r = await fetch(url, opts); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; },
+    async loadCaps() {
+      this.caps = await loadCaps();
+      const z = this.platforms.find(p => p.name === 'Zoom');
+      if (this.zoomOn) { z.badge = 'Connected'; z.badgeClass = 'green'; z.note = 'Starts a Zoom meeting on the company account'; this.loadRecs(); } else { z.note = 'Not connected yet – opens zoom.us'; }
+    },
+    async loadRecs() { try { this.recs = (await this.api('/api/v1/meetings/zoom/recordings')).recordings || []; } catch (e) { this.znote = 'Zoom recordings: ' + e.message; } this.recsLoaded = true; },
+    async zoomNow() {
+      this.zbusy = true; this.znote = '';
+      const w = window.open('', '_blank');
+      try { const j = await this.api('/api/v1/meetings/zoom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic: 'HushHawk meeting' }) }); if (w) w.location.href = j.meeting.startUrl; else this.open(j.meeting.startUrl); this.znote = 'Zoom meeting started. Join link: ' + j.meeting.joinUrl; } catch (e) { if (w) w.close(); this.znote = 'Zoom: ' + e.message; }
+      this.zbusy = false;
+    },
+    openZoomForm() { const d = new Date(Date.now() + 864e5); this.zf = { topic: '', date: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), time: '10:00', durationMinutes: 30, contactName: '', agenda: '' }; },
+    async createZoom() {
+      const f = this.zf, [h, m] = f.time.split(':').map(Number), time = (h % 12 || 12) + ':' + String(m).padStart(2, '0') + ' ' + (h < 12 ? 'AM' : 'PM');
+      this.zbusy = true; this.znote = '';
+      try { await this.api('/api/v1/meetings/zoom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...f, time, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) }); this.zf = null; this.znote = 'Zoom meeting created and added to the calendar.'; const r = await fetch('/api/v1/calendar'); if (r.ok) this.events = (await r.json()).events || []; } catch (e) { this.znote = 'Zoom: ' + e.message; }
+      this.zbusy = false;
+    },
+    async viewTranscript(r) { this.zbusy = true; try { this.transcript = await this.api('/api/v1/meetings/zoom/transcript?uuid=' + encodeURIComponent(r.uuid)); } catch (e) { this.znote = 'Transcript: ' + e.message; } this.zbusy = false; },
+    async summarize(r) {
+      this.zbusy = true; this.znote = 'HawkAI is reading the transcript…';
+      try {
+        this.summary = await this.api('/api/v1/meetings/zoom/summary', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ uuid: r.uuid }) });
+        const part = (this.summary.summary.split(/action items:?/i)[1] || '');
+        this.actions = part.split(/\n/).map(l => l.replace(/^[\s*•\-\d.)]+/, '').trim()).filter(l => l && !/^none stated/i.test(l)).slice(0, 15);
+        this.znote = '';
+      } catch (e) { this.znote = 'Summary: ' + e.message; }
+      this.zbusy = false;
+    },
+    async createTasks() {
+      if (!window.confirm('Create ' + this.actions.length + ' tasks from "' + (this.summary ? this.summary.topic : 'this meeting') + '"?')) return;
+      this.zbusy = true; let n = 0;
+      for (const a of this.actions) { try { await this.api('/api/v1/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: a.slice(0, 200), category: 'Meeting', priority: 'Medium' }) }); n++; } catch (e) { this.znote = 'Stopped: ' + e.message; break; } }
+      if (n) this.znote = n + ' task' + (n === 1 ? '' : 's') + ' created.';
+      this.zbusy = false;
+    }
   }
 };
 </script>
@@ -193,4 +285,12 @@ export default {
 .vm-history li { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; }
 .vm-hawk { width: 34px; height: 34px; }
 @media (max-width: 1300px) { .vm-platforms { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.cx-head-right .cx-chip { white-space: normal; text-align: center; line-height: 1.2; }
+.vm-modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(3, 10, 24, .65); backdrop-filter: blur(3px); }
+.vm-form { width: 460px; max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; } .vm-form.wide { width: min(780px, 92vw); } .vm-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.vm-transcript, .vm-summary pre { margin: 0; white-space: pre-wrap; font: 13px/1.5 'Plus Jakarta Sans', sans-serif; color: #13213a; background: #fff; border-radius: 10px; padding: 12px; max-height: 60vh; overflow: auto; }
+.vm-summary { display: flex; flex-direction: column; gap: 4px; } .vm-summary pre { max-height: 260px; border: 1px solid #dde5f1; }
+.vm-racts { display: flex; gap: 6px; flex-wrap: wrap; } .vm-note { margin: 8px 0 0; font-size: 12.5px; color: #6b4f0e; word-break: break-all; }
+.vm-settings dl { display: grid; grid-template-columns: 130px 1fr; gap: 8px 12px; margin: 0 0 10px; color: #13213a; font-size: 13.5px; } .vm-settings dt { font-weight: 800; } .vm-settings dd { margin: 0; }
+.vm-devs { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 8px 0; font-size: 12.5px; } .vm-full { margin-top: 8px; }
 </style>

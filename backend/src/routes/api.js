@@ -10,7 +10,8 @@ import { GraphService } from '../services/graphService.js';
 import { ComplianceService } from '../services/complianceService.js';
 import { CrmService } from '../services/crmService.js';
 import { PodioService } from '../services/podioService.js';
-import { processAdminAIQuery, getMissingDataAudit, SYSTEM_SECTIONS } from '../services/aiService.js';
+import { processAdminAIQuery, getMissingDataAudit, SYSTEM_SECTIONS, callGenerativeLLM } from '../services/aiService.js';
+import { ESign, Ocr, CalendarSync, Zoom, integrationCapabilities } from '../services/integrationHub.js';
 import { LeadImportService } from '../services/leadImportService.js';
 import { StorageService } from '../services/storageService.js';
 import { DirectMailTrackerService } from '../services/directMailTrackerService.js';
@@ -156,10 +157,11 @@ apiRouter.get('/properties/:id/owner', async (req, res) => {
         const { rows: [p] } = await pool.query('SELECT property_id, metadata FROM core.properties WHERE property_id = $1', [req.params.id]);
         if (!p) return res.status(404).json({ error: 'Property not found' });
         const { rows: people } = await pool.query(
-            `SELECT DISTINCT ON (pe.person_id) pe.person_id, pe.full_name, pe.primary_phone, pe.primary_email, pe.phones, pe.emails, pe.mailing_address, l.created_at AS linked_at
+            `SELECT DISTINCT ON (pe.person_id) pe.person_id, pe.full_name, pe.primary_phone, pe.primary_email, pe.phones, pe.emails, pe.mailing_address, to_jsonb(pe)->'metadata'->'relatives' AS relatives, l.created_at AS linked_at
              FROM core.leads l JOIN core.people pe ON pe.person_id = l.person_id WHERE l.property_id = $1 ORDER BY pe.person_id, l.created_at`, [p.property_id]);
         const contacts = people.map(r => ({
             personId: r.person_id, name: r.full_name, mailing: r.mailing_address || null,
+            relatives: (Array.isArray(r.relatives) ? r.relatives : []).map(x => (typeof x === 'string' ? { name: x } : { name: x && (x.name || x.full_name), relation: x && (x.relation || x.relationship), phone: x && (x.phone || (Array.isArray(x.phones) ? x.phones[0] : null)) })).filter(x => x.name),
             phones: [...new Set([r.primary_phone, ...(Array.isArray(r.phones) ? r.phones.map(x => x && (x.formatted || x.raw || x.number || x)) : [])].filter(v => typeof v === 'string' && v.trim()))],
             emails: [...new Set([r.primary_email, ...(Array.isArray(r.emails) ? r.emails.map(x => x && (x.address || x.email || x)) : [])].filter(v => typeof v === 'string' && v.includes('@')))]
         }));
@@ -2169,7 +2171,7 @@ apiRouter.get('/tasks', async (req, res) => {
         try {
             const { rows } = await pool.query(`
                 SELECT t.task_id, t.title, t.due_date, t.status, t.owner_id, t.category, t.priority,
-                       t.is_completed, t.due_time, t.linked_entity_type, t.linked_entity_id, t.created_at,
+                       t.is_completed, t.due_time, t.linked_entity_type, t.linked_entity_id, t.created_at, t.completed_at,
                        p.address_line1 as property_address, p.city as property_city, p.parcel_raw,
                        pe.full_name as rep_name
                 FROM core.tasks t
@@ -2205,6 +2207,9 @@ apiRouter.get('/tasks', async (req, res) => {
                         parcel: parcelNumber,
                         assignee: assignee,
                         repInitials: initials,
+                        dueOn: r.due_date ? new Date(r.due_date).toISOString().slice(0, 10) : null,
+                        dueTime: r.due_time || null,
+                        completedAt: r.completed_at || null,
                         created_at: r.created_at
                     };
                 });
@@ -2244,15 +2249,30 @@ apiRouter.post('/tasks', async (req, res) => {
 apiRouter.patch('/tasks/:id', async (req, res) => {
     try {
         const { id } = req.params;
-        const { done, status, is_completed } = req.body || {};
-        const isDone = done !== undefined ? Boolean(done) : (is_completed !== undefined ? Boolean(is_completed) : (status === 'COMPLETED' || status === 'Done'));
-        const newStatus = isDone ? 'COMPLETED' : (['PENDING', 'IN_PROGRESS', 'CANCELLED'].includes(status) ? status : 'PENDING');
-        const { rows: [r] } = await pool.query(
-            `UPDATE core.tasks SET is_completed = $1, status = $2, completed_at = CASE WHEN $1 THEN NOW() ELSE NULL END WHERE task_id::text = $3 RETURNING *`,
-            [isDone, newStatus, id]);
-        if (!r) return res.status(404).json({ error: 'Task not found' });
-        await audit(pool, { actor: actorName(req), action: 'TASK_STATUS_UPDATED', entityType: 'TASK', entityId: r.task_id, diff: { status: r.status } });
-        res.json({ id: r.task_id, task_id: r.task_id, title: r.title, status: r.status, is_completed: r.is_completed, done: r.is_completed });
+        const { done, status, is_completed, assignee } = req.body || {};
+        const statusGiven = done !== undefined || is_completed !== undefined || status !== undefined;
+        let r;
+        if (statusGiven) {
+            const isDone = done !== undefined ? Boolean(done) : (is_completed !== undefined ? Boolean(is_completed) : (status === 'COMPLETED' || status === 'Done'));
+            const newStatus = isDone ? 'COMPLETED' : (['PENDING', 'IN_PROGRESS', 'WAITING', 'REVIEW', 'CANCELLED'].includes(status) ? status : 'PENDING');
+            ({ rows: [r] } = await pool.query(
+                `UPDATE core.tasks SET is_completed = $1, status = $2, completed_at = CASE WHEN $1 THEN NOW() ELSE NULL END WHERE task_id::text = $3 RETURNING *`,
+                [isDone, newStatus, id]));
+            if (!r) return res.status(404).json({ error: 'Task not found' });
+            await audit(pool, { actor: actorName(req), action: 'TASK_STATUS_UPDATED', entityType: 'TASK', entityId: r.task_id, diff: { status: r.status } });
+        }
+        let assigneeName;
+        if (assignee !== undefined) {
+            const name = String(assignee || '').trim();
+            if (!name) return res.status(400).json({ error: 'Assignee name is required' });
+            const { rows: people } = await pool.query(`SELECT full_name FROM core.people WHERE lower(full_name) = lower($1) LIMIT 1`, [name]);
+            const ownerId = people.length ? people[0].full_name : name; assigneeName = ownerId;
+            ({ rows: [r] } = await pool.query(`UPDATE core.tasks SET owner_id = $1 WHERE task_id::text = $2 RETURNING *`, [ownerId, id]));
+            if (!r) return res.status(404).json({ error: 'Task not found' });
+            await audit(pool, { actor: actorName(req), action: 'TASK_ASSIGNED', entityType: 'TASK', entityId: r.task_id, diff: { assignee: assigneeName || null } });
+        }
+        if (!r) return res.status(400).json({ error: 'Nothing to update' });
+        res.json({ id: r.task_id, task_id: r.task_id, title: r.title, status: r.status, is_completed: r.is_completed, done: r.is_completed, ...(assignee !== undefined ? { assignee: assigneeName || null } : {}) });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -3114,8 +3134,13 @@ apiRouter.get('/contracts', async (req, res) => {
                     WHEN milestone_index = 11 THEN 'status-closed'
                     ELSE 'status-escrow'
                 END as "statusClass",
-                milestone_index as "milestoneIndex"
-            FROM crm.deal_funnel 
+                milestone_index as "milestoneIndex",
+                NULLIF(email, '') as "sellerEmail",
+                to_jsonb(d) -> 'signature' as signature,
+                to_jsonb(d) ->> 'inspection_date' as "inspectionDate",
+                to_jsonb(d) ->> 'assigned_to' as "assignedTo",
+                COALESCE(to_jsonb(d) -> 'offers', '[]'::jsonb) as offers
+            FROM crm.deal_funnel d
             WHERE milestone_index >= 4
             ORDER BY milestone_index DESC, created_at DESC
         `);
@@ -3360,6 +3385,23 @@ apiRouter.post('/contacts', async (req, res) => {
             ['sel-' + crypto.randomUUID(), String(name).trim(), phone || null, email || null, property || null, company || null, type || null, tags, notes || null]);
         await audit(pool, { actor: actorName(req), action: 'CONTACT_CREATED', entityType: 'CONTACT', entityId: crypto.randomUUID(), diff: { contactId: row.id, name } });
         res.status(201).json(contactDto(row));
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+apiRouter.patch('/contacts/:id', async (req, res) => {
+    try {
+        const b = req.body || {}, cols = { name: 'seller_name', company: 'company', type: 'contact_type', phone: 'phone', email: 'email', property: 'property_address', notes: 'notes' };
+        const sets = [], vals = [req.params.id];
+        if ('name' in b && !String(b.name || '').trim()) return res.status(400).json({ error: 'Name is required' });
+        for (const [k, col] of Object.entries(cols)) if (k in b) { vals.push(b[k] == null ? null : String(b[k]).trim() || null); sets.push(`${col} = $${vals.length}`); }
+        if ('tagsInput' in b) { vals.push(Array.isArray(b.tagsInput) ? b.tagsInput : String(b.tagsInput || '').split(',').map(t => t.trim()).filter(Boolean)); sets.push(`tags = $${vals.length}`); }
+        if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+        const { rows: [row] } = await pool.query(`UPDATE crm.seller_contacts SET ${sets.join(', ')}, updated_at = now() WHERE id = $1 RETURNING *`, vals);
+        if (!row) return res.status(404).json({ error: 'Contact not found' });
+        await audit(pool, { actor: actorName(req), action: 'CONTACT_UPDATED', entityType: 'CONTACT', entityId: crypto.randomUUID(), diff: { contactId: row.id, fields: Object.keys(b) } });
+        res.json(contactDto(row));
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -4660,6 +4702,14 @@ function describeDay(isoDate) {
     return { dayNum: String(d), month: MONTH_NAMES[m - 1].toUpperCase(), dateString: `${DAY_NAMES[weekday]}, ${MONTH_NAMES[m - 1]} ${d}` };
 }
 
+/** Repeat rule for a calendar event: { freq: daily|weekly|biweekly|monthly, until: YYYY-MM-DD|null } or null. */
+function cleanRepeat(r) {
+    if (!r || !r.freq) return null;
+    if (!['daily', 'weekly', 'biweekly', 'monthly'].includes(r.freq)) return new Error('Repeat must be daily, weekly, biweekly or monthly.');
+    if (r.until && !/^\d{4}-\d{2}-\d{2}$/.test(String(r.until))) return new Error('Repeat "until" must be YYYY-MM-DD.');
+    return { freq: r.freq, until: r.until || null };
+}
+
 apiRouter.get('/calendar', (req, res) => {
     const events = [...db.data.crm.calendar_events].sort((a, b) => `${a.date} ${a.sortTime || ''}`.localeCompare(`${b.date} ${b.sortTime || ''}`));
     res.json({ total: events.length, events });
@@ -4667,7 +4717,9 @@ apiRouter.get('/calendar', (req, res) => {
 
 apiRouter.post('/calendar', (req, res) => {
     try {
-        const { title, type, date, time, address, rep, notes, contactName, phone, lockbox, parcelId } = req.body || {};
+        const { title, type, date, time, address, rep, notes, contactName, phone, lockbox, parcelId, repeat } = req.body || {};
+        const repeatRule = cleanRepeat(repeat);
+        if (repeatRule instanceof Error) return res.status(400).json({ error: repeatRule.message });
         if (!title || !String(title).trim()) return res.status(400).json({ error: 'Title is required' });
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return res.status(400).json({ error: 'A date in YYYY-MM-DD format is required' });
         if (Number.isNaN(Date.parse(`${date}T00:00:00Z`))) return res.status(400).json({ error: 'That date is not valid' });
@@ -4676,7 +4728,7 @@ apiRouter.post('/calendar', (req, res) => {
         const event = {
             id: crypto.randomUUID(), date, ...describeDay(date), time: String(time).trim(), title: String(title).trim(),
             address: address || '', parcelId: parcelId || '', type: type || '', rep: rep || actorName(req), contactName: contactName || '',
-            phone: phone || '', lockbox: lockbox || '', notes: notes || '', completed: false, created_by: actorName(req), created_at: new Date().toISOString()
+            phone: phone || '', lockbox: lockbox || '', notes: notes || '', repeat: repeatRule, completed: false, created_by: actorName(req), created_at: new Date().toISOString()
         };
         db.data.crm.calendar_events.unshift(event);
         db.persist();
@@ -4692,6 +4744,11 @@ apiRouter.patch('/calendar/events/:id', (req, res) => {
     if (!event) return res.status(404).json({ error: 'Appointment not found' });
     for (const key of ['title', 'time', 'address', 'rep', 'notes', 'contactName', 'phone', 'lockbox', 'type', 'completed']) {
         if (req.body && key in req.body) event[key] = req.body[key];
+    }
+    if (req.body && 'repeat' in req.body) {
+        const rule = cleanRepeat(req.body.repeat);
+        if (rule instanceof Error) return res.status(400).json({ error: rule.message });
+        event.repeat = rule;
     }
     if (req.body?.date) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(req.body.date)) return res.status(400).json({ error: 'A date in YYYY-MM-DD format is required' });
@@ -5053,9 +5110,309 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
 const SETTINGS_SECTIONS = ['general', 'underwriting'];
 const configured = (...names) => names.every(n => Boolean(process.env[n]));
 
+// ============================================================================
+// Outside-account connectors (e-signature, OCR, calendar sync, Zoom, AI summaries).
+// Each answers 503 with the missing server settings until its credentials are set.
+// ============================================================================
+const sendHttpError = (res, err) => res.status(err?.status || 500).json({ ok: false, error: err?.message || 'Request failed.' });
+
+apiRouter.get('/integration-capabilities', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(integrationCapabilities());
+});
+
+apiRouter.post('/esign/send', async (req, res) => {
+    try {
+        const { contractId, title, subject, message, signers, files } = req.body || {};
+        const contract = contractId ? (await pool.query('SELECT id, address, city FROM crm.deal_funnel WHERE id = $1', [contractId])).rows[0] : null;
+        if (contractId && !contract) return res.status(404).json({ ok: false, error: 'Contract not found.' });
+        const result = await ESign.send({ title: title || (contract && `Contract – ${contract.address}`), subject, message, signers, files });
+        if (contract) await saveContractSignature(contract.id, { ...result, sentBy: actorName(req) });
+        db.logAudit({ actor: actorName(req), action: 'ESIGN_SENT', entityType: 'CONTRACT', entityId: contractId || result.requestId, redactedDiff: { requestId: result.requestId, signers: (result.signers || []).length } });
+        res.status(201).json({ ok: true, signature: result });
+    } catch (err) { sendHttpError(res, err); }
+});
+
+apiRouter.get('/esign/:requestId/status', async (req, res) => {
+    try {
+        const result = await ESign.status(req.params.requestId);
+        const { rows: [contract] } = await pool.query("SELECT id, to_jsonb(d) -> 'signature' AS signature FROM crm.deal_funnel d WHERE to_jsonb(d) -> 'signature' ->> 'requestId' = $1", [req.params.requestId]);
+        if (contract) await saveContractSignature(contract.id, { ...(contract.signature || {}), ...result });
+        res.json({ ok: true, signature: result });
+    } catch (err) { sendHttpError(res, err); }
+});
+
+apiRouter.post('/ocr/scan', async (req, res) => {
+    try {
+        const { base64, contentType, name } = req.body || {};
+        const result = await Ocr.scan({ base64, contentType });
+        db.logAudit({ actor: actorName(req), action: 'OCR_SCANNED', entityType: 'DOCUMENT', entityId: crypto.randomUUID(), redactedDiff: { name: name || null, lines: result.lineCount } });
+        res.json({ ok: true, name: name || null, ...result });
+    } catch (err) { sendHttpError(res, err); }
+});
+
+async function requireAdminSession(req) {
+    const session = await getAuthenticatedSession(req);
+    if (!session) throw new HttpError(401, 'Sign in again to continue.');
+    if (!session.user.isAdmin) throw new HttpError(403, 'Only an administrator can connect or disconnect the company calendar.');
+    return session.user;
+}
+
+apiRouter.get('/calendar-sync/status', async (req, res) => {
+    try { res.set('Cache-Control', 'no-store'); res.json({ ok: true, providers: await CalendarSync.status() }); } catch (err) { sendHttpError(res, err); }
+});
+
+apiRouter.get('/calendar-sync/:provider/connect-url', async (req, res) => {
+    try {
+        const user = await requireAdminSession(req);
+        res.json({ ok: true, url: await CalendarSync.startUrl(req.params.provider, user.name || user.email || actorName(req)) });
+    } catch (err) { sendHttpError(res, err); }
+});
+
+apiRouter.get('/calendar-sync/:provider/callback', async (req, res) => {
+    try {
+        if (req.query.error) throw new HttpError(400, String(req.query.error_description || req.query.error).slice(0, 200));
+        const out = await CalendarSync.finish(req.params.provider, { code: String(req.query.code || ''), state: String(req.query.state || '') });
+        db.logAudit({ actor: out.actor || 'Calendar sign-in', action: 'CALENDAR_CONNECTED', entityType: 'INTEGRATION', entityId: req.params.provider, redactedDiff: { provider: req.params.provider } });
+        res.redirect(302, `/calendar?synced=${encodeURIComponent(out.provider)}`);
+    } catch (err) {
+        res.redirect(302, `/calendar?sync_error=${encodeURIComponent(err.message)}`);
+    }
+});
+
+apiRouter.post('/calendar-sync/:provider/disconnect', async (req, res) => {
+    try {
+        await requireAdminSession(req);
+        const out = await CalendarSync.disconnect(req.params.provider);
+        db.logAudit({ actor: actorName(req), action: 'CALENDAR_DISCONNECTED', entityType: 'INTEGRATION', entityId: req.params.provider, redactedDiff: {} });
+        res.json({ ok: true, ...out });
+    } catch (err) { sendHttpError(res, err); }
+});
+
+apiRouter.get('/calendar-sync/:provider/events', async (req, res) => {
+    try { res.json({ ok: true, events: await CalendarSync.events(req.params.provider, { from: req.query.from, to: req.query.to }) }); } catch (err) { sendHttpError(res, err); }
+});
+
+apiRouter.post('/calendar-sync/:provider/push', async (req, res) => {
+    try {
+        const ev = db.data.crm.calendar_events.find(e => e.id === req.body?.eventId);
+        if (!ev) return res.status(404).json({ ok: false, error: 'Appointment not found.' });
+        const out = await CalendarSync.push(req.params.provider, ev, req.body?.timeZone);
+        ev.synced = { ...(ev.synced || {}), [req.params.provider]: { externalId: out.externalId, link: out.link, at: new Date().toISOString() } };
+        db.persist();
+        res.json({ ok: true, ...out });
+    } catch (err) { sendHttpError(res, err); }
+});
+
+apiRouter.post('/meetings/zoom', async (req, res) => {
+    try {
+        const { topic, date, time, durationMinutes, agenda, timeZone, contactName, phone, address } = req.body || {};
+        const meeting = await Zoom.create({ topic, date, time, durationMinutes, agenda, timeZone });
+        let event = null;
+        if (date && time) {
+            event = {
+                id: crypto.randomUUID(), date, ...describeDay(date), time: String(time).trim(), title: String(topic).trim(), address: address || '', parcelId: '', type: 'Video Meeting',
+                rep: actorName(req), contactName: contactName || '', phone: phone || '', lockbox: '', notes: [agenda, `Zoom: ${meeting.joinUrl}`].filter(Boolean).join('\n'),
+                meetingUrl: meeting.joinUrl, zoomMeetingId: meeting.id, completed: false, created_by: actorName(req), created_at: new Date().toISOString()
+            };
+            db.data.crm.calendar_events.unshift(event);
+            db.persist();
+        }
+        db.logAudit({ actor: actorName(req), action: 'ZOOM_MEETING_CREATED', entityType: 'MEETING', entityId: meeting.id, redactedDiff: { topic: meeting.topic } });
+        res.status(201).json({ ok: true, meeting, event });
+    } catch (err) { sendHttpError(res, err); }
+});
+
+apiRouter.get('/meetings/zoom/upcoming', async (req, res) => {
+    try { res.json({ ok: true, meetings: await Zoom.upcoming() }); } catch (err) { sendHttpError(res, err); }
+});
+
+apiRouter.get('/meetings/zoom/recordings', async (req, res) => {
+    try { res.json({ ok: true, recordings: await Zoom.recordings({ from: req.query.from, to: req.query.to }) }); } catch (err) { sendHttpError(res, err); }
+});
+
+apiRouter.get('/meetings/zoom/transcript', async (req, res) => {
+    try { res.json({ ok: true, ...(await Zoom.transcript(String(req.query.uuid || ''))) }); } catch (err) { sendHttpError(res, err); }
+});
+
+// HawkAI suggested reply + sentiment for one conversation. Nothing is sent; the rep reviews and sends it.
+apiRouter.post('/communications/suggest-reply', async (req, res) => {
+    try {
+        const caps = integrationCapabilities();
+        if (!caps.ai.configured) throw new HttpError(503, 'Suggested replies need an AI key. Set GEMINI_API_KEY or OPENAI_API_KEY on the server.');
+        const b = req.body || {};
+        const msgs = (Array.isArray(b.messages) ? b.messages : []).slice(-12).map(m => ({ from: m.outgoing ? 'us' : 'them', channel: String(m.kind || ''), text: String(m.text || '').slice(0, 1500) }));
+        if (!msgs.length) throw new HttpError(400, 'No messages in this conversation yet.');
+        const system = 'You help a real-estate acquisitions rep reply to a homeowner or buyer. Reply ONLY with JSON: {"reply": "<a short, friendly, professional reply under 70 words, no placeholders, never promise a price>", "sentiment": "Positive" | "Neutral" | "Negative", "reason": "<one short sentence>"}.';
+        const text = await callGenerativeLLM(system, `Write the next reply to ${String(b.contact || 'the contact').slice(0, 80)}${b.address ? ' about ' + String(b.address).slice(0, 120) : ''}.`, { conversation: msgs }, { timeoutMs: 25000 });
+        if (!text) throw new HttpError(502, 'The AI service did not answer. Check the AI key on the Settings page.');
+        let out;
+        try { out = JSON.parse(String(text).replace(/^```(json)?|```$/gim, '').trim()); } catch { out = { reply: String(text).trim(), sentiment: null, reason: '' }; }
+        res.json({ ok: true, reply: String(out.reply || '').trim(), sentiment: ['Positive', 'Neutral', 'Negative'].includes(out.sentiment) ? out.sentiment : null, reason: out.reason || '' });
+    } catch (err) { sendHttpError(res, err); }
+});
+
+apiRouter.post('/meetings/zoom/summary', async (req, res) => {
+    try {
+        const caps = integrationCapabilities();
+        if (!caps.ai.configured) throw new HttpError(503, 'Meeting summaries need an AI key. Set GEMINI_API_KEY or OPENAI_API_KEY on the server.');
+        const t = await Zoom.transcript(String(req.body?.uuid || ''));
+        if (!t.text.trim()) throw new HttpError(404, 'The transcript is empty.');
+        const system = 'You summarize real-estate acquisition meetings for a wholesaling team. Reply in plain text with three sections: "Summary" (3-5 sentences), "Decisions" (bullets) and "Action items" (bullets, each starting with the owner\'s name if it was said). Use only what the transcript says; write "None stated" when a section has nothing.';
+        const text = await callGenerativeLLM(system, `Summarize the meeting "${t.topic}".`, { transcript: t.text.slice(0, 60000) }, { timeoutMs: 45000 });
+        if (!text) throw new HttpError(502, 'The AI service did not return a summary. Check the AI key on the Settings page.');
+        res.json({ ok: true, topic: t.topic, start: t.start, summary: text });
+    } catch (err) { sendHttpError(res, err); }
+});
+
+
+async function saveContractSignature(id, signature) {
+    try {
+        await pool.query('UPDATE crm.deal_funnel SET signature = $2::jsonb, updated_at = now() WHERE id = $1', [id, JSON.stringify(signature)]);
+    } catch (e) {
+        if (e.code === '42703') throw new HttpError(503, 'The signature request was sent, but the server database needs migration 034 to remember it.');
+        throw e;
+    }
+}
+const needsMigration = (res, e) => (e?.code === '42703' || e?.code === '42P01'
+    ? res.status(503).json({ ok: false, error: 'This needs the latest database update (migration 034). Ask the developer to run it.' })
+    : res.status(e?.status || 500).json({ ok: false, error: e.message }));
+const cleanDate = v => (v && /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : null);
+
+// Contract details that are not part of the funnel stages.
+apiRouter.patch('/contracts/:id/details', async (req, res) => {
+    try {
+        const b = req.body || {};
+        if (b.inspectionDate && !cleanDate(b.inspectionDate)) return res.status(400).json({ ok: false, error: 'Inspection date must be YYYY-MM-DD.' });
+        const { rows: [row] } = await pool.query(
+            `UPDATE crm.deal_funnel SET
+                inspection_date = CASE WHEN $2 THEN $3::date ELSE inspection_date END,
+                assigned_to = CASE WHEN $4 THEN NULLIF($5, '') ELSE assigned_to END,
+                updated_at = now()
+             WHERE id = $1 RETURNING id, inspection_date, assigned_to`,
+            [req.params.id, 'inspectionDate' in b, cleanDate(b.inspectionDate), 'assignedTo' in b, String(b.assignedTo || '').trim().slice(0, 120)]);
+        if (!row) return res.status(404).json({ ok: false, error: 'Contract not found.' });
+        await audit(pool, { actor: actorName(req), action: 'CONTRACT_DETAILS_UPDATED', entityType: 'DEAL', entityId: crypto.randomUUID(), diff: { dealId: row.id, fields: Object.keys(b) } });
+        res.json({ ok: true, id: row.id, inspectionDate: row.inspection_date ? new Date(row.inspection_date).toISOString().slice(0, 10) : null, assignedTo: row.assigned_to });
+    } catch (e) { needsMigration(res, e); }
+});
+
+// Buyer offers on a deal.
+apiRouter.post('/deal-funnel/deals/:id/offers', async (req, res) => {
+    try {
+        const b = req.body || {};
+        const amount = Number(String(b.amount ?? '').replace(/[$,]/g, ''));
+        if (!String(b.buyer || '').trim()) return res.status(400).json({ ok: false, error: 'Buyer name is required.' });
+        if (!(amount > 0)) return res.status(400).json({ ok: false, error: 'Offer amount must be more than 0.' });
+        const offer = {
+            id: crypto.randomUUID(), buyer: String(b.buyer).trim().slice(0, 120), buyerId: b.buyerId || null, amount,
+            emd: Number(String(b.emd ?? '').replace(/[$,]/g, '')) || null, closeDays: Number(b.closeDays) || null,
+            financing: String(b.financing || 'Cash').slice(0, 40), note: String(b.note || '').slice(0, 500),
+            status: 'Pending', receivedAt: new Date().toISOString(), createdBy: actorName(req)
+        };
+        const { rows: [row] } = await pool.query(`UPDATE crm.deal_funnel SET offers = COALESCE(offers, '[]'::jsonb) || $2::jsonb, updated_at = now() WHERE id = $1 RETURNING offers`, [req.params.id, JSON.stringify([offer])]);
+        if (!row) return res.status(404).json({ ok: false, error: 'Deal not found.' });
+        await audit(pool, { actor: actorName(req), action: 'OFFER_RECORDED', entityType: 'DEAL', entityId: crypto.randomUUID(), diff: { dealId: req.params.id, amount } });
+        res.status(201).json({ ok: true, offer, offers: row.offers });
+    } catch (e) { needsMigration(res, e); }
+});
+
+apiRouter.patch('/deal-funnel/deals/:id/offers/:offerId', async (req, res) => {
+    try {
+        const status = String(req.body?.status || '');
+        if (!['Pending', 'Accepted', 'Countered', 'Declined', 'Withdrawn'].includes(status)) return res.status(400).json({ ok: false, error: 'Unknown offer status.' });
+        const { rows: [deal] } = await pool.query('SELECT offers FROM crm.deal_funnel WHERE id = $1', [req.params.id]);
+        if (!deal) return res.status(404).json({ ok: false, error: 'Deal not found.' });
+        const offers = (deal.offers || []).map(o => (o.id === req.params.offerId ? { ...o, status, decidedAt: new Date().toISOString(), decidedBy: actorName(req) } : o));
+        if (!offers.some(o => o.id === req.params.offerId)) return res.status(404).json({ ok: false, error: 'Offer not found.' });
+        await pool.query('UPDATE crm.deal_funnel SET offers = $2::jsonb, updated_at = now() WHERE id = $1', [req.params.id, JSON.stringify(offers)]);
+        res.json({ ok: true, offers });
+    } catch (e) { needsMigration(res, e); }
+});
+
+apiRouter.delete('/deal-funnel/deals/:id/offers/:offerId', async (req, res) => {
+    try {
+        const { rows: [deal] } = await pool.query('SELECT offers FROM crm.deal_funnel WHERE id = $1', [req.params.id]);
+        if (!deal) return res.status(404).json({ ok: false, error: 'Deal not found.' });
+        const offers = (deal.offers || []).filter(o => o.id !== req.params.offerId);
+        await pool.query('UPDATE crm.deal_funnel SET offers = $2::jsonb, updated_at = now() WHERE id = $1', [req.params.id, JSON.stringify(offers)]);
+        res.json({ ok: true, offers });
+    } catch (e) { needsMigration(res, e); }
+});
+
+// Company expenses and marketing spend.
+apiRouter.get('/company-expenses', async (req, res) => {
+    try {
+        const from = cleanDate(req.query.from), to = cleanDate(req.query.to);
+        const { rows } = await pool.query(
+            `SELECT expense_id AS id, TO_CHAR(spent_on, 'YYYY-MM-DD') AS "spentOn", category, amount::float AS amount, source, vendor, note, created_by AS "createdBy"
+             FROM crm.company_expenses WHERE ($1::date IS NULL OR spent_on >= $1) AND ($2::date IS NULL OR spent_on <= $2) ORDER BY spent_on DESC, created_at DESC LIMIT 2000`, [from, to]);
+        res.json({ ok: true, expenses: rows, total: rows.reduce((a, r) => a + r.amount, 0) });
+    } catch (e) { needsMigration(res, e); }
+});
+
+apiRouter.post('/company-expenses', async (req, res) => {
+    try {
+        const b = req.body || {};
+        const amount = Number(String(b.amount ?? '').replace(/[$,]/g, ''));
+        if (!cleanDate(b.spentOn)) return res.status(400).json({ ok: false, error: 'Date must be YYYY-MM-DD.' });
+        if (!String(b.category || '').trim()) return res.status(400).json({ ok: false, error: 'Category is required.' });
+        if (!(amount >= 0) || Number.isNaN(amount)) return res.status(400).json({ ok: false, error: 'Amount must be a number.' });
+        const { rows: [row] } = await pool.query(
+            `INSERT INTO crm.company_expenses (spent_on, category, amount, source, vendor, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)
+             RETURNING expense_id AS id, TO_CHAR(spent_on, 'YYYY-MM-DD') AS "spentOn", category, amount::float AS amount, source, vendor, note`,
+            [b.spentOn, String(b.category).trim().slice(0, 60), amount, String(b.source || '').trim().slice(0, 80) || null, String(b.vendor || '').trim().slice(0, 120) || null, String(b.note || '').slice(0, 500) || null, actorName(req)]);
+        await audit(pool, { actor: actorName(req), action: 'EXPENSE_RECORDED', entityType: 'EXPENSE', entityId: row.id, diff: { amount, category: row.category } });
+        res.status(201).json({ ok: true, expense: row });
+    } catch (e) { needsMigration(res, e); }
+});
+
+apiRouter.delete('/company-expenses/:id', async (req, res) => {
+    try {
+        const { rowCount } = await pool.query('DELETE FROM crm.company_expenses WHERE expense_id::text = $1', [req.params.id]);
+        if (!rowCount) return res.status(404).json({ ok: false, error: 'Expense not found.' });
+        await audit(pool, { actor: actorName(req), action: 'EXPENSE_DELETED', entityType: 'EXPENSE', entityId: req.params.id, diff: {} });
+        res.json({ ok: true });
+    } catch (e) { needsMigration(res, e); }
+});
+
+// Team-wide annual goal (shared by everyone instead of saved per browser).
+apiRouter.get('/team-goal', async (req, res) => {
+    try {
+        const { rows: [row] } = await pool.query("SELECT value, updated_by, updated_at FROM ops.app_settings WHERE key = 'team_goal'");
+        res.json({ ok: true, goal: row?.value || null, updatedBy: row?.updated_by || null, updatedAt: row?.updated_at || null });
+    } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+apiRouter.put('/team-goal', async (req, res) => {
+    try {
+        const session = await getAuthenticatedSession(req);
+        if (!session?.user?.isAdmin) return res.status(403).json({ ok: false, error: 'Only an administrator can change the team goal.' });
+        const b = req.body || {};
+        const goal = { year: Number(b.year) || new Date().getFullYear(), deals: Number(b.deals) || null, revenue: Number(b.revenue) || null };
+        if (!goal.deals && !goal.revenue) return res.status(400).json({ ok: false, error: 'Enter a deals goal or a revenue goal.' });
+        await pool.query(`INSERT INTO ops.app_settings (key, value, updated_by, updated_at) VALUES ('team_goal', $1, $2, now())
+            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`, [JSON.stringify(goal), actorName(req)]);
+        res.json({ ok: true, goal });
+    } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
 async function loadStoredSettings() {
     const { rows } = await pool.query('SELECT key, value FROM ops.app_settings');
     return Object.fromEntries(rows.map(r => [r.key, r.value]));
+}
+
+function extraIntegrationStatuses(mk) {
+    const c = integrationCapabilities();
+    const need = list => `Set ${list.join(', ')}`;
+    return [
+        mk('AI Assistant (HawkAI)', 'sparkles', c.ai.configured, c.ai.provider || 'Configured', need(c.ai.missing), 'HawkAI answers and meeting summaries.', null),
+        mk('Dropbox Sign (E-signature)', 'pen', c.esign.configured, c.esign.testMode ? 'Configured (test mode)' : 'Configured (live)', need(c.esign.missing), 'Send for Signature on Contracts.', null),
+        mk('AWS Textract (Scan & OCR)', 'scan', c.ocr.configured, 'Enabled', need(c.ocr.missing), 'Reads text from scanned documents.', null),
+        mk('Google Calendar', 'calendar', c.google.configured, 'App credentials set', need(c.google.missing), 'Two-way calendar sync.', c.google.configured ? CalendarSync.redirectUri('google') : null),
+        mk('Outlook (Microsoft 365)', 'calendar', c.microsoft.configured, 'App credentials set', need(c.microsoft.missing), 'Two-way calendar sync.', c.microsoft.configured ? CalendarSync.redirectUri('microsoft') : null),
+        mk('Zoom Meetings', 'video', c.zoom.configured, 'Configured', need(c.zoom.missing), 'Create meetings, recordings and transcripts.', null)
+    ];
 }
 
 function integrationStatuses(pgOnline, s3Config) {
@@ -5078,7 +5435,8 @@ function integrationStatuses(pgOnline, s3Config) {
         mk('smrtPhone Webhook', 'phone', configured('PUBLIC_API_URL', 'WEBHOOK_SECRET'), 'Webhook endpoint ready', 'Set PUBLIC_API_URL and WEBHOOK_SECRET',
             'Inbound call and SMS events.', publicWebhookUrl('/api/v1/webhooks/smrtphone')),
         mk('BatchLeads Webhook', 'zap', configured('PUBLIC_API_URL', 'WEBHOOK_SECRET'), 'Webhook endpoint ready', 'Set PUBLIC_API_URL and WEBHOOK_SECRET',
-            'Tag-push lead ingestion.', publicWebhookUrl('/api/v1/integrations/batchleads/webhook'))
+            'Tag-push lead ingestion.', publicWebhookUrl('/api/v1/integrations/batchleads/webhook')),
+        ...extraIntegrationStatuses(mk)
     ];
 }
 
@@ -5146,6 +5504,28 @@ const INTEGRATION_TESTS = {
             return `SMS: ${c.sms.configured ? c.sms.provider : 'not configured'}; Email: ${c.email.configured ? c.email.provider : 'not configured'}.`;
         }
     },
+    ai: {
+        name: 'AI Assistant',
+        run: async () => {
+            if (!integrationCapabilities().ai.configured) throw new Error('GEMINI_API_KEY or OPENAI_API_KEY is not set.');
+            const text = await callGenerativeLLM('Reply with the single word OK.', 'ping', {}, { timeoutMs: 20000 });
+            if (!text) throw new Error('The AI service did not answer. Check the key and model name.');
+            return 'The AI service answered.';
+        }
+    },
+    esign: { name: 'Dropbox Sign', run: () => ESign.test() },
+    ocr: { name: 'AWS Textract', run: () => Ocr.test() },
+    zoom: { name: 'Zoom', run: () => Zoom.test() },
+    calendar: {
+        name: 'Calendar sync',
+        run: async () => {
+            const st = await CalendarSync.status();
+            const on = Object.values(st).filter(p => p.connected);
+            if (!on.length) throw new Error(Object.values(st).some(p => p.configured) ? 'App credentials are set but no calendar is connected yet. Use Connect on the Calendar page.' : 'Set GOOGLE_CLIENT_ID/SECRET or MS_CLIENT_ID/SECRET.');
+            for (const p of Object.keys(st).filter(k => st[k].connected)) await CalendarSync.accessToken(p);
+            return `Connected: ${on.map(p => `${p.label}${p.account ? ` (${p.account})` : ''}`).join(', ')}.`;
+        }
+    },
     webhooks: {
         name: 'Inbound webhooks',
         run: async () => {
@@ -5173,7 +5553,7 @@ apiRouter.post('/integrations/test-all', async (req, res) => {
 
 apiRouter.post('/integrations/test/:name', async (req, res) => {
     const needle = req.params.name.toLowerCase();
-    const alias = { database: 'postgres', rds: 'postgres', vault: 's3', sms: 'carriers', email: 'carriers', carrier: 'carriers', smrtphone: 'webhooks', batchleads: 'webhooks' };
+    const alias = { database: 'postgres', rds: 'postgres', vault: 's3', sms: 'carriers', twilio: 'carriers', email: 'carriers', carrier: 'carriers', smrtphone: 'webhooks', batchleads: 'webhooks', hawkai: 'ai', assistant: 'ai', dropbox: 'esign', signature: 'esign', textract: 'ocr', google: 'calendar', outlook: 'calendar' };
     const key = Object.keys(INTEGRATION_TESTS).find(k => needle.includes(k)) || Object.entries(alias).find(([k]) => needle.includes(k))?.[1];
     if (!key) return res.status(404).json({ ok: false, error: `Unknown integration '${req.params.name}'.` });
     const r = await runIntegrationTest(key);
@@ -5238,6 +5618,17 @@ apiRouter.delete('/automations/:id', async (req, res) => {
     } catch (error) {
         sendAutomationError(res, error);
     }
+});
+
+apiRouter.put('/automation-controls', async (req, res) => {
+    try {
+        const session = await getAuthenticatedSession(req);
+        if (!session?.user?.isAdmin) return res.status(403).json({ ok: false, error: 'Only an administrator can change automation controls.' });
+        const value = { autoPause: Boolean(req.body?.autoPause) };
+        await pool.query(`INSERT INTO ops.app_settings (key, value, updated_by, updated_at) VALUES ('automation_controls', $1, $2, now())
+            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`, [JSON.stringify(value), actorName(req)]);
+        res.json({ ok: true, controls: value });
+    } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
 apiRouter.post('/automations/:id/execute', async (req, res) => {
