@@ -50,7 +50,9 @@ npm run db:migrate
 
 echo "=== [7/7] Starting HushHawk API with PM2 ==="
 pm2 delete hushhawk-api 2>/dev/null || true
-pm2 start backend/src/server.js --name "hushhawk-api"
+# Restart before a leak can exhaust this small instance's memory; back off between crash restarts;
+# give shutdown time to flush pending writes and close the database pool.
+pm2 start backend/src/server.js --name "hushhawk-api" --max-memory-restart 600M --exp-backoff-restart-delay 200 --kill-timeout 8000
 pm2 save
 
 echo "=== Configuring Nginx Full-Stack (Frontend UI + Backend API) ==="
