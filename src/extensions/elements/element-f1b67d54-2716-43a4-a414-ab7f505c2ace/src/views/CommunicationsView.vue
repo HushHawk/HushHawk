@@ -114,7 +114,7 @@
               </div>
               <p class="bubble-text"><template v-for="(part, pi) in textParts(msg.text)" :key="pi"><a v-if="part.url" class="msg-link" :href="part.url" target="_blank" rel="noopener noreferrer nofollow" :title="part.url">{{ part.label }}</a><template v-else>{{ part.text }}</template></template></p>
               <div v-if="messageLinks(msg).length" class="msg-link-chips">
-                <a v-for="(link, li) in messageLinks(msg)" :key="li" class="msg-link-chip" :href="link.url" target="_blank" rel="noopener noreferrer nofollow" :title="link.url">🔗 {{ link.text }}</a>
+                <a v-for="(link, li) in messageLinks(msg)" :key="li" class="msg-link-chip" :href="link.url" target="_blank" rel="noopener noreferrer nofollow" :title="link.url"><HhIcon name="link" /> {{ link.text }}</a>
               </div>
               <p v-if="missingLinkCount(msg)" class="msg-link-missing">{{ missingLinkCount(msg) === 1 ? 'A link' : missingLinkCount(msg) + ' links' }} in this email ({{ missingLinkNames(msg) }}) {{ missingLinkCount(msg) === 1 ? 'was' : 'were' }} removed by the email import before it reached HushHawk. Open the original email to use {{ missingLinkCount(msg) === 1 ? 'it' : 'them' }}.</p>
               <div v-if="visibleAttachments(msg).length" class="msg-attachments">
@@ -123,7 +123,7 @@
                     <img v-if="attachmentUrls[att.fileId]" :src="attachmentUrls[att.fileId]" :alt="att.name" />
                     <span v-else class="att-loading">{{ attachmentErrors[att.fileId] ? 'Not available' : 'Loading…' }}</span>
                   </a>
-                  <a v-else class="att-file" href="#" @click.prevent="openAttachment(att)">📎 {{ att.name }} <small>{{ fileSize(att.size) }}</small></a>
+                  <a v-else class="att-file" href="#" @click.prevent="openAttachment(att)"><HhIcon name="paperclip" /> {{ att.name }} <small>{{ fileSize(att.size) }}</small></a>
                 </template>
               </div>
               <p v-if="hiddenIconCount(msg)" class="att-note">{{ hiddenIconCount(msg) }} small signature image{{ hiddenIconCount(msg) === 1 ? '' : 's' }} (logos, social icons) not shown.</p>

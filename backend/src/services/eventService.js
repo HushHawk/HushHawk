@@ -1,4 +1,5 @@
 import { pool, withTransaction, audit, emitOutbox } from '../store/pgClient.js';
+import { AutomationService } from './automationService.js';
 
 const VERIFICATION = ['CONFIRMED', 'POSSIBLE', 'NEEDS_REVIEW', 'REJECTED'];
 const EVENT_STATUS = ['OPEN', 'RESOLVED', 'HISTORICAL', 'UNKNOWN'];
@@ -45,7 +46,7 @@ export class EventService {
         }
         if (!actor) throw new HttpError(400, 'An actor is required for the audit trail.');
 
-        return withTransaction(async client => {
+        const result = await withTransaction(async client => {
             const { rows: [pillar] } = await client.query('SELECT * FROM ref.pillars WHERE pillar_code = $1', [pillarCode]);
             if (!pillar) throw new HttpError(400, `Pillar '${pillarCode}' does not exist in the dictionary.`);
             if (!pillar.production_enabled || pillar.review_status !== 'APPROVED') {
@@ -82,6 +83,13 @@ export class EventService {
             }
             throw error;
         });
+        if (result.isNew) {
+            // Runs after commit; a failing automation never undoes the recorded event.
+            const { rows: [p] } = await pool.query('SELECT address_line1, city FROM core.properties WHERE property_id = $1', [propertyId]).catch(() => ({ rows: [] }));
+            await AutomationService.onCountySignal({ pillarCode, eventId: result.event.event_id, target: p ? [p.address_line1, p.city].filter(Boolean).join(', ') : null })
+                .catch(error => console.error('[Automation] county signal dispatch failed:', error.message));
+        }
+        return result;
     }
 
     /** Change operational and/or verification status. History stays: events are never deleted. */

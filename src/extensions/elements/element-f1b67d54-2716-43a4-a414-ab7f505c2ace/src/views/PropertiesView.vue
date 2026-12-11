@@ -1355,7 +1355,7 @@
           >
             <img :src="vf.data_url || vf.object_key" :alt="vf.filename" />
             <div class="vit-checkbox">
-              <span v-if="selectedVaultFileIds.includes(vf.id)">✓</span>
+              <span v-if="selectedVaultFileIds.includes(vf.id)"><HhIcon name="check" /></span>
             </div>
             <span class="vit-name">{{ vf.original_filename || vf.filename }}</span>
           </div>
@@ -1493,7 +1493,7 @@
         <div class="s3-checklist">
           <div v-for="(file, idx) in uploadChecklist" :key="idx" class="s3-check-row">
             <span class="file-label">{{ file.name }}</span>
-            <span v-if="file.status === 'done'" class="check-done">✓</span>
+            <span v-if="file.status === 'done'" class="check-done"><HhIcon name="check" /></span>
             <span v-else-if="file.status === 'error'">Failed</span>
             <span v-else class="check-pending">○</span>
           </div>

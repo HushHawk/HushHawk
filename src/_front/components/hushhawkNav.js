@@ -1,0 +1,61 @@
+// The HushHawk sidebar, grouped exactly as the client's UI layout (Dec 2026). One list used by every page shell.
+export const NAV_GROUPS = [
+  { label: 'Command Center', items: [
+    { name: 'Dashboard', path: '/home' },
+    { name: 'HawkAI', path: '/hawkai' }
+  ] },
+  { label: 'Data & Property', items: [
+    { name: 'Properties', path: '/properties' },
+    { name: 'County Data', path: '/county-data' },
+    { name: 'SkipBuddy', path: '/skip-tracing' },
+    { name: 'Deal Analyzer', path: '/deal-analyzer' }
+  ] },
+  { label: 'Acquisitions', items: [
+    { name: 'Seller Leads', path: '/seller-leads' },
+    { name: 'Acquisitions', path: '/acquisitions' },
+    { name: 'Follow-Ups', path: '/follow-ups' }
+  ] },
+  { label: 'Dispositions', items: [
+    { name: 'Dispositions', path: '/dispositions' },
+    { name: 'Cash Buyers', path: '/cash-buyers' }
+  ] },
+  { label: 'Marketing & Growth', items: [
+    { name: 'Marketing & Automation', path: '/marketing' },
+    { name: 'Digital Intelligence & Growth', path: '/digital-intelligence', small: true },
+    { name: 'Direct Mail', path: '/direct-mail' }
+  ] },
+  { label: 'Communications', items: [
+    { name: 'Contacts', path: '/contacts' },
+    { name: 'Communications', path: '/communications' },
+    { name: 'Video Meetings', path: '/video-meetings' }
+  ] },
+  { label: 'Operations', items: [
+    { name: 'Document Center', path: '/document-center' },
+    { name: 'Contracts', path: '/contracts' },
+    { name: 'Tasks', path: '/tasks' },
+    { name: 'Calendar & Scheduling', path: '/calendar' },
+    { name: 'Automations', path: '/automations' },
+    { name: 'Team & Operations', path: '/team' }
+  ] },
+  { label: 'Admin & Insights', items: [
+    { name: 'Analytics', path: '/analytics' },
+    { name: 'Settings', path: '/settings' }
+  ] }
+];
+
+// Older addresses that now live inside a new section, so the right sidebar entry lights up.
+export const PATH_ALIASES = { '/': '/home', '/vault': '/document-center', '/facebook-leads': '/digital-intelligence' };
+
+export function normalizePath(path) {
+  const clean = String(path || '/').toLowerCase().replace(/\/+$/, '') || '/';
+  return PATH_ALIASES[clean] || clean;
+}
+
+export function findNavItem(path) {
+  const p = normalizePath(path);
+  for (const group of NAV_GROUPS) {
+    const item = group.items.find(i => p === i.path || p.startsWith(i.path + '/'));
+    if (item) return { group, item };
+  }
+  return null;
+}

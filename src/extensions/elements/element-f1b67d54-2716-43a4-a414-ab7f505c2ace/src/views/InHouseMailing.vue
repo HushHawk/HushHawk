@@ -17,7 +17,7 @@
     <nav class="ihm-steps" aria-label="Steps">
       <template v-for="(s, i) in steps" :key="s.n">
         <button class="ihm-step" :class="{ on: step === s.n, done: step > s.n }" :aria-current="step === s.n ? 'step' : null" @click="goStep(s.n)">
-          <span class="ihm-step-n"><b v-if="step > s.n">✓</b><b v-else>0{{ s.n }}</b></span>
+          <span class="ihm-step-n"><b v-if="step > s.n"><HhIcon name="check" /></b><b v-else>0{{ s.n }}</b></span>
           <span class="ihm-step-l">{{ s.label }}</span>
         </button>
         <span v-if="i < steps.length - 1" class="ihm-conn" :class="{ done: step > s.n, now: step === s.n }" aria-hidden="true"><i></i></span>
@@ -72,7 +72,7 @@
         <div class="ihm-design">
           <div class="ihm-design-head">
             <div><span class="ihm-label">Ready-made</span><h4>HushHawk premium design</h4></div>
-            <span class="ihm-seal" aria-hidden="true">✦</span>
+            <span class="ihm-seal" aria-hidden="true"><HhIcon name="emblem" /></span>
           </div>
           <p>A matching navy-and-gold letter and envelope for each touch, with the company name, return address and contact details you save below. The owner's name, address, mailpiece ID and response QR are added for every piece.</p>
           <div class="ihm-row">
@@ -149,7 +149,7 @@
         </div>
         <transition name="ihm-pop">
           <div v-if="lastRun" class="ihm-ready">
-            <div class="ihm-check-anim">✓</div>
+            <div class="ihm-check-anim"><HhIcon name="check" /></div>
             <div class="ihm-ready-body">
               <b>{{ lastRun.runCode }} is ready · {{ lastRun.pieceCount }} pieces</b>
               <div class="ihm-row">

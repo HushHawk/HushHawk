@@ -3,9 +3,9 @@
  <!-- Mobile Backdrop -->
  <div v-if="navOpen" class="sidebar-backdrop" @click="navOpen = false"></div>
  <aside class="sidebar">
-  <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu">✕</button>
-  <a href="/home" class="brand" @click="handleNav('/home', $event)"><span class="brand-icon" v-html="icons.logo"></span><strong>HUSHHAWK<br>INTELLIGENCE</strong><small>PEOPLE • PROPERTIES • PROSPERITY</small></a>
-  <nav aria-label="HushHawk navigation"><a v-for="(item,i) in navigation.slice(0,13)" :key="item.path" :href="item.path" :class="{active:item.name==='Acquisitions',secondary:i>12}" @click="handleNav(item.path, $event)"><span class="icon" v-html="icons[item.icon] || icons.house"></span>{{item.name}}</a><details class="more-workspaces" open><summary>More workspaces</summary><a v-for="item in navigation.slice(13)" :key="item.path" :href="item.path" @click="handleNav(item.path, $event)"><span class="icon" v-html="icons[item.icon] || icons.file"></span>{{item.name}}</a><a href="/deal-analyzer" @click="handleNav('/deal-analyzer', $event)"><span class="icon" v-html="icons.chart"></span>Deal Analyzer</a></details></nav>
+  <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu"><HhIcon name="x" /></button>
+  <a href="/home" class="brand hh-brand" @click="handleNav('/home', $event)"><img class="hh-brand-logo" src="/images/hushhawk-nexus-logo.png" alt="HushHawk Nexus Properties"></a>
+  <HushHawkGroupedNav active-path="/acquisitions" @navigate="(p, e) => handleNav(p, e)" />
   
   <!-- Sidebar Quick Logout Button -->
   <div class="sidebar-logout-section" style="display: flex !important; justify-content: center !important; align-items: center !important; width: 100% !important; box-sizing: border-box !important;">
@@ -25,10 +25,9 @@
       <span style="margin: 0 !important; text-align: center !important; display: inline-block !important; line-height: 1 !important;">Log Out</span>
     </button>
   </div>
-
-  <div class="brand-bottom"><p>“REAL ESTATE<br>CREATES FREEDOM.”</p><span>HUSHHAWK • BUILT TO CLOSE</span><small>HushHawk Property Intelligence</small></div>
- </aside>
+</aside>
  <main class="workspace">
+  <HushHawkBrandBar active-path="/acquisitions" />
   <div class="topbar">
     <button class="mobile-menu" @click="!isEditing&&(navOpen=!navOpen)" :aria-expanded="navOpen">
       <span v-html="icons.sliders"></span>
@@ -161,6 +160,8 @@
       </div>
     </div>
   </div>
+  <AcquisitionsClient v-if="!classicView" @navigate="p => handleNav(p)" @add="openDialog('add')" />
+  <template v-else>
   <header class="hero" :style="heroStyle"><div class="hero-copy"><h1>Acquisitions <em>Pipeline</em></h1><p>Find Deals. Build Wealth. Change Lives.</p><div class="principles">MOTIVATED SELLERS · OFF-MARKET PROPERTIES · WHOLESALE OPPORTUNITIES</div></div><div class="jacksonville"><strong>Jacksonville</strong><span>WHOLESALE REAL ESTATE OPPORTUNITIES</span></div><div class="motto">BIGGER<br>DEALS<br>BRIGHTER<br>TOMORROWS.</div></header>
 
   <div class="acquisition-layout" :class="{'detail-closed':!selected}">
@@ -205,6 +206,7 @@
    </aside>
   </div>
   <footer class="footer"><span>HUSHHAWK PROPERTY INTELLIGENCE <b>│</b> HushHawk</span><span>CONSISTENT ACTION. EXTRAORDINARY RESULTS.</span><span>JACKSONVILLE, FL</span></footer>
+  </template>
  </main>
  <div v-if="dialog" class="modal-backdrop" @click.self="closeDialog" @keydown="dialogKeys">
   <section ref="dialogEl" class="dialog" role="dialog" aria-modal="true" :aria-labelledby="uid+'-dialog-title'" tabindex="-1"><button class="dialog-close" @click="closeDialog" aria-label="Close dialog">×</button><h2 :id="uid+'-dialog-title'">{{dialogTitle}}</h2>
@@ -218,6 +220,10 @@
 </template>
 
 <script>
+import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
+import AcquisitionsClient from './components/AcquisitionsClient.vue';
+import '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/hushhawk-client.css';
+import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
 import "@/assets/css/hushhawk-gold.css";
 import {ref,computed,watch,nextTick,onMounted,onBeforeUnmount} from 'vue';
@@ -226,7 +232,7 @@ import { useNotifications } from '@/_common/use/useNotifications.js';
 import {navigation,iconDefaults,stages} from './data.js';
 import { icons as masterIcons } from '../../element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/icons.js';
 export default {
- components:{HushHawkThemeToggle,HushHawkNotificationDropdown},
+ components:{AcquisitionsClient,HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,HushHawkNotificationDropdown},
  props:{uid:{type:String,required:true},content:{type:Object,required:true},},
  setup(props){
  const isEditing=computed(()=>{return false;});
@@ -480,18 +486,19 @@ export default {
    const text = draft.value.trim();
    const d = selected.value;
    try {
-     await fetch('/api/v1/outreach-actions/texts/send', {
+     const res = await fetch('/api/v1/outreach-actions/texts/send', {
        method: 'POST',
        headers: { 'Content-Type': 'application/json' },
-       body: JSON.stringify({ recipientPhone: d.phone, contact_name: d.owner, message: text })
+       body: JSON.stringify({ recipientPhone: d.phone, contactName: d.owner, message: text })
      });
+     if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.details || j.error || ('HTTP ' + res.status)); }
      if (!d.messages) d.messages = [];
      d.messages.push({ text, direction: 'outbound' });
-     notice.value = '✓ Live SMS dispatched via Twilio bridge to ' + (d.phone || d.owner);
+     notice.value = 'Text sent to ' + (d.phone || d.owner) + '.';
      draft.value = '';
    } catch(e) {
      drafts[d.id] = text;
-     notice.value = 'Draft saved in session';
+     notice.value = 'Not sent: ' + e.message + ' Your draft is kept.';
    }
  }
  async function saveNote(){
@@ -499,14 +506,15 @@ export default {
    const d = selected.value;
    d.note = note.value;
    try {
-     await fetch('/api/v1/deal-funnel/deals/' + encodeURIComponent(d.id), {
+     const res = await fetch('/api/v1/deal-funnel/deals/' + encodeURIComponent(d.id), {
        method: 'PUT',
        headers: { 'Content-Type': 'application/json' },
        body: JSON.stringify({ notes: note.value })
      });
-     notice.value = '✓ Note saved and synchronized to AWS RDS PostgreSQL';
+     if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.details || j.error || ('HTTP ' + res.status)); }
+     notice.value = 'Note saved.';
    } catch(e) {
-     notice.value = 'Note saved locally';
+     notice.value = 'Note not saved: ' + e.message;
    }
  }
  let previousFocus=null;
@@ -553,7 +561,7 @@ export default {
    newAddress.value = '';
    closeDialog();
  }
- return {icons,isEditing,navigation,stages,navOpen,query,selected,visible,heroStyle,metrics,activities,tabs,tab,draft,note,notice,dialog,dialogEl,dialogTitle,newAddress,newZip,dragged,photo,money,guard,handleNav,imageFailed,shortStage,stageCount,clearSearch,selectDeal,closeDetail,startDrag,dropDeal,moveDeal,completeTask,setTab,saveDraft,saveNote,openDialog,closeDialog,dialogKeys,addDeal,isQuickAddOpen,isNotifOpen,currentTime,notifications,unreadCount,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout};
+ return {classicView:typeof window!=='undefined'&&/[?&]classic=1/.test(window.location.search),icons,isEditing,navigation,stages,navOpen,query,selected,visible,heroStyle,metrics,activities,tabs,tab,draft,note,notice,dialog,dialogEl,dialogTitle,newAddress,newZip,dragged,photo,money,guard,handleNav,imageFailed,shortStage,stageCount,clearSearch,selectDeal,closeDetail,startDrag,dropDeal,moveDeal,completeTask,setTab,saveDraft,saveNote,openDialog,closeDialog,dialogKeys,addDeal,isQuickAddOpen,isNotifOpen,currentTime,notifications,unreadCount,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout};
  }
 };
 </script>
@@ -1385,4 +1393,25 @@ export default {
 .acq-app .more-workspaces summary{cursor:pointer;font-size:10px;color:#d9c47c;padding:9px 12px}
 .acq-app .more-workspaces a{font-size:10px!important;min-height:32px!important}
 @media(max-width:700px){.acq-app .topbar{gap:8px}.acq-app .hero{padding-top:14px;padding-bottom:14px}}
+
+/* Top bar: keep everything on one line at laptop widths */
+.topbar-right > * { flex-shrink: 0; }
+.topbar .btn-gold, .topbar .btn-topbar-properties, .topbar .live-clock { white-space: nowrap; }
+.global-search { min-width: 0; flex: 1 1 auto; }
+.user-identity { max-width: 230px; }
+.user-identity .identity-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.user-identity .identity-text strong, .user-identity .identity-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+@media (max-width: 1500px) {
+  .topbar-right { gap: .6rem; }
+  .live-clock .clock-label { display: none; }
+  .user-identity .identity-text strong, .user-identity .identity-text small { max-width: 120px; }
+}
+@media (max-width: 1300px) {
+  .user-identity .identity-text small { display: none; }
+  .btn-topbar-properties { padding-left: 10px; padding-right: 10px; }
+}
+@media (max-width: 1180px) {
+  .user-identity .identity-text, .user-identity .identity-caret { display: none; }
+  .live-clock { display: none; }
+}
 </style>

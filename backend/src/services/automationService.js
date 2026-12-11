@@ -4,7 +4,14 @@ import { pool } from '../store/pgClient.js';
 export const automationTriggers = {
     manual: 'Manual only',
     batchleads_lead: 'BatchLeads lead saved',
-    podio_lead: 'Podio lead saved'
+    podio_lead: 'Podio lead saved',
+    county_signal: 'New county record (any signal)',
+    signal_fc: 'New foreclosure signal',
+    signal_code: 'New code violation signal',
+    signal_tax: 'New tax delinquency signal',
+    signal_prb: 'New probate signal',
+    signal_vac: 'New vacant property signal',
+    signal_expl: 'New expired listing signal'
 };
 export const automationActions = {
     notification: 'Create an in-app alert',
@@ -94,12 +101,27 @@ async function execute(rule, event) {
             [run.run_id, error ? 'failed' : 'succeeded', error ? null : resultId, error, Math.round(performance.now() - start)]
         );
         await client.query('COMMIT');
+        if (error) await autoPauseIfFailing(current.rule_id).catch(e => console.error('[Automation auto-pause check failed]', e.message));
         return result;
     } catch (error) {
         await client.query('ROLLBACK');
         throw error;
     } finally {
         client.release();
+    }
+}
+
+// Auto-pause on error: when the admin turns it on (ops.app_settings 'automation_controls'), a rule whose
+// failure rate over its last 20 runs reaches 5% (with at least 5 runs) is paused so it stops creating bad work.
+async function autoPauseIfFailing(ruleId) {
+    const { rows: [setting] } = await pool.query("SELECT value FROM ops.app_settings WHERE key = 'automation_controls'");
+    if (!setting?.value?.autoPause) return;
+    const { rows: [st] } = await pool.query(
+        `SELECT count(*)::int AS n, count(*) FILTER (WHERE status = 'failed')::int AS failed
+         FROM (SELECT status FROM ops.automation_runs WHERE rule_id = $1 ORDER BY created_at DESC LIMIT 20) r`, [ruleId]);
+    if (st.n >= 5 && st.failed / st.n >= 0.05) {
+        await pool.query('UPDATE ops.automation_rules SET enabled = false WHERE rule_id = $1 AND enabled', [ruleId]);
+        console.warn('[Automation auto-paused]', ruleId, `${st.failed}/${st.n} recent runs failed`);
     }
 }
 
@@ -117,7 +139,13 @@ export const AutomationService = {
                 round(avg(duration_ms))::int AS avg_duration
                 FROM ops.automation_runs WHERE created_at >= now() - interval '24 hours'`)
         ]);
-        return { automations: rules.rows, runs: runs.rows, metrics: summary.rows[0],
+        const [{ rows: [month] }, controls] = await Promise.all([
+            pool.query(`SELECT count(*)::int AS runs, count(*) FILTER (WHERE status = 'succeeded')::int AS succeeded,
+                count(*) FILTER (WHERE status = 'failed')::int AS failed, count(*) FILTER (WHERE status NOT IN ('succeeded', 'failed'))::int AS review
+                FROM ops.automation_runs WHERE created_at >= now() - interval '30 days'`),
+            pool.query("SELECT value FROM ops.app_settings WHERE key = 'automation_controls'").then(r => r.rows[0]?.value || {}).catch(() => ({}))
+        ]);
+        return { automations: rules.rows, runs: runs.rows, metrics: summary.rows[0], month, controls: { autoPause: Boolean(controls.autoPause) },
             triggers: automationTriggers, actions: automationActions };
     },
 
@@ -166,6 +194,13 @@ export const AutomationService = {
         const result = await execute(rule, { trigger: 'manual', key: randomUUID(), actor, target: null });
         if (!result) throw Object.assign(new Error('Enable the rule before running it.'), { status: 409 });
         return result;
+    },
+
+    /** A new county signal was recorded: run "any signal" rules and the rules for that signal type. */
+    async onCountySignal({ pillarCode, eventId, target }) {
+        const specific = 'signal_' + String(pillarCode || '').toLowerCase();
+        await this.onLeadSaved('county_signal', { leadId: null, eventId, target });
+        if (Object.hasOwn(automationTriggers, specific)) await this.onLeadSaved(specific, { leadId: null, eventId, target });
     },
 
     async onLeadSaved(trigger, { leadId, eventId, target }) {

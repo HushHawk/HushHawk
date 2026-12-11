@@ -5,41 +5,10 @@
 
     <!-- Left Navigation Sidebar -->
     <aside class="sidebar">
-      <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu">✕</button>
-      <a href="/home" class="brand">
-        <span class="brand-icon" v-html="icons.logo"></span>
-        <strong>HUSHHAWK<br>INTELLIGENCE</strong>
-        <small>PEOPLE • PROPERTIES • PROSPERITY</small>
-      </a>
+      <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu"><HhIcon name="x" /></button>
+      <a href="/home" class="brand hh-brand" @click="handleNav('/home', $event)"><img class="hh-brand-logo" src="/images/hushhawk-nexus-logo.png" alt="HushHawk Nexus Properties"></a>
 
-      <nav aria-label="HushHawk navigation">
-        <a
-          v-for="item in primaryNavigation"
-          :key="item.path"
-          :href="item.path"
-          :aria-current="item.path === activePath ? 'page' : undefined"
-          :class="{ active: item.path === activePath }"
-          @click="handleNav(item.path, $event)"
-        >
-          <span class="icon" v-html="icons[item.icon] || icons.house"></span>
-          {{ item.name }}
-        </a>
-
-        <details v-if="secondaryNavigation.length > 0" class="more-workspaces" open>
-          <summary>More Workspaces</summary>
-          <a
-            v-for="item in secondaryNavigation"
-            :key="item.path"
-            :href="item.path"
-            :aria-current="item.path === activePath ? 'page' : undefined"
-            :class="{ active: item.path === activePath }"
-            @click="handleNav(item.path, $event)"
-          >
-            <span class="icon" v-html="icons[item.icon] || icons.file"></span>
-            {{ item.name }}
-          </a>
-        </details>
-      </nav>
+      <HushHawkGroupedNav :active-path="activePath" :allowed="activeUserIsAdmin ? null : authorizedNavigation.map(i => i.path)" @navigate="(p, e) => handleNav(p, e)" />
 
       <!-- Sidebar Quick Logout Button -->
       <div class="sidebar-logout-section" style="display: flex !important; justify-content: center !important; align-items: center !important; width: 100% !important; box-sizing: border-box !important;">
@@ -59,16 +28,11 @@
           <span style="margin: 0 !important; text-align: center !important; display: inline-block !important; line-height: 1 !important;">Log Out</span>
         </button>
       </div>
-
-      <div class="brand-bottom">
-        <p>“REAL ESTATE<br>CREATES FREEDOM.”</p>
-        <span>HUSHHAWK • BUILT TO CLOSE</span>
-        <small>Jacksonville Command v4.0</small>
-      </div>
-    </aside>
+</aside>
 
     <!-- Main Workspace -->
     <main class="workspace">
+  <HushHawkBrandBar :active-path="activePath" />
       <!-- Top Command Bar -->
       <div class="topbar">
         <button class="mobile-menu" @click="navOpen = !navOpen" :aria-expanded="navOpen">
@@ -208,7 +172,7 @@
       </div>
 
       <!-- Hero Header Banner with Jacksonville Skyline -->
-      <header v-if="activeSectionKey !== 'properties'" class="hero" :style="heroStyle">
+      <header v-if="activeSectionKey !== 'properties' && !clientDesignSections.includes(activeSectionKey)" class="hero" :style="heroStyle">
         <div class="hero-copy">
           <div class="breadcrumbs">
             <span>HushHawk Command Center</span>
@@ -270,6 +234,7 @@
             :is="currentViewComponent"
             :key="activeSectionKey"
             :content="content"
+            @navigate="p => handleNav(p)"
           />
         </div>
       </div>
@@ -296,10 +261,13 @@
 </template>
 
 <script>
+import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
+import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
+import '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/hushhawk-client.css';
 import "@/assets/css/hushhawk-gold.css";
 import { icons } from './icons.js';
-import { navigation } from './navigation.js';
+import { navigation, DERIVED_ACCESS } from './navigation.js';
 
 // Dedicated Views
 import PropertiesView from './views/PropertiesView.vue';
@@ -322,6 +290,28 @@ import DirectMailView from './views/DirectMailView.vue';
 import DealAnalyzerView from './views/DealAnalyzerView.vue';
 import TeamView from './views/TeamView.vue';
 import VaultView from './views/VaultView.vue';
+import HawkAIView from './views/HawkAIView.vue';
+import PropertiesClientView from './views/PropertiesClientView.vue';
+import SkipBuddyView from './views/SkipBuddyView.vue';
+import CountyOpsView from './views/CountyOpsView.vue';
+import DealAnalyzerClientView from './views/DealAnalyzerClientView.vue';
+import FollowUpsClientView from './views/FollowUpsClientView.vue';
+import SettingsClientView from './views/SettingsClientView.vue';
+import AnalyticsClientView from './views/AnalyticsClientView.vue';
+import TeamOpsClientView from './views/TeamOpsClientView.vue';
+import AutomationsClientView from './views/AutomationsClientView.vue';
+import CalendarClientView from './views/CalendarClientView.vue';
+import TasksClientView from './views/TasksClientView.vue';
+import ContractsClientView from './views/ContractsClientView.vue';
+import CommunicationsClientView from './views/CommunicationsClientView.vue';
+import ContactsClientView from './views/ContactsClientView.vue';
+import DirectMailClientView from './views/DirectMailClientView.vue';
+import MarketingClientView from './views/MarketingClientView.vue';
+import CashBuyersClientView from './views/CashBuyersClientView.vue';
+import DispositionsClientView from './views/DispositionsClientView.vue';
+import DigitalIntelligenceView from './views/DigitalIntelligenceView.vue';
+import VideoMeetingsView from './views/VideoMeetingsView.vue';
+import DocumentCenterView from './views/DocumentCenterView.vue';
 import HushHawkNotificationDropdown from '@/_front/components/HushHawkNotificationDropdown.vue';
 import { useNotifications } from '@/_common/use/useNotifications.js';
 
@@ -344,7 +334,11 @@ const SECTION_TITLES = {
   'marketing': 'Marketing Command Center | HushHawk',
   'analytics': 'Market Analytics & Reports | HushHawk',
   'facebook-leads': 'Facebook Lead Desk | HushHawk',
-  'skip-tracing': 'Tiered Skip Tracing Engine | HushHawk',
+  'skip-tracing': 'SkipBuddy Smart Trace Queue | HushHawk',
+  'hawkai': 'HawkAI Intelligence Center | HushHawk',
+  'digital-intelligence': 'Digital Intelligence & Growth | HushHawk',
+  'video-meetings': 'Video Meetings | HushHawk',
+  'document-center': 'Document Center | HushHawk',
   'calendar': 'Field Walkthrough Calendar | HushHawk',
   'vault': 'Media & Asset Vault | HushHawk',
   'team': 'Team & Access Control (RBAC) | HushHawk',
@@ -354,6 +348,30 @@ const SECTION_TITLES = {
 export default {
   name: 'HushHawkMasterShell',
   components: {
+    HushHawkGroupedNav,
+    HushHawkBrandBar,
+    HawkAIView,
+    PropertiesClientView,
+    SkipBuddyView,
+    CountyOpsView,
+    DealAnalyzerClientView,
+    FollowUpsClientView,
+    SettingsClientView,
+    AnalyticsClientView,
+    TeamOpsClientView,
+    AutomationsClientView,
+    CalendarClientView,
+    TasksClientView,
+    ContractsClientView,
+    CommunicationsClientView,
+    ContactsClientView,
+    DirectMailClientView,
+    MarketingClientView,
+    CashBuyersClientView,
+    DispositionsClientView,
+    DigitalIntelligenceView,
+    VideoMeetingsView,
+    DocumentCenterView,
     HushHawkThemeToggle,
     HushHawkNotificationDropdown,
     PropertiesView,
@@ -385,6 +403,8 @@ export default {
     return {
       icons,
       navigation,
+      // pages rebuilt to the client's Dec 2026 layout: they carry their own title bar, so the old banner is hidden
+      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks', 'calendar', 'automations', 'team', 'analytics', 'settings'],
       navOpen: false,
       searchQuery: '',
       isQuickAddOpen: false,
@@ -434,10 +454,8 @@ export default {
       if (!perms.length) {
         return this.navigation;
       }
-      return this.navigation.filter(item => {
-        const key = item.path.replace('/', '');
-        return perms.includes(item.path) || perms.includes(key);
-      });
+      const has = p => perms.includes(p) || perms.includes(p.replace('/', ''));
+      return this.navigation.filter(item => has(item.path) || (DERIVED_ACCESS[item.path] || []).some(has));
     },
     primaryNavigation() {
       const auth = this.authorizedNavigation;
@@ -455,7 +473,8 @@ export default {
       if (!Array.isArray(perms) || !perms.length) return true;
       const path = this.activePath;
       const key = this.activeSectionKey;
-      return perms.includes(path) || perms.includes('/' + key) || perms.includes(key);
+      const has = p => perms.includes(p) || perms.includes(p.replace('/', ''));
+      return has(path) || has('/' + key) || (DERIVED_ACCESS['/' + key] || []).some(has);
     },
     firstAuthorizedPath() {
       const auth = this.authorizedNavigation;
@@ -474,6 +493,10 @@ export default {
       // 1. Browser path detection (takes precedence over default content props)
       if (typeof window !== 'undefined' && window.location) {
         const path = window.location.pathname.toLowerCase().replace(/\/$/, '');
+        if (path.includes('hawkai')) return 'hawkai';
+        if (path.includes('digital-intelligence')) return 'digital-intelligence';
+        if (path.includes('video-meetings')) return 'video-meetings';
+        if (path.includes('document-center')) return 'document-center';
         if (path.includes('vault') || path.includes('media')) return 'vault';
         if (path.includes('properties')) return 'properties';
         if (path.includes('cash-buyers')) return 'cash-buyers';
@@ -508,32 +531,41 @@ export default {
       return '/' + this.activeSectionKey;
     },
     currentViewComponent() {
+      const classic = typeof window !== 'undefined' && /[?&]classic=1/.test(window.location.search);
       const map = {
-        'properties': 'PropertiesView',
+        'properties': classic ? 'PropertiesView' : 'PropertiesClientView',
         'vault': 'VaultView',
-        'dispositions': 'DispositionsView',
-        'cash-buyers': 'CashBuyersView',
-        'marketing': 'MarketingView',
-        'county-data': 'CountyDataView',
-        'skip-tracing': 'SkipTracingView',
-        'contracts': 'ContractsView',
-        'follow-ups': 'FollowUpsView',
-        'analytics': 'AnalyticsView',
-        'team': 'TeamView',
-        'settings': 'SettingsView',
-        'communications': 'CommunicationsView',
-        'tasks': 'TasksView',
-        'calendar': 'CalendarView',
-        'contacts': 'ContactsView',
-        'automations': 'AutomationsView',
+        'dispositions': classic ? 'DispositionsView' : 'DispositionsClientView',
+        'cash-buyers': classic ? 'CashBuyersView' : 'CashBuyersClientView',
+        'marketing': classic ? 'MarketingView' : 'MarketingClientView',
+        'county-data': classic ? 'CountyDataView' : 'CountyOpsView',
+        'skip-tracing': classic ? 'SkipTracingView' : 'SkipBuddyView',
+        'contracts': classic ? 'ContractsView' : 'ContractsClientView',
+        'follow-ups': classic ? 'FollowUpsView' : 'FollowUpsClientView',
+        'analytics': classic ? 'AnalyticsView' : 'AnalyticsClientView',
+        'team': classic ? 'TeamView' : 'TeamOpsClientView',
+        'settings': classic ? 'SettingsView' : 'SettingsClientView',
+        'communications': classic ? 'CommunicationsView' : 'CommunicationsClientView',
+        'tasks': classic ? 'TasksView' : 'TasksClientView',
+        'calendar': classic ? 'CalendarView' : 'CalendarClientView',
+        'contacts': classic ? 'ContactsView' : 'ContactsClientView',
+        'automations': classic ? 'AutomationsView' : 'AutomationsClientView',
         'facebook-leads': 'FacebookLeadsView',
-        'direct-mail': 'DirectMailView',
-        'deal-analyzer': 'DealAnalyzerView'
+        'direct-mail': classic ? 'DirectMailView' : 'DirectMailClientView',
+        'deal-analyzer': classic ? 'DealAnalyzerView' : 'DealAnalyzerClientView',
+        'hawkai': 'HawkAIView',
+        'digital-intelligence': 'DigitalIntelligenceView',
+        'video-meetings': 'VideoMeetingsView',
+        'document-center': 'DocumentCenterView'
       };
       return map[this.activeSectionKey] || 'DispositionsView';
     },
     currentSectionMeta() {
       const metas = {
+        'hawkai': { title: 'HawkAI', subtitle: 'HawkAI Intelligence Center', tagline: 'The AI command center for your real estate business.' },
+        'digital-intelligence': { title: 'Digital Intelligence & Growth', subtitle: 'Multi-Platform Marketing, SEO & Lead Intelligence', tagline: 'Discover, rank, reach, engage, convert and grow.' },
+        'video-meetings': { title: 'Video Meetings', subtitle: 'Company Meeting & Collaboration Center', tagline: 'Meet. Collaborate. Execute.' },
+        'document-center': { title: 'Document Center', subtitle: 'Documents, Templates & Packages', tagline: 'Create, manage, automate and share all company documents.' },
         'vault': {
           title: 'Media & File Vault',
           subtitle: 'Central Institutional Asset & Document Storage',
@@ -645,7 +677,9 @@ export default {
     }
   },
   mounted() {
-    this.updateDocumentTitle(this.selectedSection);
+    this.updateDocumentTitle(this.selectedSection || this.activeSectionKey);
+    // The page loader sets its own title after the shell mounts; set ours again once it has.
+    setTimeout(() => this.updateDocumentTitle(this.selectedSection || this.activeSectionKey), 1200);
     if (typeof window !== 'undefined') {
       window.addEventListener('popstate', () => {
         const pathSec = window.location.pathname.replace(/^\//, '');
@@ -722,7 +756,8 @@ export default {
             'properties', 'vault', 'dispositions', 'cash-buyers', 'marketing', 'county-data',
             'skip-tracing', 'contracts', 'follow-ups', 'analytics',
             'team', 'settings', 'communications', 'tasks', 'calendar',
-            'contacts', 'automations', 'facebook-leads', 'direct-mail', 'deal-analyzer'
+            'contacts', 'automations', 'facebook-leads', 'direct-mail', 'deal-analyzer',
+            'hawkai', 'digital-intelligence', 'video-meetings', 'document-center'
           ];
           if (validSections.includes(path)) {
             this.selectedSection = path;
@@ -767,7 +802,8 @@ export default {
         'properties', 'vault', 'dispositions', 'cash-buyers', 'marketing', 'county-data',
         'skip-tracing', 'contracts', 'follow-ups', 'analytics',
         'team', 'settings', 'communications', 'tasks', 'calendar',
-        'contacts', 'automations', 'facebook-leads', 'direct-mail', 'deal-analyzer'
+        'contacts', 'automations', 'facebook-leads', 'direct-mail', 'deal-analyzer',
+            'hawkai', 'digital-intelligence', 'video-meetings', 'document-center'
       ];
       if (validSections.includes(section)) {
         if (e) e.preventDefault();
@@ -2332,5 +2368,26 @@ export default {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Top bar: keep everything on one line at laptop widths */
+.topbar-right > * { flex-shrink: 0; }
+.topbar .btn-gold, .topbar .btn-topbar-properties, .topbar .live-clock { white-space: nowrap; }
+.global-search { min-width: 0; flex: 1 1 auto; }
+.user-identity { max-width: 230px; }
+.user-identity .identity-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.user-identity .identity-text strong, .user-identity .identity-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+@media (max-width: 1500px) {
+  .topbar-right { gap: .6rem; }
+  .live-clock .clock-label { display: none; }
+  .user-identity .identity-text strong, .user-identity .identity-text small { max-width: 120px; }
+}
+@media (max-width: 1300px) {
+  .user-identity .identity-text small { display: none; }
+  .btn-topbar-properties { padding-left: 10px; padding-right: 10px; }
+}
+@media (max-width: 1180px) {
+  .user-identity .identity-text, .user-identity .identity-caret { display: none; }
+  .live-clock { display: none; }
 }
 </style>

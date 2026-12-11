@@ -187,10 +187,10 @@
                 <p class="bubble-text"><template v-for="(part, pi) in textParts(msg.content)" :key="pi"><a v-if="part.url" class="bubble-inline-link" :href="part.url" target="_blank" rel="noopener noreferrer nofollow" :title="part.url">{{ part.label }}</a><template v-else>{{ part.text }}</template></template></p>
                 <p v-if="(msg.links || []).some(l => l && l.missing)" class="bubble-link-missing">Some links in this email ({{ (msg.links || []).filter(l => l && l.missing).map(l => l.text).slice(0, 3).join(', ') }}) were removed by the email import before it reached HushHawk.</p>
                 <div v-if="safeLinks(msg).length" class="bubble-links">
-                  <a v-for="(link, li) in safeLinks(msg)" :key="li" class="bubble-link" :href="link.url" target="_blank" rel="noopener noreferrer nofollow" :title="link.url">🔗 {{ link.text }}</a>
+                  <a v-for="(link, li) in safeLinks(msg)" :key="li" class="bubble-link" :href="link.url" target="_blank" rel="noopener noreferrer nofollow" :title="link.url"><HhIcon name="link" /> {{ link.text }}</a>
                 </div>
                 <div class="bubble-footer">
-                  <span class="bubble-check" v-if="msg.senderType === 'rep'">✓ </span>
+                  <span class="bubble-check" v-if="msg.senderType === 'rep'"><HhIcon name="check" /> </span>
                   <span class="bubble-timestamp">{{ msg.time || formatShortTime(msg.sentAt) }}</span>
                 </div>
               </div>
@@ -200,7 +200,7 @@
           <!-- AI Reply Suggestion Banner -->
           <div v-if="activeThread.aiSuggestion" class="ai-suggestion-banner">
             <div class="ai-suggestion-content">
-              <span class="ai-spark-icon">✨</span>
+              <span class="ai-spark-icon"><HhIcon name="sparkles" /></span>
               <span class="ai-suggestion-label">AI Reply Suggestion:</span>
               <span class="ai-suggestion-quote">“{{ activeThread.aiSuggestion }}”</span>
             </div>
@@ -581,7 +581,7 @@ async function handleAction(action) {
           } else {
             window.location.href = `tel:${lead.contactPhone.replace(/\D/g, '')}`;
           }
-          showDeskToast('Voice Call Dispatched', `Bridge opened to ${lead.contactName}. Logged to interaction ledger.`, 'success');
+          showDeskToast(res.ok ? 'Call Logged' : 'Call Not Logged', res.ok ? `Opening your phone to call ${lead.contactName}.` : `Opening your phone to call ${lead.contactName}. The call could not be logged.`, res.ok ? 'success' : 'warning');
         } catch (e) {
           window.location.href = `tel:${lead.contactPhone.replace(/\D/g, '')}`;
         }

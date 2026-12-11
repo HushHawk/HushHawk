@@ -2,9 +2,9 @@
 <section class="county-app hushhawk-gold gold-section" :class="{'nav-open':navOpen}">
  <div v-if="navOpen" class="sidebar-backdrop" @click="navOpen = false"></div>
  <aside class="sidebar">
-  <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu">✕</button>
-  <a href="/home" class="brand" @click="guard"><span class="brand-icon" v-html="icons.logo"></span><strong>HUSHHAWK<br>INTELLIGENCE</strong><small>PEOPLE • PROPERTIES • PROSPERITY</small></a>
-  <nav aria-label="HushHawk navigation"><a v-for="(item,i) in navigation.slice(0,13)" :key="item.path" :href="item.path" :class="{active:item.name==='County Data',secondary:i>12}" @click="guard"><span class="icon" v-html="icons[item.icon]"></span>{{item.name}}</a><details class="more-workspaces" open><summary>More workspaces</summary><a v-for="item in navigation.slice(13)" :key="item.path" :href="item.path" @click="guard"><span class="icon" v-html="icons[item.icon]"></span>{{item.name}}</a><a href="/deal-analyzer" @click="guard"><span class="icon" v-html="icons.chart"></span>Deal Analyzer</a></details></nav>
+  <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu"><HhIcon name="x" /></button>
+  <a href="/home" class="brand hh-brand" @click="guard"><img class="hh-brand-logo" src="/images/hushhawk-nexus-logo.png" alt="HushHawk Nexus Properties"></a>
+  <HushHawkGroupedNav active-path="/county-data" @navigate="(p, e) => guard(e, p)" />
   
   <!-- Sidebar Quick Logout Button -->
   <div class="sidebar-logout-section" style="display: flex !important; justify-content: center !important; align-items: center !important; width: 100% !important; box-sizing: border-box !important;">
@@ -24,10 +24,9 @@
       <span style="margin: 0 !important; text-align: center !important; display: inline-block !important; line-height: 1 !important;">Log Out</span>
     </button>
   </div>
-
-  <div class="brand-bottom"><p>“REAL ESTATE<br>CREATES FREEDOM.”</p><span>HUSHHAWK • BUILT TO CLOSE</span><small>HushHawk Property Intelligence</small></div>
- </aside>
+</aside>
  <main class="workspace">
+  <HushHawkBrandBar active-path="/county-data" />
   <div class="topbar"><button class="mobile-menu" @click="!isEditing&&(navOpen=!navOpen)" :aria-expanded="navOpen">Menu</button><label class="global-search"><span class="icon" v-html="icons.search"></span><input v-model="query" :disabled="isEditing" aria-label="Search county records" placeholder="Search properties, owners, addresses, or anything…"></label><button class="gold add-lead" @click="openDialog('import')"><span class="icon" v-html="icons.plus"></span>Add New <span>⌄</span></button><div style="position: relative; display: inline-flex;"><button class="notification" @click.stop="isNotifOpen = !isNotifOpen" aria-label="Notifications" title="Escrow & Pipeline Alerts"><span class="icon" v-html="icons.bell"></span><b v-if="unreadCount > 0">{{ unreadCount }}</b></button><HushHawkNotificationDropdown v-if="isNotifOpen" :icons="icons" @close="isNotifOpen = false" @navigate="guard" /></div>      <!-- User Identity Menu & Logout Option -->
       <HushHawkThemeToggle />
       <div class="user-identity-wrap">
@@ -105,6 +104,8 @@
 </section></div></section></template>
 
 <script>
+import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
+import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
 import "@/assets/css/hushhawk-gold.css";
 import {ref,computed,watch,nextTick,onMounted} from 'vue';
@@ -112,7 +113,7 @@ import Papa from 'papaparse';
 import HushHawkNotificationDropdown from '@/_front/components/HushHawkNotificationDropdown.vue';
 import { useNotifications } from '@/_common/use/useNotifications.js';
 import {navigation,iconDefaults,sampleRecords,floridaGeometry} from './data.js';
-export default {components:{HushHawkThemeToggle,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
+export default {components:{HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
 const {
   notifications,
   unreadCount,
@@ -713,4 +714,25 @@ return{icons,isEditing,navigation,navOpen,query,county,records,imported,checked,
 
 .more-workspaces{margin:5px 0;border-top:1px solid #245173;padding-top:5px}.more-workspaces summary{cursor:pointer;font-size:10px;color:#d9c47c;padding:9px 12px}.more-workspaces a{font-size:10px!important;min-height:32px!important}
 .county-app button:hover:not(:disabled){filter:brightness(1.12)}.county-app button:disabled{cursor:not-allowed}.county-app .panel-head{min-width:0}.county-app th,.county-app td{vertical-align:middle}
+
+/* Top bar: keep everything on one line at laptop widths */
+.topbar-right > * { flex-shrink: 0; }
+.topbar .btn-gold, .topbar .btn-topbar-properties, .topbar .live-clock { white-space: nowrap; }
+.global-search { min-width: 0; flex: 1 1 auto; }
+.user-identity { max-width: 230px; }
+.user-identity .identity-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.user-identity .identity-text strong, .user-identity .identity-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+@media (max-width: 1500px) {
+  .topbar-right { gap: .6rem; }
+  .live-clock .clock-label { display: none; }
+  .user-identity .identity-text strong, .user-identity .identity-text small { max-width: 120px; }
+}
+@media (max-width: 1300px) {
+  .user-identity .identity-text small { display: none; }
+  .btn-topbar-properties { padding-left: 10px; padding-right: 10px; }
+}
+@media (max-width: 1180px) {
+  .user-identity .identity-text, .user-identity .identity-caret { display: none; }
+  .live-clock { display: none; }
+}
 </style>

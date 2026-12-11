@@ -331,11 +331,11 @@
                     <span class="msg-timestamp">{{ formatTime(msg.created_at) }}</span>
                     <span v-if="isSenderMe(msg)" class="msg-seen-status">
                       <template v-if="isMessageSeenByPartner(msg)">
-                        <span class="seen-check">✓✓</span>
+                        <span class="seen-check"><HhIcon name="check" /><HhIcon name="check" style="margin-left:-.55em" /></span>
                         <span class="seen-text">Seen</span>
                       </template>
                       <template v-else>
-                        <span class="delivered-check">✓</span>
+                        <span class="delivered-check"><HhIcon name="check" /></span>
                         <span class="delivered-text">Delivered</span>
                       </template>
                     </span>
@@ -412,7 +412,7 @@
 
 <script>
 const API_BASE = (typeof window !== 'undefined' && window.location.origin)
-  ? (window.location.origin.includes('localhost') ? 'http://localhost:3001/api/v1' : `${window.location.origin}/api/v1`)
+  ? `${window.location.origin}/api/v1`
   : 'http://3.148.218.118/api/v1';
 
 function readSessionName() {

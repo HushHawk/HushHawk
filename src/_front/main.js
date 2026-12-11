@@ -1,4 +1,5 @@
 import { createApp, createSSRApp, nextTick } from 'vue';
+import HhIcon from './components/HhIcon.vue';
 import axios from 'axios';
 import { VueCookieNext } from 'vue-cookie-next';
 import { isEqual, isEmpty, cloneDeep, get, set, merge } from 'lodash-es';
@@ -75,6 +76,7 @@ globalThis.wwServerClient = wwServerClient;
 /* wwFront:end */
 
 export const app = currentRenderMode === 'runtime' ? createApp(App) : createSSRApp(App);
+app.component('HhIcon', HhIcon);
 export { pinia, router, store };
 
 let setupPromise;

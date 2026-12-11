@@ -381,7 +381,7 @@ export default {
         } else {
           window.location.href = `tel:${l.phone.replace(/\D/g, '')}`;
         }
-        this.showToast('Call Dispatched', `Connected to ${l.name}. Logged in PostgreSQL ledger.`, 'success');
+        this.showToast(res.ok ? 'Call Logged' : 'Call Not Logged', res.ok ? `Opening your phone to call ${l.name}.` : `Opening your phone to call ${l.name}. The call could not be logged.`, res.ok ? 'success' : 'warning');
       } catch (e) {
         window.location.href = `tel:${l.phone.replace(/\D/g, '')}`;
       }

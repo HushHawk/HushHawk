@@ -366,14 +366,14 @@ export async function queryDatabaseEntities(term) {
 // 2. EXTERNAL LLM BRIDGE (GEMINI & OPENAI)
 // ============================================================================
 
-async function callGenerativeLLM(systemPrompt, userQuery, contextData) {
+export async function callGenerativeLLM(systemPrompt, userQuery, contextData, { timeoutMs = 20000 } = {}) {
     const geminiKey = process.env.GEMINI_API_KEY;
     const openaiKey = process.env.OPENAI_API_KEY;
 
     // 1. Try Google Gemini API if key exists
     if (geminiKey) {
         try {
-            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiKey}`;
+            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_MODEL || 'gemini-2.5-flash')}:generateContent?key=${geminiKey}`;
             const promptContent = `${systemPrompt}\n\nContext Data from Database:\n${JSON.stringify(contextData, null, 2)}\n\nAdmin User Query: "${userQuery}"\n\nGenerate a professional, structured markdown answer citing exact sections, dates, and CrownKeys.`;
             
             const res = await fetch(endpoint, {
@@ -381,9 +381,9 @@ async function callGenerativeLLM(systemPrompt, userQuery, contextData) {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     contents: [{ parts: [{ text: promptContent }] }],
-                    generationConfig: { temperature: 0.2, maxOutputTokens: 1024 }
+                    generationConfig: { temperature: 0.2, maxOutputTokens: 2048 }
                 }),
-                signal: AbortSignal.timeout(6000)
+                signal: AbortSignal.timeout(timeoutMs)
             });
 
             if (res.ok) {
@@ -406,14 +406,14 @@ async function callGenerativeLLM(systemPrompt, userQuery, contextData) {
                     'Authorization': `Bearer ${openaiKey}`
                 },
                 body: JSON.stringify({
-                    model: 'gpt-4o-mini',
+                    model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
                     messages: [
                         { role: 'system', content: systemPrompt },
                         { role: 'user', content: `Context:\n${JSON.stringify(contextData, null, 2)}\n\nQuery: ${userQuery}` }
                     ],
                     temperature: 0.2
                 }),
-                signal: AbortSignal.timeout(6000)
+                signal: AbortSignal.timeout(timeoutMs)
             });
 
             if (res.ok) {

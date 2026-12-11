@@ -5,15 +5,43 @@
 
   <!-- Main Workspace -->
   <div class="workspace">
+  <div class="dashboard-body">
+  <!-- Left Navigation Sidebar -->
+  <aside class="sidebar">
+    <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu"><HhIcon name="x" /></button>
+    <a href="/home" class="brand hh-brand" @click="handleNav('/home', $event)"><img class="hh-brand-logo" src="/images/hushhawk-nexus-logo.png" alt="HushHawk Nexus Properties"></a>
+
+    <HushHawkGroupedNav active-path="/home" @navigate="(p, e) => handleNav(p, e)" />
+
+    <!-- Sidebar Quick Logout Button -->
+    <div class="sidebar-logout-section" style="display: flex !important; justify-content: center !important; align-items: center !important; width: 100% !important; box-sizing: border-box !important;">
+      <button
+        type="button"
+        class="sidebar-logout-btn"
+        style="display: flex !important; align-items: center !important; justify-content: center !important; text-align: center !important; width: 100% !important; margin: 0 auto !important;"
+        @click="handleLogout"
+        title="Log out of HushHawk Command Center"
+        aria-label="Log out"
+      >
+        <svg style="margin: 0 !important; flex-shrink: 0 !important;" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+          <polyline points="16 17 21 12 16 7"/>
+          <line x1="21" y1="12" x2="9" y2="12"/>
+        </svg>
+        <span style="margin: 0 !important; text-align: center !important; display: inline-block !important; line-height: 1 !important;">Log Out</span>
+      </button>
+    </div>
+
+    <div class="sidebar-foil" aria-hidden="true"><img src="/icons/brand/hushhawk-emblem.svg" alt=""></div>
+
+  </aside>
+
+  <main class="command">
+  <HushHawkBrandBar active-path="/home" />
     <div class="topbar">
       <button class="mobile-menu" aria-label="Open navigation" @click="navOpen = !navOpen" :aria-expanded="navOpen">
         <span v-html="icons.sliders"></span>
       </button>
-
-      <a class="masthead-brand" href="/home" @click="handleNav('/home', $event)">
-        <img src="/icons/brand/hushhawk-emblem.svg" alt="" width="40" height="40">
-        <span>HushHawk<small>Real estate intelligence</small></span>
-      </a>
       <label class="global-search">
       <span class="icon" v-html="icons.search"></span>
       <input
@@ -141,70 +169,8 @@
       </div>
     </div>
   </div>
-  <div class="dashboard-body">
-  <!-- Left Navigation Sidebar -->
-  <aside class="sidebar">
-    <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu">✕</button>
-    <a href="/home" class="brand" @click="handleNav('/home', $event)">
-      <span class="brand-icon" v-html="icons.logo"></span>
-      <strong>HUSHHAWK<br>INTELLIGENCE</strong>
-      <small>PEOPLE • PROPERTIES • PROSPERITY</small>
-    </a>
-
-    <nav aria-label="HushHawk navigation">
-      <a
-        v-for="item in primaryNavigation"
-        :key="item.path"
-        :href="item.path"
-        :aria-current="item.path === '/home' ? 'page' : undefined"
-        :class="{ active: item.path === '/home' }"
-        @click="handleNav(item.path, $event)"
-      >
-        <span class="icon" v-html="icons[item.icon] || icons.house"></span>
-        {{ item.name }}
-      </a>
-
-      <details class="more-workspaces">
-        <summary>More Workspaces</summary>
-        <a
-          v-for="item in secondaryNavigation"
-          :key="item.path"
-          :href="item.path"
-          :aria-current="item.path === '/home' ? 'page' : undefined"
-          :class="{ active: item.path === '/home' }"
-          @click="handleNav(item.path, $event)"
-        >
-          <span class="icon" v-html="icons[item.icon] || icons.file"></span>
-          {{ item.name }}
-        </a>
-      </details>
-    </nav>
-
-    <!-- Sidebar Quick Logout Button -->
-    <div class="sidebar-logout-section" style="display: flex !important; justify-content: center !important; align-items: center !important; width: 100% !important; box-sizing: border-box !important;">
-      <button
-        type="button"
-        class="sidebar-logout-btn"
-        style="display: flex !important; align-items: center !important; justify-content: center !important; text-align: center !important; width: 100% !important; margin: 0 auto !important;"
-        @click="handleLogout"
-        title="Log out of HushHawk Command Center"
-        aria-label="Log out"
-      >
-        <svg style="margin: 0 !important; flex-shrink: 0 !important;" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-          <polyline points="16 17 21 12 16 7"/>
-          <line x1="21" y1="12" x2="9" y2="12"/>
-        </svg>
-        <span style="margin: 0 !important; text-align: center !important; display: inline-block !important; line-height: 1 !important;">Log Out</span>
-      </button>
-    </div>
-
-    <div class="sidebar-foil" aria-hidden="true"><img src="/icons/brand/hushhawk-emblem.svg" alt=""></div>
-
-  </aside>
-
-  <main class="command">
-    <div class="dashboard-columns">
+    <ClientDashboard @navigate="(p, e) => handleNav(p, e)" />
+    <div v-if="showLegacyDashboard" class="dashboard-columns">
       <div class="dashboard-main">
         <header class="dashboard-heading">
           <div>
@@ -256,7 +222,7 @@
                 <span class="tiny-svg" v-html="icons.plus"></span> Add Deal
               </button>
               <button v-if="selectedMilestoneIndex !== null" type="button" class="btn-funnel-close-tray" @click="closeFunnelDrawer" title="Close Stage Inspector">
-                ✕ Close Details
+                <HhIcon name="x" /> Close Details
               </button>
             </div>
           </div>
@@ -347,7 +313,7 @@
                 >
                   Open Full Workspace ↗
                 </a>
-                <button type="button" class="btn-close-tray" @click="closeFunnelDrawer" aria-label="Close tray">✕</button>
+                <button type="button" class="btn-close-tray" @click="closeFunnelDrawer" aria-label="Close tray"><HhIcon name="x" /></button>
               </div>
             </div>
 
@@ -417,7 +383,7 @@
                         <span v-if="isAdvancingDeal[deal.id]">Advancing…</span>
                         <span v-else>Advance to {{ getMilestoneName(deal.milestoneIndex + 1) }} →</span>
                       </button>
-                      <span v-else class="status-funded-badge">✓ Closed &amp; Fee Collected</span>
+                      <span v-else class="status-funded-badge"><HhIcon name="checkCircle" /> Closed &amp; Fee Collected</span>
                     </div>
                   </div>
                 </div>
@@ -436,7 +402,7 @@
               <div class="funnel-modal-window" @click.stop>
                 <div class="fm-header">
                   <h4>+ Add Deal to Funnel Pipeline</h4>
-                  <button type="button" class="btn-fm-close" @click="isAddDealOpen = false">✕</button>
+                  <button type="button" class="btn-fm-close" @click="isAddDealOpen = false"><HhIcon name="x" /></button>
                 </div>
                 <form @submit.prevent="submitNewDeal" class="fm-form">
                   <div class="fm-field">
@@ -671,7 +637,7 @@
                       <small>{{ selectedEmail.name || 'Direct Communication Relay' }}</small>
                     </div>
                   </div>
-                  <button type="button" class="btn-em-close" @click="isEmailModalOpen = false">✕</button>
+                  <button type="button" class="btn-em-close" @click="isEmailModalOpen = false"><HhIcon name="x" /></button>
                 </div>
                 <div class="em-body">
                   <div class="em-row">
@@ -762,7 +728,7 @@
     </div>
 
     <!-- Jacksonville Market Movement 30 Days (Bottom Status Bar) -->
-    <section class="jax-market-movement-bar">
+    <section v-if="showLegacyDashboard" class="jax-market-movement-bar">
       <div class="jmm-left">
         <span class="jmm-bar-icon" v-html="icons.chart"></span>
         <strong>Jacksonville Market Intelligence</strong>
@@ -770,22 +736,26 @@
       <p>Local pricing and inventory feed unavailable.</p>
       <a href="#market-intel" @click="guard" class="btn-market-intel">View Market Intel →</a>
     </section>
-  <section class="pulse"><div class="pulse-heading"><strong><i></i> CAPITAL DESK</strong><div class="feed-tabs"><button :class="{active:feedMode==='deals'}" @click="!isEditing&&(feedMode='deals')">Deal Pulse</button><button :class="{active:feedMode==='markets'}" @click="!isEditing&&(feedMode='markets')">Market Watch</button></div><span v-if="feedMode==='deals'">LIVE CRM SIGNALS</span><button v-if="feedMode==='deals'" @click="!isEditing&&(paused=!paused)" :aria-pressed="paused">{{paused?'Resume':'Pause'}}</button></div><div class="tape-window" v-show="feedMode==='deals'"><div class="tape" :class="{paused}"><span v-for="(item,i) in signalTape" :key="i" :aria-hidden="i>=signalsCount"><b>{{item.code}}</b> {{item.label}} <strong>{{item.value}}</strong><em>▲ {{item.change}}</em></span></div></div></section>
-  <section class="market-tape" v-show="feedMode==='markets'"><div class="market-label"><b>MARKET WATCH</b><span>External quotes · timing varies by exchange</span><a href="https://www.tradingview.com/markets/" target="_blank" rel="noopener noreferrer">TradingView ↗</a></div><div ref="marketHost" class="tradingview-widget-container"><div class="market-placeholder">{{marketError?'Market feed unavailable. Open TradingView ↗':'Loading market quotes…'}}</div></div></section>
+  <section v-if="showLegacyDashboard" class="pulse"><div class="pulse-heading"><strong><i></i> CAPITAL DESK</strong><div class="feed-tabs"><button :class="{active:feedMode==='deals'}" @click="!isEditing&&(feedMode='deals')">Deal Pulse</button><button :class="{active:feedMode==='markets'}" @click="!isEditing&&(feedMode='markets')">Market Watch</button></div><span v-if="feedMode==='deals'">LIVE CRM SIGNALS</span><button v-if="feedMode==='deals'" @click="!isEditing&&(paused=!paused)" :aria-pressed="paused">{{paused?'Resume':'Pause'}}</button></div><div class="tape-window" v-show="feedMode==='deals'"><div class="tape" :class="{paused}"><span v-for="(item,i) in signalTape" :key="i" :aria-hidden="i>=signalsCount"><b>{{item.code}}</b> {{item.label}} <strong>{{item.value}}</strong><em>▲ {{item.change}}</em></span></div></div></section>
+  <section v-if="showLegacyDashboard" class="market-tape" v-show="feedMode==='markets'"><div class="market-label"><b>MARKET WATCH</b><span>External quotes · timing varies by exchange</span><a href="https://www.tradingview.com/markets/" target="_blank" rel="noopener noreferrer">TradingView ↗</a></div><div ref="marketHost" class="tradingview-widget-container"><div class="market-placeholder">{{marketError?'Market feed unavailable. Open TradingView ↗':'Loading market quotes…'}}</div></div></section>
   <footer class="footer"><span>HUSHHAWK PROPERTY INTELLIGENCE</span><span>EXECUTE WITH PRECISION. CLOSE WITH CONFIDENCE.</span><span>JACKSONVILLE, FL</span></footer>
   </main>
   </div>
 
   <!-- Global System Refresh Toast Notification -->
   <div v-if="refreshToast" class="system-refresh-toast" :class="refreshToast.type">
-    <span class="srt-icon">{{ refreshToast.type === 'success' ? '✓' : refreshToast.type === 'warning' ? '⚠️' : '✕' }}</span>
+    <span class="srt-icon"><HhIcon :name="refreshToast.type === 'success' ? 'checkCircle' : refreshToast.type === 'warning' ? 'alert' : 'x'" /></span>
     <span class="srt-text">{{ refreshToast.message }}</span>
   </div>
   </div>
 </section>
 </template>
 <script>
+import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
+import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
+import ClientDashboard from './components/ClientDashboard.vue';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
+import '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/hushhawk-client.css';
 import {computed,ref,onMounted,onBeforeUnmount} from 'vue';
 import CountyMap from './components/CountyMap.vue';
 import LeadConversationDesk from './components/LeadConversationDesk.vue';
@@ -796,7 +766,7 @@ import HushHawkNotificationDropdown from '@/_front/components/HushHawkNotificati
 import { useNotifications } from '@/_common/use/useNotifications.js';
 import { icons } from '../../element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/icons.js';
 import { navigation } from '../../element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/navigation.js';
-export default {components:{HushHawkThemeToggle,CountyMap,LeadConversationDesk,ExecutiveOutreachActions,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
+export default {components:{ClientDashboard,HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,CountyMap,LeadConversationDesk,ExecutiveOutreachActions,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
 const uid=computed(()=>props.uid||'dashboard');
 const isEditing=computed(()=>{return false;});
 const navOpen=ref(false);
@@ -1333,10 +1303,10 @@ async function refreshAllData() {
     if (issues.length > 0) {
       hasFetchIssue.value = true;
       fetchIssueMsg.value = `Some data was unreachable (${issues.join(', ')}). Click retry.`;
-      showRefreshToast(`⚠️ Refreshed with notice: ${issues.join(', ')}`, 'warning');
+      showRefreshToast(`Refreshed with notice: ${issues.join(', ')}`, 'warning');
     } else {
       hasFetchIssue.value = false;
-      showRefreshToast(`✓ All system data & Podio refreshed live!`, 'success');
+      showRefreshToast(`All system data & Podio refreshed live!`, 'success');
     }
   } catch (err) {
     hasFetchIssue.value = true;
@@ -1464,7 +1434,7 @@ async function advanceDeal(deal, targetIndex) {
       } else {
         await loadFunnelData();
       }
-      showFunnelToast(`✓ ${deal.address} advanced to "${data.nextMilestone?.name || stages[nextIdx]}"!`);
+      showFunnelToast(`${deal.address} advanced to "${data.nextMilestone?.name || stages[nextIdx]}"!`);
     } else {
       const err = await res.json();
       showFunnelToast(`Failed to advance deal: ${err.error || 'Server error'}`, 'error');
@@ -1500,7 +1470,7 @@ async function submitNewDeal() {
     if (res.ok) {
       isAddDealOpen.value = false;
       await loadFunnelData();
-      showFunnelToast(`✓ New deal "${addDealForm.value.address}" added to pipeline!`);
+      showFunnelToast(`New deal "${addDealForm.value.address}" added to pipeline!`);
     } else {
       const err = await res.json();
       showFunnelToast(`Failed to add deal: ${err.error || 'Server error'}`, 'error');
@@ -1802,7 +1772,7 @@ onBeforeUnmount(()=>{
   }
   if(marketHost.value)marketHost.value.innerHTML='';
 });
-return{icons,uid,feedMode,isEditing,metrics,query,zip,checked,tasks,imports,filteredLeads,leads,stages,stageColors,sources,donutGradient,emails,activeEmail,chooseEmail,activeChat,activeSnapshot,notifications,unreadCount,money,draft,draftStatus,saveDraft,paused,signals,signalTape,signalsCount,clock,marketHost,marketError,onZip,clearZip,guard,isQuickAddOpen,isNotifOpen,currentTime,navOpen,primaryNavigation,secondaryNavigation,handleNav,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout,funnelData,selectedMilestoneIndex,selectedMilestoneObj,selectedMilestoneDeals,selectedMilestoneVolume,selectedMilestoneFee,isAdvancingDeal,advanceToast,isAddDealOpen,addDealForm,formatMoney,formatK,getMilestoneCount,getMilestoneVolumeStr,phaseDealsCount,getMilestoneName,selectMilestone,closeFunnelDrawer,advanceDeal,openAddDeal,submitNewDeal,isSyncingPodio,podioLeadsCount,podioStatusText,podioConnected,podioProblem,onTaskToggle,syncPodioLive,emailCategories,selectedEmailCategory,activeEmailIdx,filteredEmailList,totalUnreadEmails,selectedChatChannel,teamReplyDraft,teamMessages,teamUnreadCount,sendTeamMessage,openComposeEmail,openEmailInbox,openPartnerChat,onChatChannelChange,isRefreshingAll,hasFetchIssue,fetchIssueMsg,refreshToast,refreshAllData,isEmailModalOpen,selectedEmail,isSendingEmail,dispatchDashboardEmail,activeChatThreadId};
+return{showLegacyDashboard:false,icons,uid,feedMode,isEditing,metrics,query,zip,checked,tasks,imports,filteredLeads,leads,stages,stageColors,sources,donutGradient,emails,activeEmail,chooseEmail,activeChat,activeSnapshot,notifications,unreadCount,money,draft,draftStatus,saveDraft,paused,signals,signalTape,signalsCount,clock,marketHost,marketError,onZip,clearZip,guard,isQuickAddOpen,isNotifOpen,currentTime,navOpen,primaryNavigation,secondaryNavigation,handleNav,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout,funnelData,selectedMilestoneIndex,selectedMilestoneObj,selectedMilestoneDeals,selectedMilestoneVolume,selectedMilestoneFee,isAdvancingDeal,advanceToast,isAddDealOpen,addDealForm,formatMoney,formatK,getMilestoneCount,getMilestoneVolumeStr,phaseDealsCount,getMilestoneName,selectMilestone,closeFunnelDrawer,advanceDeal,openAddDeal,submitNewDeal,isSyncingPodio,podioLeadsCount,podioStatusText,podioConnected,podioProblem,onTaskToggle,syncPodioLive,emailCategories,selectedEmailCategory,activeEmailIdx,filteredEmailList,totalUnreadEmails,selectedChatChannel,teamReplyDraft,teamMessages,teamUnreadCount,sendTeamMessage,openComposeEmail,openEmailInbox,openPartnerChat,onChatChannelChange,isRefreshingAll,hasFetchIssue,fetchIssueMsg,refreshToast,refreshAllData,isEmailModalOpen,selectedEmail,isSendingEmail,dispatchDashboardEmail,activeChatThreadId};
 }};
 </script>
 <style scoped>
@@ -2642,7 +2612,7 @@ return{icons,uid,feedMode,isEditing,metrics,query,zip,checked,tasks,imports,filt
 .command button, .command a { cursor: pointer; }
 .command button:focus-visible, .command a:focus-visible, .command input:focus-visible { outline: 2px solid #f5cf72; outline-offset: 2px; }
 .command button:disabled { cursor: default; opacity: .5; }
-.command :deep(svg), .command :deep(.svg-icon) { display: block; width: 100%; height: 100%; }
+.command :deep(svg:not(.hh-icon)), .command :deep(.svg-icon) { display: block; width: 100%; height: 100%; }
 
 .demo-line i, .pulse-heading i {
   display: inline-block;
@@ -4469,5 +4439,26 @@ td a { color: var(--hh-link, #f5cf72) !important; }
   .stage-grid { grid-template-columns: repeat(2, 1fr) !important; }
   .btn-gold .caret-icon { display: none !important; }
   .btn-gold { font-size: 11px !important; padding: 6px 8px !important; }
+}
+
+/* Top bar: keep everything on one line at laptop widths */
+.topbar-right > * { flex-shrink: 0; }
+.topbar .btn-gold, .topbar .btn-topbar-properties, .topbar .live-clock { white-space: nowrap; }
+.global-search { min-width: 0; flex: 1 1 auto; }
+.user-identity { max-width: 230px; }
+.user-identity .identity-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.user-identity .identity-text strong, .user-identity .identity-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+@media (max-width: 1500px) {
+  .topbar-right { gap: .6rem; }
+  .live-clock .clock-label { display: none; }
+  .user-identity .identity-text strong, .user-identity .identity-text small { max-width: 120px; }
+}
+@media (max-width: 1300px) {
+  .user-identity .identity-text small { display: none; }
+  .btn-topbar-properties { padding-left: 10px; padding-right: 10px; }
+}
+@media (max-width: 1180px) {
+  .user-identity .identity-text, .user-identity .identity-caret { display: none; }
+  .live-clock { display: none; }
 }
 </style>
