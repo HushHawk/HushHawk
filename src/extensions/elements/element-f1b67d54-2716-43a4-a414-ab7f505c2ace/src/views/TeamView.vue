@@ -47,7 +47,7 @@
           <div class="metric-info">
             <span class="metric-label">Active Team Members</span>
             <strong class="metric-val">{{ members.length }} Personnel</strong>
-            <span class="metric-change positive">● Synchronized with PostgreSQL</span>
+            <span class="metric-change positive">● Up to date</span>
           </div>
         </div>
 
@@ -495,7 +495,7 @@
             <div class="metric-info">
               <span class="metric-label">Today's Audit Events</span>
               <strong class="metric-val">{{ auditMetrics.todayCount }} Logged</strong>
-              <span class="metric-change positive">● Live PostgreSQL capture</span>
+              <span class="metric-change positive">● Recorded live</span>
             </div>
           </div>
 
@@ -680,7 +680,7 @@
                   <td colspan="6" class="empty-state">
                     <div class="empty-inner">
                       <span class="empty-icon" v-html="icons.refresh"></span>
-                      <p>Loading audit ledger from PostgreSQL...</p>
+                      <p>Loading the audit log…</p>
                     </div>
                   </td>
                 </tr>

@@ -632,7 +632,7 @@ async function handleAction(action) {
           })
         });
         if (res.ok) {
-          showDeskToast('Follow-Up Scheduled', `Follow-up for ${lead.contactName} added to Priority Calls queue in PostgreSQL.`, 'success');
+          showDeskToast('Follow-Up Scheduled', `Follow-up for ${lead.contactName} added to Priority Calls queue.`, 'success');
         }
       } catch (e) {
         showDeskToast('Follow-Up Scheduled', `Call reminder queued for ${lead.contactName}.`, 'success');

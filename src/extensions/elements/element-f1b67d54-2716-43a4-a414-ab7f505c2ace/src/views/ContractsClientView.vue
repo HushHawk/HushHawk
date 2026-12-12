@@ -63,7 +63,7 @@
             <dt>Inspection Ends</dt><dd><button class="cn-edit" :disabled="busy" title="Set the inspection deadline" @click="editInspection">{{ sel.inspectionDate ? day(sel.inspectionDate) : 'Set' }} <HhIcon name="edit" :size="12" /></button></dd><dt>Assigned To</dt><dd><button class="cn-edit" :disabled="busy" title="Set the team member responsible" @click="editAssignee">{{ sel.assignedTo || 'Set' }} <HhIcon name="edit" :size="12" /></button></dd></dl>
           <h4><HhIcon name="checkSquare" /> Milestones</h4>
           <ul class="cn-ms"><li v-for="(m, i) in sel.milestones || []" :key="m.name"><button :disabled="busy || i === 0" :title="i === 0 ? 'Executed contract' : 'Mark ' + (m.completed ? 'not done' : 'done')" @click="toggleMs(i, m)"><HhIcon :name="m.completed ? 'checkSquare' : 'dot'" :class="m.completed ? 'cx-up' : 'cx-muted'" /></button>{{ m.name }}</li></ul>
-          <div class="cn-btns"><button class="cx-btn" @click="go('/document-center')"><HhIcon name="file" /> View Agreement</button><button class="cx-btn" @click="go('/document-center')"><HhIcon name="folder" /> Documents ({{ (sel.docs || []).length }})</button><button class="cx-btn" @click="go('/acquisitions')"><HhIcon name="clock" /> Activity</button></div>
+          <div class="cn-btns"><button class="cx-btn" @click="go('/document-center')"><HhIcon name="file" /> View Agreement</button><button class="cx-btn" @click="go('/document-center')"><HhIcon name="folder" /> Documents</button><button class="cx-btn" @click="go('/acquisitions')"><HhIcon name="clock" /> Activity</button></div>
         </template>
       </div>
     </div>

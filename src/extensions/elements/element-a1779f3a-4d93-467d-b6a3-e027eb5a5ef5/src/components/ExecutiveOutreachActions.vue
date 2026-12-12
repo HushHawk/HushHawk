@@ -952,7 +952,7 @@ async function submitCallLog() {
       })
     });
     if (res.ok) {
-      showOutreachToast('Call Logged', `Recorded outcome for ${selectedCallItem.value.contact_name}. Saved to PostgreSQL ledger.`, 'success');
+      showOutreachToast('Call Logged', `Recorded outcome for ${selectedCallItem.value.contact_name}.`, 'success');
       selectedCallItem.value = null;
       await openCallsModal();
       await fetchSummary();

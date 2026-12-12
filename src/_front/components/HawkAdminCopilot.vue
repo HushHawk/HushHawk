@@ -48,7 +48,7 @@
                 <span class="hawk-role-pill">ENTERPRISE</span>
               </div>
               <div class="hawk-subtitle">
-                <span class="hawk-status-dot"></span> AWS RDS PostgreSQL · Multi-Schema Active
+                <span class="hawk-status-dot"></span> Connected to your live records
               </div>
             </div>
           </div>
@@ -142,7 +142,7 @@
             </div>
             <div class="hawk-msg-bubble hawk-typing">
               <div class="hawk-spinner"></div>
-              <span>Introspecting PostgreSQL 43 tables & computing real estate insights...</span>
+              <span>Checking your records…</span>
             </div>
           </div>
         </div>
@@ -369,7 +369,7 @@ export default {
         {
           sender: 'ai',
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          text: `### ${greeting}, Administrator!\nI am your dedicated **HushHawk Acquisitions & Operations Assistant**.\n\nI have live, real-time access to our entire **AWS RDS PostgreSQL** database across all 7 schemas and 43 tables to help you manage leads, look up property valuations, match cash buyers, and follow up on team tasks.\n\nHow can I help you today?`,
+          text: `### ${greeting}, Administrator!\nI am your dedicated **HushHawk Acquisitions & Operations Assistant**.\n\nI can read your live HushHawk records to help you manage leads, look up property valuations, match cash buyers, and follow up on team tasks.\n\nHow can I help you today?`,
           actions: [
             { label: 'Portfolio Valuation', action: 'PROMPT', query: 'What is our total assessed property value and top properties?' },
             { label: 'Match Cash Buyers', action: 'PROMPT', query: 'Find cash buyers in Duval County for deals' },

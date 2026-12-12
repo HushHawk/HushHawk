@@ -326,6 +326,7 @@
 </template>
 
 <script>
+import { apiSend } from '@/_front/helpers/apiSend.js';
 import { ref, computed, onMounted } from 'vue';
 import { icons } from '../icons.js';
 
@@ -506,8 +507,11 @@ export default {
       if (!c) return;
       if (!confirm(`Are you sure you want to delete campaign "${c.name}"?`)) return;
       try {
-        await fetch(`/api/v1/marketing/${c.id}`, { method: 'DELETE' });
-      } catch (e) {}
+        await apiSend(`/api/v1/marketing/${c.id}`, 'DELETE');
+      } catch (e) {
+        if (typeof window !== 'undefined' && window.showHushHawkToast) window.showHushHawkToast('Campaign not removed', e.message, 'error');
+        return;
+      }
       campaigns.value = campaigns.value.filter(item => item.id !== c.id);
       if (typeof window !== 'undefined' && window.showHushHawkToast) {
         window.showHushHawkToast('Campaign Removed', `Campaign "${c.name}" deleted.`, 'info');

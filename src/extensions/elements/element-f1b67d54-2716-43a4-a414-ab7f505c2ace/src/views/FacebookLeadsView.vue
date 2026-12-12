@@ -271,6 +271,7 @@
 </template>
 
 <script>
+import { apiSend } from '@/_front/helpers/apiSend.js';
 import { icons } from '../icons.js';
 
 export default {
@@ -387,40 +388,33 @@ export default {
       }
     },
     async pushToPipeline(l) {
-      l.stage = 'Pushed to Pipeline';
       try {
-        await fetch(`/api/v1/facebook-leads/${l.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ stage: 'Pushed to Pipeline' })
-        });
-      } catch (e) {}
-      this.showToast('Acquisitions Pipeline', `Lead ${l.name} pushed directly to Acquisitions Pipeline with MAO preset.`, 'success');
+        await apiSend(`/api/v1/facebook-leads/${l.id}`, 'PATCH', { stage: 'Pushed to Pipeline' });
+      } catch (e) { this.showToast('Not added to the pipeline', e.message, 'error'); return; }
+      l.stage = 'Pushed to Pipeline';
+      this.showToast('Acquisitions Pipeline', `${l.name} is now in the Acquisitions pipeline.`, 'success');
     },
     async pushAllQualified() {
       let count = 0;
+      const failed = [];
       for (const l of this.leads) {
         if (l.score >= 80 && l.stage !== 'Pushed to Pipeline') {
-          l.stage = 'Pushed to Pipeline';
-          count++;
           try {
-            await fetch(`/api/v1/facebook-leads/${l.id}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ stage: 'Pushed to Pipeline' })
-            });
-          } catch (e) {}
+            await apiSend(`/api/v1/facebook-leads/${l.id}`, 'PATCH', { stage: 'Pushed to Pipeline' });
+            l.stage = 'Pushed to Pipeline';
+            count++;
+          } catch (e) { failed.push(`${l.name}: ${e.message}`); }
         }
       }
-      this.showToast('Batch Push Complete', `Pushed ${count} hot qualified leads to Acquisitions team.`, 'success');
+      this.showToast(failed.length ? `${count} added, ${failed.length} not added` : 'Acquisitions Pipeline',
+        failed.length ? failed[0] : count ? `${count} qualified leads added to the pipeline.` : 'No new qualified leads to add.', failed.length ? 'error' : 'success');
     },
     async syncMetaWebhook() {
       try {
-        const res = await fetch('/api/v1/facebook-leads/sync', { method: 'POST' });
-        const data = await res.json();
-        this.showToast('Meta Graph API Live', `Webhook synchronized. ${data.polledCount || 5} inbound leads active as of ${data.timestamp}.`, 'info');
+        const data = await apiSend('/api/v1/facebook-leads/sync', 'POST');
+        this.showToast('Facebook leads synced', data.newLeads ? `${data.newLeads} new leads came in.` : 'No new leads since the last sync.', 'success');
       } catch (e) {
-        this.showToast('Meta Graph API', 'Webhook polled: Live active feed.', 'info');
+        this.showToast('Facebook leads not synced', e.message, 'error');
       }
     },
     resetFilters() {

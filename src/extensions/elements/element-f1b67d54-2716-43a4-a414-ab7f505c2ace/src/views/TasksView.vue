@@ -244,6 +244,7 @@
 </template>
 
 <script>
+import { apiSend } from '@/_front/helpers/apiSend.js';
 import { icons } from '../icons.js';
 
 export default {
@@ -380,16 +381,13 @@ export default {
     },
 
     async toggleTask(t) {
-      t.done = !t.done;
       const targetId = t.task_id || t.id;
       try {
-        await fetch('/api/v1/tasks/' + targetId, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ done: t.done, status: t.done ? 'DONE' : 'PENDING' })
-        });
+        await apiSend('/api/v1/tasks/' + targetId, 'PATCH', { done: !t.done });
+        t.done = !t.done;
       } catch (e) {
-        console.warn('[Tasks] Toggle sync fallback');
+        if (typeof window.showHushHawkToast === 'function') window.showHushHawkToast('Task not saved', e.message, 'error');
+        return;
       }
       if (t.done && typeof window.showHushHawkToast === 'function') {
         window.showHushHawkToast('Milestone Completed', `"${t.title.slice(0, 40)}..." marked complete.`, 'success');
@@ -398,12 +396,13 @@ export default {
     async deleteTask(id) {
       const task = this.tasks.find(t => t.id === id || t.task_id === id);
       const targetId = task ? (task.task_id || task.id) : id;
-      this.tasks = this.tasks.filter(t => t.id !== id && t.task_id !== id);
       try {
-        await fetch('/api/v1/tasks/' + targetId, { method: 'DELETE' });
+        await apiSend('/api/v1/tasks/' + targetId, 'DELETE');
       } catch (e) {
-        console.warn('[Tasks] Delete sync fallback');
+        if (typeof window.showHushHawkToast === 'function') window.showHushHawkToast('Task not removed', e.message, 'error');
+        return;
       }
+      this.tasks = this.tasks.filter(t => t.id !== id && t.task_id !== id);
       if (typeof window.showHushHawkToast === 'function') {
         window.showHushHawkToast('Task Removed', `"${task ? task.title.slice(0, 35) : ''}..." removed from task matrix.`, 'info');
       }

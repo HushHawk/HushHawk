@@ -2783,14 +2783,14 @@ apiRouter.get('/deal-funnel', async (req, res) => {
 
 const handleAdvanceDeal = async (req, res) => {
     try {
-        const { dealId, targetMilestoneIndex, newMilestoneIndex, notes, actor } = req.body;
+        const { dealId, targetMilestoneIndex, newMilestoneIndex, notes } = req.body;
         if (!dealId) return res.status(400).json({ error: 'dealId is required' });
         const target = targetMilestoneIndex !== undefined ? targetMilestoneIndex : newMilestoneIndex;
         const result = await DealFunnelService.advanceDeal({
             dealId,
             targetMilestoneIndex: target,
             notes,
-            actor: actor || req.headers['x-actor'] || 'USER_WEB'
+            actor: actorName(req)
         });
         res.json(result);
     } catch (err) {
@@ -3151,26 +3151,26 @@ apiRouter.get('/contracts', async (req, res) => {
                 to_jsonb(d) -> 'signature' as signature,
                 to_jsonb(d) ->> 'inspection_date' as "inspectionDate",
                 to_jsonb(d) ->> 'assigned_to' as "assignedTo",
-                COALESCE(to_jsonb(d) -> 'offers', '[]'::jsonb) as offers
+                COALESCE(to_jsonb(d) -> 'offers', '[]'::jsonb) as offers,
+                history
             FROM crm.deal_funnel d
             WHERE milestone_index >= 4
             ORDER BY milestone_index DESC, created_at DESC
         `);
 
-        let contracts = pgContracts.rows.map(c => ({
+        // A milestone ticked by hand stands until the deal itself moves to another stage.
+        const ticked = history => (Array.isArray(history) ? history : []).reduce((map, h) => (h.toMilestone ? {} : h.action === 'MILESTONE_TOGGLE' ? { ...map, [h.milestoneIndex]: h.completed } : map), {});
+        let contracts = pgContracts.rows.map(({ history, ...c }) => ({
             ...c,
             buyPrice: Number(c.buyPrice) || 0,
             fee: Number(c.fee) || 0,
-            docs: [
-                { name: `Executed_${c.type}_${c.address.replace(/[^a-zA-Z0-9]/g, '')}.pdf` }
-            ],
             milestones: [
                 { name: 'Purchase & Sale Executed', detail: 'Signed & verified', completed: true },
                 { name: 'Seller EMD Verified', detail: 'EMD verified', completed: c.milestoneIndex >= 6 },
                 { name: 'Title Commitment & Municipal Lien Search', detail: 'Title cleared', completed: c.milestoneIndex >= 7 },
                 { name: 'Assignment of Contract Executed', detail: 'Assigned to cash buyer', completed: c.milestoneIndex >= 10 },
                 { name: 'Buyer EMD Received & Closing Funded', detail: 'Closed & fee disbursed', completed: c.milestoneIndex >= 11 }
-            ]
+            ].map((m, i) => ({ ...m, completed: ticked(history)[i] ?? m.completed }))
         }));
 
         res.json({ total: contracts.length, contracts });
@@ -3212,10 +3212,7 @@ apiRouter.get('/dispositions', async (req, res) => {
         let contracts = pgContracts.rows.map(c => ({
             ...c,
             buyPrice: Number(c.buyPrice) || 0,
-            fee: Number(c.fee) || 0,
-            docs: [
-                { name: `Executed_${c.type}_${c.address.replace(/[^a-zA-Z0-9]/g, '')}.pdf` }
-            ]
+            fee: Number(c.fee) || 0
         }));
 
         if (!contracts.length) {
@@ -3631,12 +3628,24 @@ apiRouter.patch('/facebook-leads/:id', async (req, res) => {
 });
 
 // --- Follow Ups (core.outreach_calls) ---
+const FOLLOW_UP_DUE = `to_char(due_at, 'YYYY-MM-DD') AS due_on, coalesce(due_at < (now() AT TIME ZONE 'America/New_York')::date, false) AS is_overdue`;
+/** Accepts YYYY-MM-DD or MM/DD/YYYY; undefined when not given, null to clear, false when it is not a real date. */
+const followUpDate = value => {
+    if (value === undefined) return undefined;
+    if (value === null || value === '') return null;
+    const text = String(value).trim();
+    const us = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    const iso = us ? `${us[3]}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}` : text.slice(0, 10);
+    const parsed = new Date(`${iso}T00:00:00Z`);
+    return /^\d{4}-\d{2}-\d{2}$/.test(iso) && !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(iso) ? iso : false;
+};
 const followUpDto = r => {
     const seller = r.contact_name || '';
     return {
         id: r.id, seller, address: r.property_address || '', parcelId: r.parcel_raw || '', phone: r.phone || '', email: '',
         cadenceStage: r.cadence_stage || '', motivation: r.priority === 'High' || r.priority === 'Overdue' ? 'Hot' : '', channel: 'Call',
-        lastOffer: null, arv: null, dueDate: r.due_label || '', dueUrgency: r.priority === 'Overdue' ? 'urgent' : 'medium',
+        lastOffer: null, arv: null, dueDate: r.due_on || '', overdue: Boolean(r.is_overdue), dueUrgency: r.priority === 'Overdue' || r.is_overdue ? 'urgent' : 'medium',
+        attemptCount: r.attempt_count || 0, done: r.status === 'COMPLETED',
         activityCount: r.activity_count || 0, assignedRep: '', repInitials: seller.split(' ').filter(Boolean).map(w => w[0]).join('').toUpperCase().slice(0, 2),
         status: r.status, notes: r.notes || '', created_at: r.created_at
     };
@@ -3645,7 +3654,7 @@ const followUpDto = r => {
 apiRouter.get('/follow-ups', async (req, res) => {
     try {
         const { rows } = await pool.query(
-            `SELECT c.*, p.parcel_raw, (SELECT count(*)::int FROM core.interactions i WHERE c.property_id IS NOT NULL AND i.property_id = c.property_id) AS activity_count
+            `SELECT c.*, ${FOLLOW_UP_DUE}, p.parcel_raw, (SELECT count(*)::int FROM core.interactions i WHERE c.property_id IS NOT NULL AND i.property_id = c.property_id) AS activity_count
              FROM core.outreach_calls c LEFT JOIN core.properties p ON c.property_id = p.property_id
              WHERE c.status <> 'COMPLETED'
              ORDER BY CASE c.priority WHEN 'Overdue' THEN 1 WHEN 'High' THEN 2 ELSE 3 END, c.created_at ASC`);
@@ -3662,10 +3671,12 @@ apiRouter.post('/follow-ups', async (req, res) => {
         const address = req.body.address || req.body.property_address;
         const { phone, cadenceStage, priority, notes, propertyId } = req.body || {};
         if (!seller || !phone) return res.status(400).json({ error: 'A contact name and phone number are required.' });
+        const due = followUpDate(req.body.dueDate);
+        if (due === false) return res.status(400).json({ error: 'Enter the due date as MM/DD/YYYY.' });
         const { rows: [row] } = await pool.query(
-            `INSERT INTO core.outreach_calls (id, contact_name, phone, property_address, property_id, cadence_stage, priority, notes, status, created_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PENDING',NOW()) RETURNING *`,
-            ['call-' + crypto.randomUUID(), seller, phone, address || null, propertyId || null, cadenceStage || null, ['High', 'Overdue', 'Normal'].includes(priority) ? priority : 'Normal', notes || null]);
+            `INSERT INTO core.outreach_calls (id, contact_name, phone, property_address, property_id, cadence_stage, priority, notes, due_at, status, created_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING',NOW()) RETURNING *, ${FOLLOW_UP_DUE}`,
+            ['call-' + crypto.randomUUID(), seller, phone, address || null, propertyId || null, cadenceStage || null, ['High', 'Overdue', 'Normal'].includes(priority) ? priority : 'Normal', notes || null, due || null]);
         await audit(pool, { actor: actorName(req), action: 'FOLLOW_UP_CREATED', entityType: 'FOLLOW_UP', entityId: crypto.randomUUID(), diff: { followUpId: row.id } });
         res.status(201).json(followUpDto(row));
     } catch (err) {
@@ -3675,13 +3686,29 @@ apiRouter.post('/follow-ups', async (req, res) => {
 
 apiRouter.patch('/follow-ups/:id', async (req, res) => {
     try {
-        const { status, priority, notes, cadenceStage } = req.body || {};
+        const { priority, notes, cadenceStage, done, attemptCount } = req.body || {};
+        const status = done === undefined ? req.body?.status : (done ? 'COMPLETED' : 'PENDING');
+        const due = followUpDate(req.body?.dueDate);
+        if (due === false) return res.status(400).json({ error: 'Enter the due date as MM/DD/YYYY.' });
         const { rows: [row] } = await pool.query(
             `UPDATE core.outreach_calls SET status = coalesce($2, status), priority = coalesce($3, priority), notes = coalesce($4, notes),
-               cadence_stage = coalesce($5, cadence_stage), updated_at = now() WHERE id = $1 RETURNING *`,
-            [req.params.id, ['PENDING', 'COMPLETED'].includes(status) ? status : null, ['High', 'Overdue', 'Normal'].includes(priority) ? priority : null, notes ?? null, cadenceStage ?? null]);
+               cadence_stage = coalesce($5, cadence_stage), due_at = CASE WHEN $6 THEN $7::date ELSE due_at END,
+               attempt_count = coalesce($8, attempt_count), updated_at = now() WHERE id = $1 RETURNING *, ${FOLLOW_UP_DUE}`,
+            [req.params.id, ['PENDING', 'COMPLETED'].includes(status) ? status : null, ['High', 'Overdue', 'Normal'].includes(priority) ? priority : null, notes ?? null, cadenceStage ?? null, due !== undefined, due ?? null,
+                Number.isInteger(attemptCount) && attemptCount >= 0 ? attemptCount : null]);
         if (!row) return res.status(404).json({ error: 'Follow-up not found' });
         res.json(followUpDto(row));
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+apiRouter.delete('/follow-ups/:id', async (req, res) => {
+    try {
+        const { rows: [row] } = await pool.query('DELETE FROM core.outreach_calls WHERE id = $1 RETURNING id, contact_name', [req.params.id]);
+        if (!row) return res.status(404).json({ error: 'Follow-up not found' });
+        await audit(pool, { actor: actorName(req), action: 'FOLLOW_UP_DELETED', entityType: 'FOLLOW_UP', entityId: crypto.randomUUID(), diff: { followUpId: row.id, name: row.contact_name } });
+        res.json({ success: true });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -3909,7 +3936,12 @@ apiRouter.post('/direct-mail/generate-piece', async (req, res) => {
 // In-house mailing: our own letters and envelopes, printed and packed by us
 // ============================================================================
 const mailUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const mailFail = (res, err) => res.status(err instanceof HttpError ? err.status : 500).json({ error: err instanceof HttpError ? err.message : 'The mailing request could not be completed.' });
+const mailFail = (res, err) => {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    console.error('[DirectMail]', err.message);
+    if (/credential|region|bucket|NoSuchKey|AccessDenied/i.test(`${err.name} ${err.message}`)) return res.status(503).json({ error: 'The letter files could not be reached in file storage. Check the AWS S3 connection.' });
+    res.status(500).json({ error: 'The mailing request could not be completed.' });
+};
 const pillarList = value => (Array.isArray(value) ? value : String(value || '').split(',')).map(s => String(s).trim().toUpperCase()).filter(s => /^[A-Z]{2,6}$/.test(s));
 
 apiRouter.get('/direct-mail/inhouse/status', async (req, res) => {
@@ -4199,13 +4231,15 @@ apiRouter.post('/county-records/push-to-skip-trace', async (req, res) => {
             action: 'COUNTY_RECORDS_PUSHED_TO_SKIP_TRACE',
             entityType: 'SKIP_TRACE_QUEUE',
             entityId: `BATCH-${Date.now()}`,
-            redactedDiff: { count: targetIds.length }
+            redactedDiff: { count: insertedLeads.length }
         });
 
+        const already = targetIds.length - insertedLeads.length;
         res.status(200).json({
             ok: true,
-            pushedCount: targetIds.length,
-            message: `Successfully pushed ${targetIds.length} county parcel records into PostgreSQL Skip-Trace enrichment queue.`
+            pushedCount: insertedLeads.length,
+            skippedCount: already,
+            message: `${insertedLeads.length} ${insertedLeads.length === 1 ? 'property' : 'properties'} added to the skip-trace queue.${already ? ` ${already} already waiting or not found.` : ''}`
         });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -5842,12 +5876,22 @@ apiRouter.patch('/marketing/:id', (req, res) => {
         const camp = campaigns.find(c => c.id === id);
         if (!camp) return res.status(404).json({ error: 'Campaign not found' });
 
-        Object.assign(camp, updates);
+        Object.assign(camp, updates, { id: camp.id });
         db.persist();
         res.json(camp);
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
+});
+
+apiRouter.delete('/marketing/:id', (req, res) => {
+    const campaigns = db.data.marketing_campaigns || [];
+    const index = campaigns.findIndex(c => c.id === req.params.id);
+    if (index < 0) return res.status(404).json({ error: 'Campaign not found' });
+    const [removed] = campaigns.splice(index, 1);
+    db.persist();
+    db.logAudit({ actor: actorName(req), action: 'CAMPAIGN_DELETED', entityType: 'CAMPAIGN', entityId: removed.id, redactedDiff: { name: removed.name } });
+    res.json({ success: true });
 });
 
 // ============================================================================

@@ -145,6 +145,7 @@
 </template>
 
 <script>
+import { dial } from '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/dial.js';
 const EMPTY = { kpis: {}, work: { counts: {}, rows: [] }, deals: { counts: {}, rows: [] }, messages: { email: {}, text: {}, calls: {}, total: 0 }, liveData: { total: 0, byPillar: [], feed: [] }, radar: { rows: [], total: 0 } };
 export default {
   name: 'ClientDashboard',
@@ -213,7 +214,7 @@ export default {
     shortSrc(s) { return String(s || 'Unknown').replace(/ Campaign$/, '').replace(/ CRM Sync$/, '').replace(/ \(Detail Required\)$/, ''); },
     doAction(w) {
       const l = this.leads[w.id] || {}, a = String(w.nextAction || '');
-      if (/call/i.test(a) && l.phone) { window.location.href = 'tel:' + String(l.phone).replace(/\D/g, ''); return; }
+      if (/call/i.test(a) && l.phone) { dial(l.phone); return; }
       if (/reply|text|email/i.test(a)) return this.go('/communications');
       if (/offer/i.test(a)) return this.go('/deal-analyzer');
       this.go('/seller-leads');

@@ -96,7 +96,7 @@ export default {
   computed: {
     items() {
       const today = startOfDay(Date.now());
-      const calls = this.calls.map(c => ({ id: 'c-' + c.id, rid: c.id, kind: 'call', kindLabel: 'Call queue', name: c.seller || 'Seller', address: c.address, phone: c.phone, email: c.email, notes: c.notes, owner: c.assignedRep, high: ['High', 'Overdue'].includes(c.priority) || c.motivation === 'Hot', overdue: c.dueUrgency === 'urgent', due: today, created: c.created_at, category: c.cadenceStage }));
+      const calls = this.calls.map(c => ({ id: 'c-' + c.id, rid: c.id, kind: 'call', kindLabel: 'Call queue', name: c.seller || 'Seller', address: c.address, phone: c.phone, email: c.email, notes: c.notes, owner: c.assignedRep, high: ['High', 'Overdue'].includes(c.priority) || c.motivation === 'Hot', overdue: c.dueUrgency === 'urgent', due: c.dueDate ? startOfDay(c.dueDate + 'T12:00:00') : today, created: c.created_at, category: c.cadenceStage }));
       const tasks = this.tasks.filter(t => !t.done).map(t => { const d = taskDueDay(t); return { id: 't-' + t.id, rid: t.id, kind: 'task', kindLabel: 'Task', name: t.title, sub: t.deal || t.description || '', address: t.deal || '', notes: t.description, owner: t.assignee, high: /high|urgent/i.test(t.priority || ''), overdue: d != null && d < today, due: d, created: t.created_at, category: t.category, title: t.title, priority: t.priority }; });
       const replies = this.threads.filter(t => { const m = (t.messages || [])[t.messages.length - 1]; return m && m.sender !== 'contact'; }).map(t => { const m = t.messages[t.messages.length - 1]; return { id: 'r-' + t.id, kind: 'reply', kindLabel: 'Waiting for reply', name: t.contact, sub: t.type + ' sent – no response', address: t.address, phone: t.phone, email: t.email, notes: '', high: false, overdue: false, due: null, sentAt: m.sentAt || m.time, thread: t }; });
       return [...calls, ...tasks, ...replies].map(it => ({ ...it, ...this.whenOf(it, today) }));
@@ -176,9 +176,9 @@ export default {
     reschedule() {
       const s = this.sel, due = window.prompt('New due date for "' + s.name + '" (MM/DD/YYYY):', new Date(Date.now() + 2 * DAY).toLocaleDateString('en-US')); if (!due) return;
       this.run(async () => {
+        if (s.kind === 'call') { await this.call('/api/v1/follow-ups/' + s.rid, 'PATCH', { dueDate: due }); return; }
         await this.call('/api/v1/tasks', 'POST', { title: s.kind === 'task' ? s.title : 'Follow up: ' + s.name + (s.address ? ' – ' + s.address : ''), category: 'Follow-Up', dueDate: due, priority: s.high ? 'High' : 'Medium', description: s.notes || '' });
         if (s.kind === 'task') await this.call('/api/v1/tasks/' + s.rid, 'PATCH', { done: true });
-        else await this.call('/api/v1/follow-ups/' + s.rid, 'PATCH', { status: 'COMPLETED', notes: (s.notes ? s.notes + ' | ' : '') + 'Rescheduled to ' + due });
       }, 'Rescheduled to ' + due + '.');
     },
     startEdit() { const s = this.sel; this.ef = s.kind === 'task' ? { assignee: s.owner || '' } : { priority: s.high ? 'High' : 'Normal', notes: s.notes || '' }; },
@@ -190,7 +190,7 @@ export default {
       const s = this.sel; if (!window.confirm('Mark "' + s.name + '" as done?')) return;
       this.run(() => (s.kind === 'task' ? this.call('/api/v1/tasks/' + s.rid, 'PATCH', { done: true }) : this.call('/api/v1/follow-ups/' + s.rid, 'PATCH', { status: 'COMPLETED' })), 'Marked as done.');
     },
-    takeAction() { const s = this.sel; if (s.phone && s.kind !== 'reply') window.location.href = 'tel:' + s.phone; else this.go('/communications'); }
+    takeAction() { const s = this.sel; if (s.phone && s.kind !== 'reply') dial(s.phone); else this.go('/communications'); }
   }
 };
 </script>

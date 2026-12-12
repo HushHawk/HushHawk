@@ -288,6 +288,8 @@
 </template>
 
 <script>
+import { dial } from '../dial.js';
+import { apiSend } from '@/_front/helpers/apiSend.js';
 import { icons } from '../icons.js';
 
 export default {
@@ -374,9 +376,10 @@ export default {
       if (!c) return;
       if (!confirm(`Are you sure you want to delete contact "${c.name}" (${c.phone})?`)) return;
       try {
-        await fetch(`/api/v1/contacts/${c.id}`, { method: 'DELETE' });
+        await apiSend(`/api/v1/contacts/${c.id}`, 'DELETE');
       } catch (e) {
-        console.warn('API delete error:', e);
+        this.showToast('Contact not deleted', e.message, 'error');
+        return;
       }
       const idx = this.contacts.findIndex(item => item.id === c.id);
       if (idx !== -1) {
@@ -396,20 +399,7 @@ export default {
         }
       }
     },
-    async quickCall(c) {
-      try {
-        const r = await fetch('/api/v1/calls/dispatch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ phone: c.phone, contactName: c.name, type: 'contact' })
-        });
-        if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.details || j.error || ('HTTP ' + r.status)); }
-        this.showToast('Call Logged', `Call to ${c.name} (${c.phone}) logged. Opening your phone.`, 'success');
-        window.location.href = 'tel:' + String(c.phone || '').replace(/\D/g, '');
-      } catch (err) {
-        this.showToast('Call Not Logged', err.message, 'warning');
-      }
-    },
+    quickCall(c) { return dial(c.phone, { notes: `Call to ${c.name}` }); },
     async quickSms(c) {
       try {
         const r = await fetch('/api/v1/outreach-actions/texts/send', {

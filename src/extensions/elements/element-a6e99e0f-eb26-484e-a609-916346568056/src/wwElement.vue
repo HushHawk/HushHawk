@@ -166,8 +166,8 @@
 
   <div class="acquisition-layout" :class="{'detail-closed':!selected}">
    <div class="pipeline-side">
-    <div class="kpi-row"><div v-for="m in metrics" :key="m.label" class="kpi"><span class="kpi-icon" v-html="icons[m.icon]"></span><div><span>{{m.label}}</span><strong>{{m.value}}</strong><small>↑ {{m.change}}</small></div></div></div>
-    <div class="preview-line"><span>HUSHHAWK LIVE PIPELINE · Acquisitions & Pipeline Production</span><button v-if="query" @click="clearSearch">Clear search · {{(visible || []).length}} matches</button><span v-else>{{(deals?.value || deals || []).length}} wholesale deals</span></div>
+    <div class="kpi-row"><div v-for="m in metrics" :key="m.label" class="kpi"><span class="kpi-icon" v-html="icons[m.icon]"></span><div><span>{{m.label}}</span><strong>{{m.value}}</strong></div></div></div>
+    <div class="preview-line"><span>Acquisitions pipeline</span><button v-if="query" @click="clearSearch">Clear search · {{(visible || []).length}} matches</button><span v-else>{{(allDeals || []).length}} wholesale deals</span></div>
     <div class="board-scroll" aria-label="Acquisitions pipeline">
      <div class="board">
       <section v-for="(stage,index) in stages" :key="stage.name" class="stage" :style="{'--stage':stage.color}" @dragover.prevent @drop.prevent="dropDeal(index)" :aria-label="stage.name">
@@ -177,8 +177,8 @@
          <img v-if="photo(deal)" :src="photo(deal)" alt="House exterior" @error="imageFailed">
          <div v-else class="card-photo-placeholder"><span class="icon" v-html="icons.house"></span></div>
          <div class="card-body"><h3>{{deal.address}}</h3><p>{{ deal.owner && deal.address === 'No Property Address on File' ? deal.owner : [deal.city, deal.zip].filter(Boolean).join(' ') }}</p>
-          <dl><div><dt>ARV</dt><dd>{{money(deal.arv)}}</dd></div><div><dt>Repairs</dt><dd>{{money(deal.repairs)}}</dd></div><div><dt>MAO</dt><dd>{{money(deal.mao)}}</dd></div><div><dt>Est. Fee</dt><dd>{{money(deal.fee)}}</dd></div></dl>
-          <div class="card-end"><span class="stage-badge">{{shortStage(index)}}</span><span v-if="deal.id==='deal-0-0'" class="hot">Hot</span><span v-else class="agent"><i>{{deal.agent.charAt(0)}}</i>{{deal.agent}}</span></div>
+          <dl><div><dt>ARV</dt><dd>{{money(deal.arv)}}</dd></div><div><dt>Repairs</dt><dd>{{money(deal.repairs)}}</dd></div><div><dt>Price</dt><dd>{{money(deal.mao)}}</dd></div><div><dt>Est. Fee</dt><dd>{{money(deal.fee)}}</dd></div></dl>
+          <div class="card-end"><span class="stage-badge">{{shortStage(index)}}</span><span class="agent"><i>{{deal.agent.charAt(0)}}</i>{{deal.agent}}</span></div>
          </div>
         </button>
         <p v-if="!visible.some(d=>d.stage===index)" class="empty-stage">{{query?'No matches':'Drop a deal here'}}</p>
@@ -186,22 +186,21 @@
       </section>
      </div>
     </div>
-    <div class="activity"><strong><span class="icon" v-html="icons.pin"></span>Today's Activity</strong><div v-for="a in activities" :key="a.label"><span class="icon" v-html="icons[a.icon]"></span><span><small>{{a.label}}</small><b>{{a.value}} <em>↑ {{a.change}}</em></b></span></div><button @click="openDialog('activity')">View All Activity →</button></div>
    </div>
    <aside v-if="selected" class="detail" aria-label="Selected property detail">
     <div class="detail-heading"><span class="icon" v-html="icons.calendar"></span><div><h2>{{selected.address}}</h2><p>{{ [selected.city, selected.zip].filter(Boolean).join(' ') }}</p></div><button @click="openDialog('deal')" aria-label="Deal actions">•••</button><button @click="closeDetail" aria-label="Close property details">×</button></div>
-    <div class="photo-layout"><div class="main-photo"><img v-if="photo(selected)" :src="photo(selected)" alt="Property exterior" @error="imageFailed"><div v-else class="photo-placeholder"><span class="icon" v-html="icons.house"></span><span>No Property Photo</span></div><small v-if="photo(selected)">Property Photo</small></div><div class="photo-side"><span class="outline-badge" :style="{'--stage':stages[selected.stage].color}">{{stages[selected.stage].name}}</span><span class="potential">◆ Wholesale Lead</span><img v-if="photo(selected)" :src="photo(selected)" alt="Current property preview" @error="imageFailed"><div v-else class="photo-placeholder-side"><span class="icon" v-html="icons.house"></span></div><small v-if="photo(selected)">1 / 1</small></div></div>
-    <div class="deal-metrics"><div v-for="m in [['ARV','arv'],['Repairs','repairs'],['MAO','mao'],['Est. Assignment Fee','fee']]" :key="m[1]"><small>{{m[0]}}</small><b>{{money(selected[m[1]])}}</b></div></div>
+    <div class="photo-layout"><div class="main-photo"><img v-if="photo(selected)" :src="photo(selected)" alt="Property exterior" @error="imageFailed"><div v-else class="photo-placeholder"><span class="icon" v-html="icons.house"></span><span>No Property Photo</span></div><small v-if="photo(selected)">Property Photo</small></div><div class="photo-side"><span class="outline-badge" :style="{'--stage':stages[selected.stage].color}">{{stages[selected.stage].name}}</span><img v-if="photo(selected)" :src="photo(selected)" alt="Current property preview" @error="imageFailed"><div v-else class="photo-placeholder-side"><span class="icon" v-html="icons.house"></span></div><small v-if="photo(selected)">1 / 1</small></div></div>
+    <div class="deal-metrics"><div v-for="m in [['ARV','arv'],['Repairs','repairs'],['Contract Price','mao'],['Est. Assignment Fee','fee']]" :key="m[1]"><small>{{m[0]}}</small><b>{{money(selected[m[1]])}}</b></div></div>
     <div class="address-row"><span class="icon" v-html="icons.pin"></span><span>{{selected.address}}, Jacksonville, FL {{selected.zip}}</span><a :href="'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(selected.address+', Jacksonville FL '+selected.zip)" target="_blank" rel="noopener noreferrer" @click="guard">View on Map</a></div>
-    <section class="owner-box"><h3><span class="icon" v-html="icons.user"></span>Owner Information<a href="/skip-tracing" @click="guard">Skip Trace</a></h3><div class="owner-grid"><dl><div><dt>Name</dt><dd>{{selected.owner}}</dd></div><div><dt>Phone</dt><dd>{{selected.phone}}</dd></div><div><dt>Email</dt><dd>{{selected.email}}</dd></div></dl><dl><div><dt>Property Type</dt><dd>Single Family</dd></div><div><dt>Est. Equity</dt><dd>{{money(selected.arv==null||selected.mao==null?null:selected.arv-selected.mao)}}</dd></div><div><dt>Owner Status</dt><dd>Motivated</dd></div><div><dt>Lead Source</dt><dd>{{selected.source}}</dd></div></dl></div></section>
-    <section class="next-step"><span class="icon" v-html="icons.calendar"></span><div><h3>Next Step</h3><p>{{selected.completed?'Completed in preview':'Follow up with owner tomorrow at 10:00 AM'}}</p></div><button class="gold" @click="completeTask">{{selected.completed?'Reopen':'Mark Complete'}}</button></section>
+    <section class="owner-box"><h3><span class="icon" v-html="icons.user"></span>Owner Information<a href="/skip-tracing" @click="guard">Skip Trace</a></h3><div class="owner-grid"><dl><div><dt>Name</dt><dd>{{selected.owner}}</dd></div><div><dt>Phone</dt><dd>{{selected.phone}}</dd></div><div><dt>Email</dt><dd>{{selected.email}}</dd></div></dl><dl><div><dt>Lead Source</dt><dd>{{selected.source}}</dd></div></dl></div></section>
+    <section class="next-step"><span class="icon" v-html="icons.calendar"></span><div><h3>Next Step</h3><p>{{notice||'Add a follow-up for this deal. It appears on the Tasks and Follow-Ups pages.'}}</p></div><button class="gold" @click="followUp">Add Follow-Up</button></section>
     <div class="detail-tabs" role="tablist" aria-label="Property workspace"><button v-for="t in tabs" :key="t" role="tab" :aria-selected="tab===t" :class="{active:tab===t}" @click="setTab(t)">{{t}}</button></div>
     <section class="tab-content">
-     <template v-if="tab==='Messages'"><div class="conversation"><div class="message-label">{{selected.owner}} <small>SMS Conversation</small></div><div v-if="!selected.messages || !selected.messages.length" class="empty-conversation"><p class="no-messages-text">No SMS message history for this lead.</p><small class="no-messages-hint">Type a message below to draft an outbound message.</small></div><template v-else><p v-for="(m, mi) in selected.messages" :key="mi" class="bubble" :class="{ outgoing: m.direction === 'outbound' }">{{m.text}}</p></template></div><form class="compose" @submit.prevent="saveDraft"><input v-model="draft" :disabled="isEditing" aria-label="Message draft" placeholder="Type a message draft…"><button>Save Draft</button></form><small class="draft-note">{{notice||'Twilio SMS dispatch ready'}}</small></template>
-     <template v-else-if="tab==='Notes'"><h3>Acquisition notes</h3><textarea v-model="note" :disabled="isEditing" aria-label="Property notes"></textarea><button class="gold small-action" @click="saveNote">Save Note</button><p class="draft-note">{{notice||'Acquisitions notes synchronized.'}}</p></template>
-     <template v-else-if="tab==='Tasks'"><h3>Property follow-up</h3><label class="task-check"><input type="checkbox" :checked="selected.completed" :disabled="isEditing" @change="completeTask">Follow up with {{selected.owner}}</label><p>Tomorrow · 10:00 AM · Acquisitions team</p><small>Active task · Assigned to Acquisitions</small></template>
-     <template v-else-if="tab==='Property Details'"><h3>Deal worksheet</h3><dl class="property-details"><div><dt>Property</dt><dd>{{selected.address}}</dd></div><div><dt>Market</dt><dd>Jacksonville · {{selected.zip}}</dd></div><div><dt>Type</dt><dd>Single Family</dd></div><div><dt>Source</dt><dd>{{selected.source}}</dd></div></dl><label class="move-stage">Pipeline stage<select :value="selected.stage" :disabled="isEditing" @change="moveDeal(selected.id,Number($event.target.value))"><option v-for="(s,i) in stages" :key="s.name" :value="i">{{s.name}}</option></select></label><small>Select stage to advance wholesale deal.</small></template>
-     <template v-else><h3>Comparable Sales</h3><p>Verified MLS and county comps linked for this property.</p><a href="/deal-analyzer" @click="guard" class="gold small-action">Open Deal Analyzer →</a><p class="draft-note">Use verified sales before relying on ARV or offer estimates.</p></template>
+     <template v-if="tab==='Messages'"><div class="conversation"><div class="message-label">{{selected.owner}} <small>SMS Conversation</small></div><div v-if="!selected.messages || !selected.messages.length" class="empty-conversation"><p class="no-messages-text">No SMS message history for this lead.</p><small class="no-messages-hint">Type a message below and press Send Text.</small></div><template v-else><p v-for="(m, mi) in selected.messages" :key="mi" class="bubble" :class="{ outgoing: m.direction === 'outbound' }">{{m.text}}</p></template></div><form class="compose" @submit.prevent="saveDraft"><input v-model="draft" :disabled="isEditing" aria-label="Message draft" placeholder="Type a text message…"><button>Send Text</button></form><small class="draft-note">{{notice||'Sends a text to the number on file.'}}</small></template>
+     <template v-else-if="tab==='Notes'"><h3>Acquisition notes</h3><textarea v-model="note" :disabled="isEditing" aria-label="Property notes"></textarea><button class="gold small-action" @click="saveNote">Save Note</button><p class="draft-note">{{notice}}</p></template>
+     <template v-else-if="tab==='Tasks'"><h3>Property follow-up</h3><p>Creates a high-priority task due tomorrow for this property.</p><button class="gold small-action" @click="followUp">Add Follow-Up</button><p class="draft-note">{{notice}}</p></template>
+     <template v-else-if="tab==='Property Details'"><h3>Deal worksheet</h3><dl class="property-details"><div><dt>Property</dt><dd>{{selected.address}}</dd></div><div><dt>Market</dt><dd>Jacksonville · {{selected.zip}}</dd></div><div><dt>Source</dt><dd>{{selected.source}}</dd></div></dl><label class="move-stage">Pipeline stage<select :value="selected.stage" :disabled="isEditing" @change="moveDeal(selected.id,Number($event.target.value))"><option v-for="(s,i) in stages" :key="s.name" :value="i">{{s.name}}</option></select></label><small>Select stage to advance wholesale deal.</small></template>
+     <template v-else><h3>Comparable Sales</h3><p>Comparable sales are worked out in the Deal Analyzer.</p><a href="/deal-analyzer" @click="guard" class="gold small-action">Open Deal Analyzer →</a><p class="draft-note">Use verified sales before relying on ARV or offer estimates.</p></template>
     </section>
    </aside>
   </div>
@@ -211,15 +210,15 @@
  <div v-if="dialog" class="modal-backdrop" @click.self="closeDialog" @keydown="dialogKeys">
   <section ref="dialogEl" class="dialog" role="dialog" aria-modal="true" :aria-labelledby="uid+'-dialog-title'" tabindex="-1"><button class="dialog-close" @click="closeDialog" aria-label="Close dialog">×</button><h2 :id="uid+'-dialog-title'">{{dialogTitle}}</h2>
    <form v-if="dialog==='add'" @submit.prevent="addDeal"><p>Add a new deal to your acquisitions pipeline.</p><label>Property address<input v-model="newAddress" required maxlength="140" placeholder="Street address"></label><label>ZIP code<input v-model="newZip" required pattern="[0-9]{5}" maxlength="5" inputmode="numeric"></label><button class="gold small-action">Add Deal</button></form>
-   <template v-else-if="dialog==='deal'&&selected"><p>{{selected.address}}</p><label class="move-stage">Move deal<select :value="selected.stage" @change="moveDeal(selected.id,Number($event.target.value))"><option v-for="(s,i) in stages" :value="i" :key="s.name">{{s.name}}</option></select></label><p>Use this menu or drag cards between pipeline stages. Pipeline updated and synchronized.</p></template>
-   <template v-else-if="dialog==='activity'"><p>Live Acquisitions Activity from AWS RDS PostgreSQL.</p><ul><li v-for="a in activities" :key="a.label"><strong>{{a.label}}:</strong> {{a.value}}</li></ul><p class="draft-note">Live platform metrics synced with PostgreSQL cluster.</p></template>
-   <template v-else><p>Pipeline Activity &amp; Live Alerts</p><ul><li>Active wholesale acquisition deals synchronized with PostgreSQL.</li><li>Twilio telephony and carrier bridge online.</li><li>All pipeline state changes committed in real-time.</li></ul><a href="/settings" @click="guard">Open system settings →</a></template>
+   <template v-else-if="dialog==='deal'&&selected"><p>{{selected.address}}</p><label class="move-stage">Move deal<select :value="selected.stage" @change="moveDeal(selected.id,Number($event.target.value))"><option v-for="(s,i) in stages" :value="i" :key="s.name">{{s.name}}</option></select></label><p>Use this menu or drag cards between pipeline stages.</p></template>
+   <template v-else><p>Alerts are in the bell menu at the top of the page.</p><a href="/settings" @click="guard">Open system settings →</a></template>
   </section>
  </div>
 </section>
 </template>
 
 <script>
+import { apiSend } from '@/_front/helpers/apiSend.js';
 import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
 import AcquisitionsClient from './components/AcquisitionsClient.vue';
 import '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/hushhawk-client.css';
@@ -303,7 +302,7 @@ export default {
        const fDeals = (fData.milestones || []).flatMap(m => m.deals || []);
        if (fDeals && fDeals.length) {
          const funnelStageMap = {
-           0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 4, 6: 4, 7: 4, 8: 5, 9: 5, 10: 5, 11: 6
+           0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 4, 6: 4, 7: 4, 8: 5, 9: 5, 10: 6, 11: 7
          };
          deals.value = fDeals.map((deal) => ({
            id: deal.id,
@@ -314,50 +313,19 @@ export default {
            email: deal.email || '—',
            arv: deal.arv || null,
            repairs: deal.repairs || null,
-           mao: deal.buyPrice ? Math.round(deal.buyPrice * 0.95) : null,
+           mao: deal.buyPrice || null,
            fee: deal.fee || null,
            note: deal.notes || '',
-           source: deal.source || 'Direct Mail',
-           agent: 'Acquisitions Team',
+           source: deal.source || 'Not recorded',
+           agent: deal.assignedTo || 'Unassigned',
            stage: funnelStageMap[deal.milestoneIndex] !== undefined ? funnelStageMap[deal.milestoneIndex] : 0,
            completed: deal.milestoneIndex === 11,
            photo: ''
          }));
-         return;
-       }
-     }
-     const res = await fetch('/api/v1/seller-leads');
-     if (res.ok) {
-       const data = await res.json();
-       const leads = data.leads || data;
-       if (leads && leads.length) {
-         const stageMap = {
-           'New': 0, 'Contacted': 1, 'Appointment Set': 2, 'Offer Sent': 3,
-           'Under Contract': 4, 'Dispo Marketing': 5, 'Sold': 6, 'Dead': 7
-         };
-         deals.value = leads.slice(0, 24).map((lead, i) => ({
-           id: lead.crownKey || ('lead-' + i),
-           address: lead.address || 'No Property Address on File',
-           zip: lead.zip || '',
-           city: lead.city || '',
-           owner: lead.ownerName || lead.name || 'Unknown Owner',
-           phone: lead.phone || '—',
-           email: lead.email || '—',
-           arv: lead.arv || null,
-           repairs: lead.estimatedRepairs || lead.repairs || null,
-           mao: lead.mao || null,
-           fee: lead.assignmentFee || null,
-           note: lead.notes || '',
-           source: lead.source || 'Direct Mail',
-           agent: lead.assignee || 'Unassigned',
-           stage: stageMap[lead.status] !== undefined ? stageMap[lead.status] : 0,
-           completed: lead.status === 'Sold',
-           photo: lead.photo || ''
-         }));
        }
      }
    } catch(e) {
-     console.warn('[Acquisitions] Using sample deals:', e.message);
+     console.warn('[Acquisitions] Deals could not be loaded:', e.message);
    }
  }
 
@@ -407,26 +375,20 @@ export default {
    const newCount=d.filter(x=>x.stage===0).length;
    const appts=d.filter(x=>x.stage===2).length;
    const underContract=d.filter(x=>x.stage===4).length;
-   const closed=d.filter(x=>x.stage===6).length;
+   const closed=d.filter(x=>x.stage===7).length;
    const fees=d.filter(x=>x.fee).map(x=>Number(x.fee)||0);
    const avgFee=fees.length?Math.round(fees.reduce((a,b)=>a+b,0)/fees.length):0;
    return [
-     {label:'Total Acquisition Leads',value:String(total),change:'Live',icon:'users'},
-     {label:'New This Week',value:String(newCount),change:'Live',icon:'file'},
+     {label:'Total Deals',value:String(total),change:'Live',icon:'users'},
+     {label:'New Leads',value:String(newCount),change:'Live',icon:'file'},
      {label:'Appointments Set',value:String(appts),change:'Live',icon:'calendar'},
      {label:'Under Contract',value:String(underContract),change:'Live',icon:'handshake'},
-     {label:'Closed This Month',value:String(closed),change:'Funded',icon:'dollar'},
+     {label:'Closed',value:String(closed),change:'Funded',icon:'dollar'},
      {label:'Avg Assignment Fee',value:avgFee?money(avgFee):'$0',change:'Real',icon:'chart'}
    ];
  });
- const activities=computed(()=>[
-   {label:'Calls Made',value:'0',change:'0%',icon:'phone'},
-   {label:'Texts Sent',value:'0',change:'0%',icon:'text'},
-   {label:'Emails Sent',value:'0',change:'0%',icon:'mail'},
-   {label:'Follow-Ups Due',value:'0',change:'0%',icon:'calendar'}
- ]);
  const tabs=['Messages','Notes','Tasks','Property Details','Comps'];
- const dialogTitle=computed(()=>({add:'Add Acquisition',notifications:'Notifications',deal:'Deal Actions',activity:"Today's Activity"}[dialog.value]||''));
+ const dialogTitle=computed(()=>({add:'Add Acquisition',notifications:'Notifications',deal:'Deal Actions'}[dialog.value]||''));
  const photo=d=>d?.photo || d?.image_url || '';
  const money=v=>v==null?'—':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(v);
  function guard(e, customPath) {
@@ -448,6 +410,7 @@ export default {
   navOpen.value = false;
   if (path === '/acquisitions' || (typeof window !== 'undefined' && path === window.location.pathname)) {
     if (e) e.preventDefault();
+    if (typeof window !== 'undefined' && window.location.search) window.location.assign(path); // leaves the classic view
     return;
   }
   if (e) e.preventDefault();
@@ -458,7 +421,7 @@ export default {
   }
  }
  function imageFailed(e){e.target.style.visibility='hidden';}
- function shortStage(i){return ['New Lead','Calling','Contacted','Qualified','Appt Set','Offer Sent','Under Contract','Closed'][i];}
+ function shortStage(i){return stages[i].name;}
  function stageCount(i){return (deals.value||[]).filter(d=>d.stage===i).length;}
  function clearSearch(){if(!isEditing.value)query.value='';}
  function selectDeal(d){if(isEditing.value)return;selectedId.value=d.id;notice.value='';}
@@ -470,16 +433,20 @@ export default {
    if(isEditing.value||!Number.isInteger(stage)||stage<0||stage>=stages.length)return;
    const d=deals.value.find(d=>d.id===id);
    if(d){
+     const before=d.stage;
+     if(before===stage)return;
      d.stage=stage;
-     const stageNames=['New','Contacted','Appointment Set','Offer Sent','Under Contract','Dispo Marketing','Sold','Dead'];
-     fetch('/api/v1/leads/' + encodeURIComponent(d.id) + '/stage', {
-       method: 'PATCH',
-       headers: { 'Content-Type': 'application/json' },
-       body: JSON.stringify({ stage: stageNames[stage] || 'New' })
-     }).catch(()=>{});
+     const milestoneOf=[0,1,2,3,4,8,10,11];
+     const save=apiSend('/api/v1/deal-funnel/advance', 'PATCH', { dealId: d.id, targetMilestoneIndex: milestoneOf[stage], notes: 'Moved to ' + stages[stage].name });
+     save.catch(e=>{d.stage=before;notice.value='Stage not saved: '+e.message;window.showHushHawkToast?.('Stage not saved',e.message,'error');});
    }
  }
- function completeTask(){if(!isEditing.value&&selected.value)selected.value.completed=!selected.value.completed;}
+ async function followUp(){
+   const d=selected.value;if(isEditing.value||!d)return;
+   const due=new Date(Date.now()+864e5).toLocaleDateString('en-US');
+   try{await apiSend('/api/v1/tasks','POST',{title:'Follow up: '+d.owner+' – '+d.address,category:'Follow-Up',dueDate:due,priority:'High'});notice.value='Follow-up added for '+due+'.';}
+   catch(e){notice.value='Follow-up not saved: '+e.message;}
+ }
  function setTab(t){if(!isEditing.value){tab.value=t;notice.value='';}}
  async function saveDraft(){
    if(isEditing.value||!selected.value||!draft.value.trim())return;
@@ -526,7 +493,7 @@ export default {
    const address = newAddress.value.trim();
    const zip = newZip.value.trim();
    const d = {
-     id: 'deal-' + Date.now(),
+     id: '',
      address,
      zip,
      city: '',
@@ -545,23 +512,21 @@ export default {
      completed: false
    };
    try {
-     await fetch('/api/v1/deal-funnel/deals', {
-       method: 'POST',
-       headers: { 'Content-Type': 'application/json' },
-       body: JSON.stringify({
-         property_address: address,
-         zip,
-         seller_name: d.owner || null
-       })
-     });
-   } catch(e) {}
+     const saved = await apiSend('/api/v1/deal-funnel/deals', 'POST', { address, zip, seller: 'Owner not identified' });
+     d.id = saved.id;
+     d.owner = saved.seller;
+   } catch(e) {
+     notice.value = 'Deal not saved: ' + e.message;
+     window.showHushHawkToast?.('Deal not saved', e.message, 'error');
+     return;
+   }
    deals.value.unshift(d);
    query.value = '';
    selectedId.value = d.id;
    newAddress.value = '';
    closeDialog();
  }
- return {classicView:typeof window!=='undefined'&&/[?&]classic=1/.test(window.location.search),icons,isEditing,navigation,stages,navOpen,query,selected,visible,heroStyle,metrics,activities,tabs,tab,draft,note,notice,dialog,dialogEl,dialogTitle,newAddress,newZip,dragged,photo,money,guard,handleNav,imageFailed,shortStage,stageCount,clearSearch,selectDeal,closeDetail,startDrag,dropDeal,moveDeal,completeTask,setTab,saveDraft,saveNote,openDialog,closeDialog,dialogKeys,addDeal,isQuickAddOpen,isNotifOpen,currentTime,notifications,unreadCount,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout};
+ return {allDeals:deals,followUp,classicView:typeof window!=='undefined'&&/[?&]classic=1/.test(window.location.search),icons,isEditing,navigation,stages,navOpen,query,selected,visible,heroStyle,metrics,tabs,tab,draft,note,notice,dialog,dialogEl,dialogTitle,newAddress,newZip,dragged,photo,money,guard,handleNav,imageFailed,shortStage,stageCount,clearSearch,selectDeal,closeDetail,startDrag,dropDeal,moveDeal,setTab,saveDraft,saveNote,openDialog,closeDialog,dialogKeys,addDeal,isQuickAddOpen,isNotifOpen,currentTime,notifications,unreadCount,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout};
  }
 };
 </script>
