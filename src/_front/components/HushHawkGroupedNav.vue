@@ -48,13 +48,13 @@ export default {
 .sidebar nav.hh-groups { padding: 10px 8px 14px !important; display: flex !important; flex-direction: column !important; gap: 2px !important; }
 .sidebar nav.hh-groups .hh-group { display: flex; flex-direction: column; gap: 1px; margin-bottom: 6px; }
 .sidebar nav.hh-groups .hh-group-label {
-  font-family: Georgia, 'Times New Roman', serif; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase;
+  font-family: 'Inter', Arial, sans-serif; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase;
   color: #4fa3e0; padding: 8px 10px 3px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .hushhawk-gold .sidebar nav.hh-groups a.hh-item,
 .sidebar nav.hh-groups a.hh-item {
   display: block !important; min-height: 0 !important; padding: 4px 12px !important; margin: 0 !important;
-  font-family: Georgia, 'Times New Roman', serif !important; font-size: 14px !important; font-weight: 400 !important; line-height: 1.35 !important;
+  font-family: 'Inter', Arial, sans-serif !important; font-size: 14px !important; font-weight: 400 !important; line-height: 1.35 !important;
   color: var(--hh-nav-text, #f4f6fb) !important; text-decoration: none !important; border: 0 !important; border-radius: 3px !important; box-shadow: none !important;
   background: transparent !important; transform: none !important; transition: background .15s, color .15s !important;
 }

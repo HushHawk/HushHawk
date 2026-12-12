@@ -282,14 +282,14 @@ export default {
 .vm-sub { font-size: 18px; color: #fff; font-weight: 600; flex: 1; min-width: 200px; }
 .vm-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .vm-platforms { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 10px; }
-.vm-platform { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 92px; border-radius: 12px; border: 1px solid #c9d5e8; background: #f7f9fd; color: #0c1a33; cursor: pointer; font: 800 14px/1.15 'Plus Jakarta Sans', Arial, sans-serif; text-align: center; padding: 8px; }
+.vm-platform { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 92px; border-radius: 12px; border: 1px solid #c9d5e8; background: #f7f9fd; color: #0c1a33; cursor: pointer; font: 800 14px/1.15 'Inter', Arial, sans-serif; text-align: center; padding: 8px; }
 .vm-platform.primary { border: 2px solid #f1c75b; background: #0d1f3f; color: #fff; box-shadow: 0 0 14px rgba(241, 199, 91, .35); }
 .vm-platform.dark { background: linear-gradient(180deg, #123a73, #0b2550); color: #fff; border-color: #3e84de; }
 .vm-p-ico { font-size: 28px; line-height: 1; }
 .vm-badge { padding: 2px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 800; }
 .vm-badge.gold { background: #f1c75b; color: #1a1407; } .vm-badge.green { background: #1d9a55; color: #fff; } .vm-badge.blue { background: #2a6fc9; color: #fff; }
 .vm-tabs { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.vm-tabs button { flex: 1; min-width: 160px; padding: 11px 14px; border-radius: 10px; border: 1px solid rgba(64, 140, 230, .55); background: #0b1d3d; color: #fff; font: 800 15px 'Plus Jakarta Sans', Arial, sans-serif; cursor: pointer; }
+.vm-tabs button { flex: 1; min-width: 160px; padding: 11px 14px; border-radius: 10px; border: 1px solid rgba(64, 140, 230, .55); background: #0b1d3d; color: #fff; font: 800 15px 'Inter', Arial, sans-serif; cursor: pointer; }
 .vm-tabs button.on { background: linear-gradient(180deg, #f8d66c, #dfa835); color: #18130a; border-color: #f1c75b; }
 .vm-sync { padding: 10px 14px; border-radius: 10px; background: #f7f9fd; color: #0c1a33; font-weight: 700; font-size: 13px; }
 .vm-main { grid-template-columns: minmax(0, 2.1fr) minmax(300px, 1fr); }
@@ -314,7 +314,7 @@ export default {
 .cx-head-right .cx-chip { white-space: normal; text-align: center; line-height: 1.2; }
 .vm-modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(3, 10, 24, .65); backdrop-filter: blur(3px); }
 .vm-form { width: 460px; max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; } .vm-form.wide { width: min(780px, 92vw); } .vm-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.vm-transcript, .vm-summary pre { margin: 0; white-space: pre-wrap; font: 13px/1.5 'Plus Jakarta Sans', sans-serif; color: #13213a; background: #fff; border-radius: 10px; padding: 12px; max-height: 60vh; overflow: auto; }
+.vm-transcript, .vm-summary pre { margin: 0; white-space: pre-wrap; font: 13px/1.5 'Inter', sans-serif; color: #13213a; background: #fff; border-radius: 10px; padding: 12px; max-height: 60vh; overflow: auto; }
 .vm-summary { display: flex; flex-direction: column; gap: 4px; } .vm-summary pre { max-height: 260px; border: 1px solid #dde5f1; }
 .vm-racts { display: flex; gap: 6px; flex-wrap: wrap; } .vm-note { margin: 8px 0 0; font-size: 12.5px; color: #6b4f0e; word-break: break-all; }
 .vm-settings dl { display: grid; grid-template-columns: 130px 1fr; gap: 8px 12px; margin: 0 0 10px; color: #13213a; font-size: 13.5px; } .vm-settings dt { font-weight: 800; } .vm-settings dd { margin: 0; }

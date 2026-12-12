@@ -174,7 +174,7 @@ export default {
 .dm-letters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 10px; }
 .dm-letter { display: flex; flex-direction: column; gap: 3px; } .dm-letter small { font-size: 11px; color: var(--cx-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dm-sheet { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 12px; height: 140px; border-radius: 8px; background: #fff; color: #0c1a33; box-shadow: 0 8px 18px -10px rgba(0, 0, 0, .8); opacity: .55; }
-.dm-letter.ready .dm-sheet { opacity: 1; } .dm-sheet img { width: 90px; padding: 4px; border-radius: 4px; background: #0a1a36; } .dm-sheet b { font-family: 'Plus Jakarta Sans', Arial, sans-serif; font-weight: 800; letter-spacing: -.01em; font-size: 14px; }
+.dm-letter.ready .dm-sheet { opacity: 1; } .dm-sheet img { width: 90px; padding: 4px; border-radius: 4px; background: #0a1a36; } .dm-sheet b { font-family: 'Inter', Arial, sans-serif; font-weight: 800; letter-spacing: -.01em; font-size: 14px; }
 .dm-sheet i { display: block; height: 5px; border-radius: 3px; background: #dfe6f1; } .dm-sheet i.s { width: 60%; } .dm-sheet .hh-icon { position: absolute; right: 10px; bottom: 10px; color: #0c1a33; }
 .dm-ai .dm-emblem { width: 40px; height: 40px; } .dm-ai .cx-list li { font-size: 12.5px; } .dm-ai .cx-btn { margin-top: 10px; }
 .dm-bottom { display: grid; grid-template-columns: 1fr 1.3fr 1fr 1fr; gap: 12px; }

@@ -177,7 +177,7 @@ export default {
 .di-sub { font-size: 16px; color: #fff; font-weight: 600; flex: 1; min-width: 200px; }
 .di-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .di-nav { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 8px; }
-.di-nav-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 6px; border-radius: 10px; border: 1px solid rgba(64, 140, 230, .55); background: #0b1d3d; color: #fff; cursor: pointer; font-family: 'Plus Jakarta Sans', Arial, sans-serif; text-align: center; }
+.di-nav-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 6px; border-radius: 10px; border: 1px solid rgba(64, 140, 230, .55); background: #0b1d3d; color: #fff; cursor: pointer; font-family: 'Inter', Arial, sans-serif; text-align: center; }
 .di-nav-tile span { font-size: 22px; } .di-nav-tile b { font-size: 13.5px; } .di-nav-tile small { font-size: 11px; color: #c6d3e8; }
 .di-nav-tile.on { border: 2px solid #f1c75b; box-shadow: 0 0 12px rgba(241, 199, 91, .3); }
 .di-kpis .cx-kpi-ico { font-size: 28px; }

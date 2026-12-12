@@ -2980,7 +2980,7 @@ export default {
   display: flex;
   min-height: calc(100vh - 56px);
   background: #070B14;
-  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-family: 'Inter', sans-serif;
   position: relative;
 }
 

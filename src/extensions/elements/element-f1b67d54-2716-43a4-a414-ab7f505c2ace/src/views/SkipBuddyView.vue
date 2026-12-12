@@ -190,7 +190,7 @@ export default {
 .sb-kpi.ready { border: 2px solid #f1c75b; box-shadow: 0 0 16px rgba(241, 199, 91, .3); }
 .sb-main { grid-template-columns: minmax(250px, .9fr) minmax(0, 2.6fr) minmax(270px, 1fr); }
 .sb-src { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 10px; }
-.sb-src button { padding: 8px 4px; border-radius: 8px; border: 1px solid rgba(64, 140, 230, .45); background: #0b1d3d; color: #fff; font: 700 12px 'Plus Jakarta Sans', Arial, sans-serif; cursor: pointer; }
+.sb-src button { padding: 8px 4px; border-radius: 8px; border: 1px solid rgba(64, 140, 230, .45); background: #0b1d3d; color: #fff; font: 700 12px 'Inter', Arial, sans-serif; cursor: pointer; }
 .sb-src button.on { background: linear-gradient(180deg, #f8d66c, #dfa835); color: #18130a; }
 .sb-white { background: #fff !important; color: #13213a !important; }
 .cx-field { margin-bottom: 10px; font-weight: 700; color: #fff; }

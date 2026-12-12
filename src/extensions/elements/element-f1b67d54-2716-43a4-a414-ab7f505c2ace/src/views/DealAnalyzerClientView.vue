@@ -212,7 +212,7 @@ export default {
 .da-kpi { display: flex; align-items: center; gap: 12px; padding: 12px 16px; } .da-kpi > span { font-size: 34px; } .da-kpi small { display: block; font-size: 14px; color: #dbe5f5; font-weight: 700; } .da-kpi b { display: block; font-size: 26px; color: #fff; font-weight: 800; }
 .da-kpi.hot { border: 2px solid #f1c75b; box-shadow: 0 0 18px rgba(241, 199, 91, .35); }
 .da-strats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
-.da-strats button { padding: 10px 6px; border-radius: 10px; border: 1px solid #c9d5e8; background: #f7f9fd; color: #0c1a33; font: 800 14px 'Plus Jakarta Sans', Arial, sans-serif; cursor: pointer; }
+.da-strats button { padding: 10px 6px; border-radius: 10px; border: 1px solid #c9d5e8; background: #f7f9fd; color: #0c1a33; font: 800 14px 'Inter', Arial, sans-serif; cursor: pointer; }
 .da-strats button.on { background: linear-gradient(180deg, #f8d66c, #dfa835); border-color: #f1c75b; } .da-strats button:disabled { opacity: .6; cursor: not-allowed; }
 .da-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.15fr); }
 .da-prop { display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px; margin-bottom: 10px; }

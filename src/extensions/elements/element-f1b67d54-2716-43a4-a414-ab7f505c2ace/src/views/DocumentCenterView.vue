@@ -246,7 +246,7 @@ export default {
 .dc-folders li.on { background: linear-gradient(180deg, #f8d66c, #e4b043); } .dc-folders li.on em { background: #fff4cf; }
 .dc-search { width: 220px; background: #fff; color: #13213a; }
 .dc-tpl-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 9px; }
-.dc-tpl { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 74px; padding: 8px; border-radius: 10px; border: 1px solid #c9d5e8; background: #f7f9fd; color: #0c1a33; font: 700 12.5px/1.2 'Plus Jakarta Sans', Arial, sans-serif; cursor: pointer; text-align: center; }
+.dc-tpl { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 74px; padding: 8px; border-radius: 10px; border: 1px solid #c9d5e8; background: #f7f9fd; color: #0c1a33; font: 700 12.5px/1.2 'Inter', Arial, sans-serif; cursor: pointer; text-align: center; }
 .dc-tpl:hover { border-color: #f1c75b; box-shadow: 0 0 0 2px rgba(241, 199, 91, .35); }
 .dc-tpl-ico { font-size: 22px; }
 .dc-right { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -260,7 +260,7 @@ export default {
 .dc-pdf { display: inline-block; padding: 1px 5px; border-radius: 4px; background: #d0342c; color: #fff; font-size: 10px; font-weight: 800; margin-right: 4px; }
 .dc-act { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dc-quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
-.dc-q { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px; border-radius: 10px; border: 1px solid rgba(64, 140, 230, .55); background: linear-gradient(180deg, #123a73, #0b2550); color: #fff; font: 700 13px/1.2 'Plus Jakarta Sans', Arial, sans-serif; cursor: pointer; }
+.dc-q { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px; border-radius: 10px; border: 1px solid rgba(64, 140, 230, .55); background: linear-gradient(180deg, #123a73, #0b2550); color: #fff; font: 700 13px/1.2 'Inter', Arial, sans-serif; cursor: pointer; }
 .dc-q span { font-size: 24px; } .dc-q:disabled { opacity: .55; cursor: not-allowed; }
 @media (max-width: 1300px) { .dc-tpl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .dc-modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(3, 10, 24, .65); backdrop-filter: blur(3px); }

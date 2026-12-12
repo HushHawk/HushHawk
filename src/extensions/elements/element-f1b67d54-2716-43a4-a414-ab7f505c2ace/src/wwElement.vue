@@ -854,7 +854,7 @@ export default {
   min-width: 0 !important;
   background: #04182d;
   color: #f8fafc;
-  font-family: 'Plus Jakarta Sans', Arial, sans-serif;
+  font-family: 'Inter', Arial, sans-serif;
   line-height: 1.4;
   min-height: 100vh;
   position: relative;
@@ -991,7 +991,7 @@ export default {
 }
 
 .brand strong {
-  font-family: 'Plus Jakarta Sans', system-ui, sans-serif !important;
+  font-family: 'Inter', system-ui, sans-serif !important;
   font-size: var(--hh-brand-name, 13px) !important;
   font-weight: var(--hh-brand-weight, 850) !important;
   line-height: 1.08 !important;
@@ -1830,7 +1830,7 @@ export default {
 
 .jacksonville-calligraphy strong {
   display: block;
-  font: italic 48px Georgia, serif;
+  font: italic 48px 'Inter', Arial, sans-serif;
   line-height: 1.1;
   color: #f2d482;
   opacity: 0.9;

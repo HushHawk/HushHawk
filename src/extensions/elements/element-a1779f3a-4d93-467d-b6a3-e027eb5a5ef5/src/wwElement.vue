@@ -1782,7 +1782,7 @@ return{showLegacyDashboard:false,icons,uid,feedMode,isEditing,metrics,query,zip,
   min-width: 0 !important;
   background: #04182d;
   color: #f8fafc;
-  font-family: 'Plus Jakarta Sans', Arial, sans-serif;
+  font-family: 'Inter', Arial, sans-serif;
   line-height: 1.4;
   min-height: 100vh;
   position: relative;
@@ -1885,7 +1885,7 @@ return{showLegacyDashboard:false,icons,uid,feedMode,isEditing,metrics,query,zip,
 }
 
 .brand strong {
-  font-family: 'Plus Jakarta Sans', system-ui, sans-serif !important;
+  font-family: 'Inter', system-ui, sans-serif !important;
   font-size: var(--hh-brand-name, 13px) !important;
   font-weight: var(--hh-brand-weight, 850) !important;
   line-height: 1.08 !important;
@@ -2598,7 +2598,7 @@ return{showLegacyDashboard:false,icons,uid,feedMode,isEditing,metrics,query,zip,
   --white: #fff;
   background: radial-gradient(ellipse at 40% 0%, rgba(10, 79, 142, 0.2) 0%, rgba(5, 26, 48, 0.95) 55%, #041427 100%);
   color: var(--white);
-  font-family: 'Plus Jakarta Sans', Arial, sans-serif;
+  font-family: 'Inter', Arial, sans-serif;
   width: 100%;
   min-width: 0;
   container-type: inline-size;
@@ -2721,7 +2721,7 @@ return{showLegacyDashboard:false,icons,uid,feedMode,isEditing,metrics,query,zip,
 
 .city strong {
   display: block;
-  font: italic 42px Georgia, serif;
+  font: italic 42px 'Inter', Arial, sans-serif;
   color: #f9dc90;
   text-shadow: 0 3px 10px #001025;
 }

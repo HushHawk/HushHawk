@@ -592,7 +592,7 @@ aside.sidebar .brand {
 }
 
 aside.sidebar .brand strong {
-    font-family: 'Plus Jakarta Sans', system-ui, sans-serif !important;
+    font-family: 'Inter', system-ui, sans-serif !important;
     font-size: var(--hh-brand-name, 13px) !important;
     font-weight: var(--hh-brand-weight, 850) !important;
     line-height: 1.08 !important;

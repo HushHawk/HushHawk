@@ -1217,7 +1217,7 @@ onUnmounted(() => {
 
 .modal-title-group h3 {
   margin: 0;
-  font-family: 'Cinzel', 'Georgia', serif;
+  font-family: 'Inter', Arial, sans-serif;
   font-size: 17px;
   color: #fff9e6;
 }
