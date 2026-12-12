@@ -112,7 +112,7 @@
     <!-- Relationship graph / sync -->
     <section v-if="tab === 'graph' && !loading">
       <div class="ck-grid">
-        <div class="ck-card"><h5>Postgres</h5><p>{{ graph.sql.properties }} properties · {{ graph.sql.events }} events · {{ graph.sql.leads }} leads</p></div>
+        <div class="ck-card"><h5>Database</h5><p>{{ graph.sql.properties }} properties · {{ graph.sql.events }} events · {{ graph.sql.leads }} leads</p></div>
         <div class="ck-card"><h5>Neo4j</h5><p v-if="graph.graph">{{ graph.graph.properties }} properties · {{ graph.graph.events }} events · {{ graph.graph.leads }} leads</p><p v-else class="ck-muted">{{ graph.configured ? (graph.error || 'No data yet') : 'Not configured (set NEO4J_HTTP_URL, NEO4J_USER, NEO4J_PASSWORD).' }}</p></div>
         <div class="ck-card"><h5>Outbox</h5><p>{{ graph.outbox.pending }} pending · {{ graph.outbox.dead }} failed · oldest {{ graph.outbox.oldest_pending_seconds }}s</p></div>
         <div class="ck-card"><h5>Status</h5><p><strong>{{ graph.status }}</strong></p></div>

@@ -72,7 +72,7 @@
         <div class="vstat-info">
           <span class="vstat-label">S3 Vault Storage</span>
           <strong class="vstat-val font-mono">{{ totalStorageFormatted }}</strong>
-          <small class="vstat-sub text-amber">AWS S3 · AES256 Encrypted</small>
+          <small class="vstat-sub text-amber">Encrypted private storage</small>
         </div>
       </div>
     </div>
@@ -89,12 +89,12 @@
             </svg>
           </div>
           <div>
-            <h2 class="uph-title">AWS S3 Private Vault Uploader</h2>
-            <p class="uph-desc">Direct institutional ingestion into private Amazon S3 bucket with automatic metadata indexing in PostgreSQL RDS.</p>
+            <h2 class="uph-title">Upload Files</h2>
+            <p class="uph-desc">Files are stored privately and can be attached to any property.</p>
           </div>
         </div>
         <div class="uph-badge">
-          <span>Private AWS S3 storage</span>
+          <span>Private storage</span>
         </div>
       </div>
 
@@ -349,7 +349,7 @@
     <!-- Loading Indicator -->
     <div v-if="isLoadingFiles" class="vault-loading-state">
       <div class="vault-spinner"></div>
-      <span>Querying AWS S3 Private Vault &amp; PostgreSQL RDS…</span>
+      <span>Loading files…</span>
     </div>
 
     <!-- Empty State -->
@@ -362,7 +362,7 @@
         </svg>
       </div>
       <h3>No Assets Found in This Filter</h3>
-      <p>Drag and drop photos, deeds, or contracts onto the uploader above to securely ingest them into the AWS S3 Private Vault.</p>
+      <p>Drag and drop photos, deeds, or contracts onto the uploader above to add them to the vault.</p>
       <button class="btn-primary-gold" @click="triggerFileInput">
         Upload First File
       </button>
@@ -757,7 +757,7 @@
               <span class="preview-badge-gold">Preview Only Mode</span>
               <span class="preview-badge-cyan">AES256 Encrypted</span>
             </div>
-            <p>Encrypted document stored in AWS S3 Private Vault.</p>
+            <p>Stored in the private file vault.</p>
             <button v-if="!previewOnlyMode" class="btn-primary-gold" @click="downloadFile(previewFile)">
               Download Document ({{ formatBytes(previewFile.file_size_bytes) }})
             </button>
@@ -817,7 +817,7 @@
             </div>
             <div class="delete-header-texts">
               <h3 class="delete-modal-title">Delete S3 Vault Asset</h3>
-              <span class="delete-modal-sub">AWS S3 Private Vault · Permanent Deletion</span>
+              <span class="delete-modal-sub">Permanent deletion</span>
             </div>
             <button class="delete-close-btn" @click="cancelDelete" :disabled="isDeleting" title="Cancel (Esc)">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -830,7 +830,7 @@
           <!-- Body -->
           <div class="delete-modal-body">
             <p class="delete-warning-text">
-              Are you sure you want to permanently delete this asset? The binary file will be purged from <strong>Amazon S3</strong> and all metadata indexes will be removed from <strong>PostgreSQL RDS</strong>.
+              Are you sure you want to permanently delete this asset? The binary file will be purged from <strong>Amazon S3</strong> and its record will be removed.
             </p>
 
             <!-- Asset Summary Badge Card -->
@@ -884,7 +884,7 @@
               </span>
               <span v-else class="btn-delete-inner">
                 <span class="delete-spinner"></span>
-                <span>Deleting from S3 &amp; RDS…</span>
+                <span>Deleting…</span>
               </span>
             </button>
           </div>
@@ -1150,7 +1150,7 @@ export default {
         mime_type: item.file.type || 'application/octet-stream',
         category: this.selectedCategory || 'Documents',
         data_url: item.previewUrl,
-        storage_provider: 'AWS S3 (Pending Ingestion)'
+        storage_provider: 'Waiting to upload'
       });
     },
     removeFromQueue(idx) {

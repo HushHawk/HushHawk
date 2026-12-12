@@ -195,10 +195,6 @@
             <span class="ov-label">CrownKey ID</span>
             <span class="ov-value mono gold">{{ selectedProperty.crownKey || selectedProperty.crownKeyBase || '—' }}</span>
           </div>
-          <div class="ov-card">
-            <span class="ov-label">Canonical Database</span>
-            <span class="ov-value small" style="color: var(--hh-success, #2ecc71);">AWS RDS PostgreSQL</span>
-          </div>
         </div>
 
         <!-- Quick Summary Cards -->
@@ -279,7 +275,7 @@
 
         <div v-if="loadingPhotos" class="loading-state">
           <div class="hushhawk-logo-spinner" v-html="icons.logoSpinner"></div>
-          <span>Loading photos from AWS S3 &amp; PostgreSQL...</span>
+          <span>Loading photos…</span>
         </div>
 
         <div v-else-if="photos.length === 0" class="empty-state">
@@ -1333,7 +1329,7 @@
         <div class="modal-head-simple">
           <div>
             <h3>Import Photos from Media Vault</h3>
-            <small style="color: #64748b;">Select images from the central AWS S3 Private Vault to attach to {{ selectedProperty?.address_line1 }}.</small>
+            <small style="color: #64748b;">Select images from the file vault to attach to {{ selectedProperty?.address_line1 }}.</small>
           </div>
           <button class="camera-close-x" @click="showImportFromVaultModal = false">×</button>
         </div>
@@ -1601,7 +1597,7 @@
         <div class="dpm-body">
           <div v-if="loadingDocPreview" class="dpm-loading">
             <div class="hushhawk-logo-spinner" v-html="icons.logoSpinner"></div>
-            <span>Decrypting document stream from AWS S3 Private Vault…</span>
+            <span>Loading document…</span>
           </div>
           <!-- PDF Document View -->
           <div v-else-if="isPdfDoc(selectedPreviewDoc)" class="dpm-viewer-wrap">
@@ -1634,18 +1630,18 @@
             <div class="dpm-meta-grid">
               <div class="dmg-item"><span>Category</span><strong>{{ selectedPreviewDoc.category }}</strong></div>
               <div class="dmg-item"><span>File Size</span><strong>{{ formatSize(selectedPreviewDoc.file_size_bytes) }}</strong></div>
-              <div class="dmg-item"><span>Storage</span><strong>AWS S3 Private Vault</strong></div>
+              <div class="dmg-item"><span>Storage</span><strong>Private file vault</strong></div>
               <div class="dmg-item"><span>Encryption</span><strong>AES256 Server-Side</strong></div>
             </div>
             <div class="dpm-security-note">
-              <span>Preview-only inspection active. File verified in Amazon S3 (us-east-2).</span>
+              <span>Preview only. </span>
             </div>
           </div>
         </div>
 
         <div class="dpm-footer">
           <span class="dpm-footer-path font-mono">
-            Storage: AWS S3 Private Vault / properties / {{ selectedProperty?.crownKey || selectedProperty?.property_id || 'portfolio' }} / documents / {{ selectedPreviewDoc.filename }}
+            File: properties / {{ selectedProperty?.crownKey || selectedProperty?.property_id || 'portfolio' }} / documents / {{ selectedPreviewDoc.filename }}
           </span>
           <button class="btn-cancel-upload" @click="showDocPreviewModal = false">Close Preview</button>
         </div>
@@ -1683,7 +1679,7 @@
               <span class="confirm-item-text">{{ confirmModalConfig.itemLabel }}</span>
             </div>
             <p class="confirm-danger-notice">
-              This action permanently modifies the property record in AWS RDS and AWS S3. It cannot be reversed.
+              This action permanently modifies the property record and its files. It cannot be reversed.
             </p>
           </div>
           <div class="modal-foot confirm-foot">
@@ -1704,6 +1700,7 @@
 </template>
 
 <script>
+import { apiSend } from '@/_front/helpers/apiSend.js';
 import { icons } from '../icons.js';
 const API_BASE = '/api/v1';
 
@@ -1979,14 +1976,7 @@ export default {
       this.isImportingFromVault = true;
       try {
         for (const fileId of this.selectedVaultFileIds) {
-          await fetch(`${API_BASE}/vault/files/${fileId}/assign-property`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              property_id: this.selectedProperty.property_id,
-              tag: 'General'
-            })
-          });
+          await apiSend(`${API_BASE}/vault/files/${fileId}/assign-property`, 'POST', { property_id: this.selectedProperty.property_id, tag: 'General' });
         }
         this.lastAddedCount = this.selectedVaultFileIds.length;
         this.showImportFromVaultModal = false;
@@ -2179,19 +2169,17 @@ export default {
       if (!photo) return;
       this.openConfirmDialog({
         title: 'Delete Property Photo',
-        subtitle: 'AWS S3 & PostgreSQL Synchronization',
-        message: 'Are you sure you want to delete this photo from the property dossier and AWS S3?',
+        subtitle: 'This cannot be undone',
+        message: 'Are you sure you want to delete this photo from the property record?',
         itemLabel: photo.original_filename || photo.filename,
         action: async () => {
           try {
-            await fetch(`${API_BASE}/properties/${this.selectedProperty.property_id}/photos/${photo.id}`, {
-              method: 'DELETE',
-            });
+            await apiSend(`${API_BASE}/properties/${this.selectedProperty.property_id}/photos/${photo.id}`, 'DELETE');
             this.selectedDetailPhoto = null;
-            this.showToast('Photo deleted from S3 & PostgreSQL');
+            this.showToast('Photo deleted');
             await this.loadPhotos(this.selectedProperty.property_id);
           } catch (err) {
-            this.showToast('Failed to delete photo');
+            this.showToast('Not deleted: ' + err.message);
           }
         }
       });
@@ -2309,27 +2297,14 @@ export default {
       const text = this.inlinePartnerChatText.trim();
       if (!text || !this.selectedProperty) return;
       try {
-        const tRes = await fetch(`${API_BASE}/chat/threads`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            title: `${this.selectedProperty.address_line1}, ${this.selectedProperty.city}`,
-            thread_type: 'property',
-            property_id: this.selectedProperty.property_id
-          })
+        const tData = await apiSend(`${API_BASE}/chat/threads`, 'POST', {
+          title: `${this.selectedProperty.address_line1}, ${this.selectedProperty.city}`,
+          thread_type: 'property',
+          property_id: this.selectedProperty.property_id
         });
-        const tData = await tRes.json();
         const threadId = tData.thread?.id;
         if (threadId) {
-          const mRes = await fetch(`${API_BASE}/chat/threads/${threadId}/messages`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              message_text: text,
-              tag: 'Dossier Note'
-            })
-          });
-          const mData = await mRes.json();
+          const mData = await apiSend(`${API_BASE}/chat/threads/${threadId}/messages`, 'POST', { message_text: text, tag: 'Dossier Note' });
           if (mData.ok && mData.message) {
             this.propertyChatMessages.push(mData.message);
             this.inlinePartnerChatText = '';
@@ -2338,7 +2313,7 @@ export default {
           }
         }
       } catch (err) {
-        console.warn('[Send Inline Chat Err]', err);
+        this.showToast('Message not sent: ' + err.message);
       }
     },
 
@@ -2535,16 +2510,16 @@ export default {
       if (!photo) return;
       this.openConfirmDialog({
         title: 'Delete Property Photo',
-        subtitle: 'AWS S3 & PostgreSQL Synchronization',
+        subtitle: 'This cannot be undone',
         message: 'Are you sure you want to delete this photo from the property gallery?',
         itemLabel: photo.original_filename || photo.filename,
         action: async () => {
           try {
-            await fetch(`${API_BASE}/properties/${this.selectedProperty.property_id}/photos/${photo.id}`, { method: 'DELETE' });
+            await apiSend(`${API_BASE}/properties/${this.selectedProperty.property_id}/photos/${photo.id}`, 'DELETE');
             this.photos = this.photos.filter(p => p.id !== photo.id);
             this.showToast('Photo deleted.');
           } catch (e) {
-            this.showToast('Failed to delete photo');
+            this.showToast('Not deleted: ' + e.message);
           }
         }
       });
@@ -2696,7 +2671,7 @@ export default {
           if (b64) return atob(b64);
         } catch (e) {}
       }
-      return `[HushHawk Property Document]\nTitle: ${doc.title}\nCategory: ${doc.category}\nFilename: ${doc.filename}\nSize: ${this.formatSize(doc.file_size_bytes)}\nEncrypted Storage: AWS S3 Private Vault\nStatus: Verified and Sealed`;
+      return 'A text preview is not available for this file. Download it to read it.';
     },
     async downloadDocument(doc) {
       if (this.docPreviewOnlyMode) {
@@ -2724,6 +2699,7 @@ export default {
           console.warn('[Doc download error]', e);
         }
       }
+      if (!doc.data_url) { this.showToast('This file could not be downloaded. Check the file storage connection.'); return; }
       const a = document.createElement('a');
       a.href = doc.data_url;
       a.download = doc.filename || doc.title || 'document.pdf';
@@ -2736,16 +2712,16 @@ export default {
       if (!doc) return;
       this.openConfirmDialog({
         title: 'Delete Property Document',
-        subtitle: 'AWS S3 & PostgreSQL Synchronization',
+        subtitle: 'This cannot be undone',
         message: 'Are you sure you want to delete this document from the property record?',
         itemLabel: doc.title || doc.filename,
         action: async () => {
           try {
-            await fetch(`${API_BASE}/properties/${this.selectedProperty.property_id}/documents/${doc.id}`, { method: 'DELETE' });
+            await apiSend(`${API_BASE}/properties/${this.selectedProperty.property_id}/documents/${doc.id}`, 'DELETE');
             this.documents = this.documents.filter(d => d.id !== doc.id);
             this.showToast('Document deleted.');
           } catch (e) {
-            this.showToast('Failed to delete document');
+            this.showToast('Not deleted: ' + e.message);
           }
         }
       });
@@ -2789,16 +2765,12 @@ export default {
     },
     async toggleTask(t) {
       const nextCompleted = !(t.is_completed || t.status === 'DONE');
-      t.is_completed = nextCompleted;
-      t.status = nextCompleted ? 'DONE' : 'PENDING';
       try {
-        await fetch(`${API_BASE}/tasks/${t.task_id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ is_completed: nextCompleted, status: t.status }),
-        });
-        this.showToast(nextCompleted ? 'Task marked complete!' : 'Task reopened.');
-      } catch (e) { /* ignore */ }
+        await apiSend(`${API_BASE}/tasks/${t.task_id}`, 'PATCH', { is_completed: nextCompleted });
+        t.is_completed = nextCompleted;
+        t.status = nextCompleted ? 'DONE' : 'PENDING';
+        this.showToast(nextCompleted ? 'Task marked complete.' : 'Task reopened.');
+      } catch (e) { this.showToast('Task not saved: ' + e.message); }
     },
 
     // ===== EXPENSES =====
@@ -2846,11 +2818,11 @@ export default {
         itemLabel: `${exp.category} - $${exp.amount}`,
         action: async () => {
           try {
-            await fetch(`${API_BASE}/properties/${this.selectedProperty.property_id}/expenses/${exp.id}`, { method: 'DELETE' });
+            await apiSend(`${API_BASE}/properties/${this.selectedProperty.property_id}/expenses/${exp.id}`, 'DELETE');
             this.expenses = this.expenses.filter(e => e.id !== exp.id);
             this.showToast('Expense removed.');
           } catch (e) {
-            this.showToast('Failed to remove expense');
+            this.showToast('Not removed: ' + e.message);
           }
         }
       });
@@ -2901,11 +2873,11 @@ export default {
         itemLabel: `${c.name} (${c.trade})`,
         action: async () => {
           try {
-            await fetch(`${API_BASE}/properties/${this.selectedProperty.property_id}/contractors/${c.id}`, { method: 'DELETE' });
+            await apiSend(`${API_BASE}/properties/${this.selectedProperty.property_id}/contractors/${c.id}`, 'DELETE');
             this.contractors = this.contractors.filter(x => x.id !== c.id);
             this.showToast('Contractor assignment removed.');
           } catch (e) {
-            this.showToast('Failed to remove contractor');
+            this.showToast('Not removed: ' + e.message);
           }
         }
       });

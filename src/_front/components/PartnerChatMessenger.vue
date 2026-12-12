@@ -116,7 +116,7 @@
             <div class="psr-right">
               <span class="psr-secure">
                 <span class="psr-secure-dot"></span>
-                Encrypted RDS
+                Team only
               </span>
             </div>
           </div>
@@ -237,7 +237,7 @@
             <!-- Loading Spinner -->
             <div v-if="isLoadingMessages" class="messages-loading-state">
               <span class="ml-spinner"></span>
-              <span>Loading messages from RDS…</span>
+              <span>Loading messages…</span>
             </div>
 
             <!-- Empty State (Zero Test Messages) -->
@@ -538,6 +538,11 @@ export default {
         this.currentThread = null;
       }
     },
+    // The server returns a short list, so each search asks it again instead of filtering the first few.
+    propertySearchQuery() {
+      clearTimeout(this.propertySearchTimer);
+      this.propertySearchTimer = setTimeout(() => this.fetchPropertiesForDropdown(), 250);
+    },
     isOpen() {
       this.syncPartnerChatActiveState();
     },
@@ -548,10 +553,6 @@ export default {
   mounted() {
     this.checkAuthStatus();
     this.loadTeammates();
-    if (this.isLoggedIn) {
-      this.refreshThreads();
-      this.fetchPropertiesForDropdown();
-    }
 
     if (typeof window !== 'undefined') {
       window.addEventListener('open-partner-chat', this.handleExternalChatOpen);
@@ -946,9 +947,11 @@ export default {
       }
     },
     async fetchPropertiesForDropdown() {
+      const q = (this.propertySearchQuery || '').trim();
       try {
-        const res = await fetch(`${API_BASE}/chat/search-properties`);
+        const res = await fetch(`${API_BASE}/chat/search-properties${q ? '?q=' + encodeURIComponent(q) : ''}`);
         const data = await res.json();
+        if (q !== (this.propertySearchQuery || '').trim()) return; // a newer search has replaced this one
         if (data.ok && Array.isArray(data.properties)) {
           this.allProperties = data.properties;
         }

@@ -46,7 +46,7 @@
       <!-- Automations Rules List -->
       <div v-if="!automations.length && hasLoaded && !loadError" style="text-align: center; padding: 48px 20px; background: var(--hh-inset, rgba(0,0,0,0.2)); border-radius: 12px; border: 1px dashed var(--hh-border, rgba(255,255,255,0.1)); margin-bottom: 1.5rem;">
         <h3 style="color: var(--hh-text, #f8fafc); font-size: 1.1rem; margin-bottom: 0.5rem;">No active automation rules</h3>
-        <p style="color: var(--hh-muted, #94a3b8); font-size: 0.85rem; margin-bottom: 1rem;">Create an event trigger backed by PostgreSQL to automate alerts and follow-up tasks on live lead ingestion.</p>
+        <p style="color: var(--hh-muted, #94a3b8); font-size: 0.85rem; margin-bottom: 1rem;">Create an event trigger to automate alerts and follow-up tasks on live lead ingestion.</p>
         <button class="btn btn-primary" :disabled="!!loadError || !hasLoaded" @click="openRule()">
           <span v-html="icons.plus"></span>
           Create First Automation
@@ -137,7 +137,7 @@
             <tbody>
               <tr v-if="!auditRuns.length">
                 <td colspan="7" style="text-align: center; color: var(--hh-muted, #64748b); padding: 28px;">
-                  No automation events executed yet. Trigger a workflow rule to record live execution logs in PostgreSQL.
+                  No automation events executed yet. Trigger a workflow rule to record a run in the log.
                 </td>
               </tr>
               <tr v-for="run in auditRuns" :key="run.run_id">
@@ -419,9 +419,9 @@ export default {
         const result = await res.json().catch(() => ({}));
 
         if (res.ok && result.status === 'succeeded') {
-          this.showToast('Automation Succeeded', `Triggered "${rule.name}" (${result.duration_ms}ms). Action executed live in PostgreSQL.`, 'success');
+          this.showToast('Automation Succeeded', `Triggered "${rule.name}" (${result.duration_ms}ms). Action executed live.`, 'success');
         } else {
-          const errMsg = result.error || (result.status === 'failed' ? 'Recorded as failed in PostgreSQL ops.automation_runs' : 'Execution failed.');
+          const errMsg = result.error || (result.status === 'failed' ? 'The run failed.' : 'Execution failed.');
           this.showToast('Execution Failed', errMsg, 'error');
         }
         await this.loadAutomations();
@@ -468,7 +468,7 @@ export default {
           await this.loadAutomations();
         } else {
           const errData = await res.json().catch(() => ({}));
-          this.showToast('Creation Failed', errData.error || 'Failed to create automation rule in PostgreSQL.', 'error');
+          this.showToast('Creation Failed', errData.error || 'The rule could not be created.', 'error');
         }
       } catch (err) {
         this.showToast('Error', err.message, 'error');

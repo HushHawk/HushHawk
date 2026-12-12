@@ -90,6 +90,7 @@
 </template>
 
 <script>
+import { apiSend } from '@/_front/helpers/apiSend.js';
 import { dial } from '../dial.js';
 const COLS = [
   { key: 'new', label: 'New', icon: 'plus', match: ['New'] },
@@ -181,7 +182,7 @@ export default {
       if (!window.confirm(`Create an acquisition deal for ${l.address}?`)) return;
       this.post('/api/v1/deal-funnel/deals', { address: l.address, city: l.city, zip: l.zip, seller: l.name || l.email || 'Seller', phone: l.phone, email: l.email, source: l.source, milestoneIndex: 1, arv: l.arv }, 'Converted — the deal is now in Acquisitions.');
     },
-    complete(t) { fetch(`/api/v1/follow-ups/${t.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'COMPLETED' }) }).then(() => this.load()); },
+    async complete(t) { try { await apiSend(`/api/v1/follow-ups/${t.id}`, 'PATCH', { status: 'COMPLETED' }); await this.load(); } catch (e) { this.notice = 'Not completed: ' + e.message; } },
     runBulk() { const b = this.bulk; this.bulk = ''; if (b === 'classic') this.go('/seller-leads?classic=1'); if (b === 'export') this.exportCsv(); },
     exportCsv() {
       const cell = v => '"' + String(v ?? '').replace(/"/g, '""').replace(/^([=@+-])/, "'$1") + '"';

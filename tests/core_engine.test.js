@@ -1088,3 +1088,44 @@ test('a call placed from a page is checked, logged and matched to the seller by 
     const blocked = await asJson(await json('POST', '/calls/dispatch', { recipientPhone: phone }));
     assert.equal(blocked.status, 403, 'a do-not-contact number is not dialed');
 });
+
+test('follow-ups keep their due date, attempts and completion, and can be removed', async () => {
+    const created = await asJson(await json('POST', '/follow-ups', { seller: 'Follow Test', phone: '9045550142', dueDate: '01/05/2020' }));
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.dueDate, '2020-01-05');
+    assert.equal(created.body.overdue, true);
+    const id = created.body.id;
+
+    const moved = await asJson(await json('PATCH', `/follow-ups/${id}`, { dueDate: '2099-03-01', attemptCount: 2 }));
+    assert.deepEqual([moved.body.dueDate, moved.body.overdue, moved.body.attemptCount], ['2099-03-01', false, 2]);
+    const noted = await asJson(await json('PATCH', `/follow-ups/${id}`, { notes: 'Left a voicemail' }));
+    assert.deepEqual([noted.body.dueDate, noted.body.attemptCount, noted.body.notes], ['2099-03-01', 2, 'Left a voicemail'], 'other fields are untouched');
+    assert.equal((await asJson(await json('PATCH', `/follow-ups/${id}`, { dueDate: '02/30/2026' }))).status, 400);
+
+    assert.equal((await asJson(await json('PATCH', `/follow-ups/${id}`, { done: true }))).body.done, true);
+    assert.equal((await asJson(await json('PATCH', `/follow-ups/${id}`, { done: false }))).body.done, false);
+    assert.equal((await asJson(await json('DELETE', `/follow-ups/${id}`))).status, 200);
+    assert.equal((await asJson(await json('DELETE', `/follow-ups/${id}`))).status, 404);
+});
+
+test('a campaign can be removed and its id cannot be overwritten', async () => {
+    const created = await asJson(await json('POST', '/marketing', { name: `Campaign ${run}`, channel: 'Direct Mail', budget: 100 }));
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const { id } = created.body;
+    assert.equal((await asJson(await json('PATCH', `/marketing/${id}`, { id: 'other', budget: 250 }))).body.id, id);
+    assert.equal((await asJson(await json('DELETE', `/marketing/${id}`))).status, 200);
+    assert.equal((await asJson(await json('DELETE', `/marketing/${id}`))).status, 404);
+});
+
+test('contract milestones stay ticked until the deal moves, and moves are recorded under the signed-in user', async () => {
+    const deal = await asJson(await json('POST', '/contracts', { address: `${run} Milestone Way`, seller: 'Mia Seller', buyPrice: 100000 }));
+    assert.equal(deal.status, 201, JSON.stringify(deal.body));
+    const milestones = async () => (await asJson(await json('GET', '/contracts'))).body.contracts.find(c => c.id === deal.body.id).milestones.map(m => m.completed);
+    assert.deepEqual(await milestones(), [true, false, false, false, false]);
+    await json('PATCH', `/contracts/${deal.body.id}/milestone`, { milestoneIndex: 2, completed: true });
+    assert.deepEqual(await milestones(), [true, false, true, false, false]);
+    await json('PATCH', '/deal-funnel/advance', { dealId: deal.body.id, targetMilestoneIndex: 6, actor: 'Someone Else' });
+    assert.deepEqual(await milestones(), [true, true, false, false, false]);
+    const { rows: [{ history }] } = await pool.query('SELECT history FROM crm.deal_funnel WHERE id = $1', [deal.body.id]);
+    assert.equal(history.at(-1).actor, 'Test Admin');
+});

@@ -91,6 +91,15 @@ export default {
     goTo(route, query = {}, options = {}) {
  
         /* wwFront:start */
+        // A link that carries its own ?query or #hash is opened as written. The pages read these once, when they load,
+        // and the trailing slash added below would otherwise end up inside the last value.
+        if (typeof route === 'string' && /[?#]/.test(route)) {
+            const href = route.startsWith('/') ? route : `/${route}`;
+            if (options.openInNewTab) window.open(href, '_blank')?.focus();
+            else wwLib.getFrontWindow().location.assign(href);
+            return;
+        }
+
         //Add leading '/'
         if (route && typeof route === 'string' && !route.startsWith('/')) {
             route = `/${route}`;

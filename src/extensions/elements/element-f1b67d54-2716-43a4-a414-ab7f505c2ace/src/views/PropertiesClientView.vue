@@ -221,6 +221,7 @@
 </template>
 
 <script>
+import { apiSend } from '@/_front/helpers/apiSend.js';
 import { dial } from '../dial.js';
 import { h } from 'vue';
 const PILLARS = { FC: 'Foreclosure', PFC: 'Pre-Foreclosure', TAX: 'Tax Delinquent', TCERT: 'Tax Certificate', TDEED: 'Tax Deed', CODE: 'Code Violation', PRB: 'Probate', INH: 'Inherited', VAC: 'Vacant', ML: 'Municipal Lien', EVI: 'Eviction', DIV: 'Divorce', ABS: 'Absentee Owner', OOS: 'Out-of-State Owner' };
@@ -377,10 +378,13 @@ export default {
     async uploadPhotos(evt) {
       const files = Array.from(evt.target.files || []); evt.target.value = '';
       const p = this.sel; if (!p || !files.length) return;
+      const failed = [];
       for (const file of files) {
         const dataUrl = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(file); });
-        await fetch(`/api/v1/properties/${p.property_id}/photos`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: file.name, file_size_bytes: file.size, mime_type: file.type || 'image/jpeg', tag: 'General', data_url: dataUrl }) }).catch(() => null);
+        try { await apiSend(`/api/v1/properties/${p.property_id}/photos`, 'POST', { filename: file.name, file_size_bytes: file.size, mime_type: file.type || 'image/jpeg', tag: 'General', data_url: dataUrl }); }
+        catch (e) { failed.push(`${file.name}: ${e.message}`); }
       }
+      if (failed.length) window.alert(`${failed.length} of ${files.length} photos were not uploaded.\n\n${failed.join('\n')}`);
       this.select(p);
     },
     goVault() { this.go('/vault'); },

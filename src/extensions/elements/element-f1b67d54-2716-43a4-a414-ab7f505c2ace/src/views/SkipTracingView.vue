@@ -351,6 +351,7 @@
 </template>
 
 <script>
+import { dial } from '../dial.js';
 import { ref, computed, onMounted } from 'vue';
 import { icons } from '../icons.js';
 import { toCsv, downloadCsv } from '../csv.js';
@@ -512,26 +513,7 @@ export default {
 
     async function quickDial(phone) {
       if (!phone) return;
-      showToast('Dispatching Voice Bridge', `Connecting to ${phone}...`, 'info');
-      try {
-        const res = await fetch('/api/v1/calls/dispatch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            recipientPhone: phone,
-            
-            notes: `Outbound call from Skip Trace Directory to ${phone}`
-          })
-        });
-        const data = await res.json();
-        if (data.carrier?.nativeUri) {
-          window.location.href = data.carrier.nativeUri;
-        } else {
-          window.location.href = `tel:${phone.replace(/\D/g, '')}`;
-        }
-      } catch (e) {
-        window.location.href = `tel:${phone.replace(/\D/g, '')}`;
-      }
+      await dial(phone, { notes: `Outbound call from Skip Trace Directory to ${phone}` });
     }
 
     function openSmsModal(t) {

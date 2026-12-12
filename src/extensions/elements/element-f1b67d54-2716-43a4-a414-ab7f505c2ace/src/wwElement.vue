@@ -276,8 +276,6 @@ import CashBuyersView from './views/CashBuyersView.vue';
 import MarketingView from './views/MarketingView.vue';
 import CountyDataView from './views/CountyDataView.vue';
 import SkipTracingView from './views/SkipTracingView.vue';
-import ContractsView from './views/ContractsView.vue';
-import FollowUpsView from './views/FollowUpsView.vue';
 import AnalyticsView from './views/AnalyticsView.vue';
 import SettingsView from './views/SettingsView.vue';
 import CommunicationsView from './views/CommunicationsView.vue';
@@ -381,8 +379,6 @@ export default {
     MarketingView,
     CountyDataView,
     SkipTracingView,
-    ContractsView,
-    FollowUpsView,
     AnalyticsView,
     SettingsView,
     CommunicationsView,
@@ -540,8 +536,8 @@ export default {
         'marketing': classic ? 'MarketingView' : 'MarketingClientView',
         'county-data': classic ? 'CountyDataView' : 'CountyOpsView',
         'skip-tracing': classic ? 'SkipTracingView' : 'SkipBuddyView',
-        'contracts': classic ? 'ContractsView' : 'ContractsClientView',
-        'follow-ups': classic ? 'FollowUpsView' : 'FollowUpsClientView',
+        'contracts': 'ContractsClientView',
+        'follow-ups': 'FollowUpsClientView',
         'analytics': classic ? 'AnalyticsView' : 'AnalyticsClientView',
         'team': classic ? 'TeamView' : 'TeamOpsClientView',
         'settings': classic ? 'SettingsView' : 'SettingsClientView',
@@ -569,7 +565,7 @@ export default {
         'vault': {
           title: 'Media & File Vault',
           subtitle: 'Central Institutional Asset & Document Storage',
-          tagline: 'Encrypted AWS S3 Private Vault with Drag-and-Drop Ingestion, Secure Downloads, and Direct Property Linkage.'
+          tagline: 'Private file vault with drag-and-drop upload, Secure Downloads, and Direct Property Linkage.'
         },
         'properties': {
           title: 'Properties',
@@ -624,7 +620,7 @@ export default {
         'settings': {
           title: 'Settings',
           subtitle: 'Enterprise System Configuration',
-          tagline: 'Canonical PostgreSQL DB, API Keys, Underwriting Rules, and Team RBAC.'
+          tagline: 'Data, API keys, Underwriting Rules, and Team RBAC.'
         },
         'communications': {
           title: 'Communications',
@@ -807,6 +803,7 @@ export default {
       ];
       if (validSections.includes(section)) {
         if (e) e.preventDefault();
+        if (typeof window !== 'undefined' && /[?&]classic=1/.test(window.location.search)) { window.location.assign(path); return; } // leaves the classic view
         this.selectedSection = section;
         this.updateDocumentTitle(section);
         if (typeof window !== 'undefined' && window.history && window.history.pushState) {

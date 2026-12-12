@@ -242,6 +242,7 @@
 </template>
 
 <script>
+import { apiSend } from '@/_front/helpers/apiSend.js';
 import { icons } from '../icons.js';
 
 function todayIso() {
@@ -399,8 +400,8 @@ export default {
       if (!ev) return;
       if (!confirm(`Are you sure you want to cancel and delete the appointment "${ev.title}"?`)) return;
       try {
-        await fetch(`/api/v1/calendar/events/${ev.id}`, { method: 'DELETE' });
-      } catch (e) {}
+        await apiSend(`/api/v1/calendar/events/${ev.id}`, 'DELETE');
+      } catch (e) { this.showToast('Appointment not cancelled', e.message, 'error'); return; }
       this.events = this.events.filter(item => item.id !== ev.id);
       this.selectedEvent = null;
       this.showToast('Appointment Cancelled', `"${ev.title}" was removed from calendar.`, 'info');

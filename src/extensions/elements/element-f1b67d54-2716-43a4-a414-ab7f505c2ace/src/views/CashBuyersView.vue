@@ -282,7 +282,7 @@
         <div class="modal-body">
           <!-- Contact Strip -->
           <div class="contact-details-box">
-            <div><span v-html="icons.phone"></span> <strong>Direct Phone:</strong> <a :href="'tel:' + activeBuyerDossier.phone" style="color: #7dcaf4; text-decoration: underline;">{{ activeBuyerDossier.phone || '—' }}</a></div>
+            <div><span v-html="icons.phone"></span> <strong>Direct Phone:</strong> <a :href="'tel:' + activeBuyerDossier.phone" @click.prevent="dialPhone(activeBuyerDossier.phone)" style="color: #7dcaf4; text-decoration: underline;">{{ activeBuyerDossier.phone || '—' }}</a></div>
             <div><span v-html="icons.mail"></span> <strong>Email:</strong> <a :href="'mailto:' + activeBuyerDossier.email" style="color: #7dcaf4; text-decoration: underline;">{{ activeBuyerDossier.email || '—' }}</a></div>
             <div><span v-html="icons.pin"></span> <strong>Target Market:</strong> {{ activeBuyerDossier.location || 'Jacksonville, FL' }}</div>
           </div>
@@ -502,6 +502,8 @@
 </template>
 
 <script>
+import { dial } from '../dial.js';
+import { apiSend } from '@/_front/helpers/apiSend.js';
 import { ref, computed, onMounted } from 'vue';
 import { icons } from '../icons.js';
 import { toCsv, downloadCsv as saveCsv } from '../csv.js';
@@ -767,9 +769,10 @@ export default {
       if (!b) return;
       if (!confirm(`Are you sure you want to delete cash buyer "${b.name}" (${b.company || b.phone || ''})?`)) return;
       try {
-        await fetch(`${API_BASE}/cash-buyers/${b.id}`, { method: 'DELETE' });
+        await apiSend(`${API_BASE}/cash-buyers/${b.id}`, 'DELETE');
       } catch (err) {
-        console.warn('Delete error:', err);
+        if (typeof window.showHushHawkToast === 'function') window.showHushHawkToast('Buyer not removed', err.message, 'error');
+        return;
       }
       buyers.value = buyers.value.filter(item => item.id !== b.id);
       if (selectedBuyer.value?.id === b.id) {
@@ -791,6 +794,7 @@ export default {
       sortBy,
       selectedBuyer,
       activeBuyerDossier,
+      dialPhone: phone => phone && dial(phone),
       openBuyerDossier,
       matchedDealsForActive,
       sendSelectedDealToActive,

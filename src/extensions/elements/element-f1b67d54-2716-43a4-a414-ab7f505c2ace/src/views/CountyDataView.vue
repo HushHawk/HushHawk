@@ -238,6 +238,7 @@
 </template>
 
 <script>
+import { apiSend } from '@/_front/helpers/apiSend.js';
 import { ref, computed, onMounted } from 'vue';
 import { icons } from '../icons.js';
 
@@ -347,17 +348,15 @@ export default {
     }
 
     async function queueSkipTrace(record) {
-      record.skipStatus = 'Enriched';
-      actionNotice.value = `${record.address} queued in PostgreSQL Skip-Trace pipeline...`;
       try {
-        await fetch(API_BASE + '/county-records/push-to-skip-trace', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ recordIds: [record.id] })
-        });
-        showToast('Skip-Trace Enqueued', `${record.address} saved to PostgreSQL skip-tracing queue.`, 'success');
+        const data = await apiSend(API_BASE + '/county-records/push-to-skip-trace', 'POST', { recordIds: [record.id] });
+        record.skipStatus = 'Queued';
+        actionNotice.value = data.message;
+        showToast('Skip trace queue', data.message, 'success');
       } catch (err) {
-        console.warn('[County Push Error]', err.message);
+        actionNotice.value = 'Not queued: ' + err.message;
+        showToast('Not queued', err.message, 'error');
+        return;
       }
       setTimeout(() => {
         activeRecord.value = null;
@@ -376,25 +375,20 @@ export default {
 
     async function pushToSkipTrace() {
       const targetIds = selectedIds.value.length ? [...selectedIds.value] : filteredRecords.value.map(r => r.id);
-      const count = targetIds.length;
       
       try {
-        const res = await fetch(API_BASE + '/county-records/push-to-skip-trace', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ recordIds: targetIds })
-        });
-        const data = await res.json();
+        const data = await apiSend(API_BASE + '/county-records/push-to-skip-trace', 'POST', { recordIds: targetIds });
         
         records.value.forEach(r => {
           if (targetIds.includes(r.id)) {
-            r.skipStatus = 'Enriched';
+            r.skipStatus = 'Queued';
           }
         });
         
-        showToast('PostgreSQL Ingestion Live', data.message || `Successfully pushed ${count} county records to Skip-Tracing queue.`, 'success');
+        showToast('Skip trace queue', data.message, 'success');
       } catch (err) {
-        showToast('Enrichment Queued', `Pushed ${count} county records to Skip-Tracing queue.`, 'info');
+        showToast('Not queued', err.message, 'error');
+        return;
       }
 
       selectedIds.value = [];
