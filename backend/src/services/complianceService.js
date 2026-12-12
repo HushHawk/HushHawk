@@ -154,8 +154,9 @@ export class ComplianceService {
         // 6. Jurisdiction: permitted calling hours for calls and texts
         if (channel === 'CALL' || channel === 'TEXT') {
             const hour = localHour(now);
-            const start = intEnv('OUTREACH_START_HOUR', 8);
-            const end = intEnv('OUTREACH_END_HOUR', 20);
+            const hourEnv = (name, fallback) => { const v = Number.parseInt(process.env[name] ?? '', 10); return Number.isInteger(v) && v >= 0 && v <= 24 ? v : fallback; };
+            const start = hourEnv('OUTREACH_START_HOUR', 8);
+            const end = hourEnv('OUTREACH_END_HOUR', 20);
             const okHour = hour >= start && hour < end;
             push(6, 'Permitted contact hours', okHour ? 'PASS' : 'FAIL',
                 `Local hour ${hour}:00 (${process.env.OUTREACH_TIMEZONE || 'America/New_York'}); permitted ${start}:00-${end}:00.`);

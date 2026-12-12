@@ -2123,11 +2123,22 @@ apiRouter.post('/calls/dispatch', async (req, res) => {
         // 2. Dispatch Live Call or Provide Click-to-Dial Native Link
         const carrierResult = await CarrierDispatchService.dispatchCall({ to: recipientPhone });
 
-        // 3. Log Interaction to core.interactions (PostgreSQL RDS)
+        // 3. Log Interaction to core.interactions (PostgreSQL RDS). Pages that only know the number get the
+        // call matched to the person (and their latest lead) by the last 10 digits, so it counts as contact.
+        let ids = { leadId: leadId || null, personId: personId || null, propertyId: propertyId || null };
+        const tail = String(recipientPhone).replace(/\D/g, '').slice(-10);
+        if (!ids.leadId && !ids.personId && tail.length === 10) {
+            const { rows: [match] } = await pool.query(
+                `SELECT pe.person_id, l.lead_id, l.property_id
+                 FROM core.people pe
+                 LEFT JOIN LATERAL (SELECT lead_id, property_id FROM core.leads WHERE person_id = pe.person_id ORDER BY created_at DESC LIMIT 1) l ON TRUE
+                 WHERE right(regexp_replace(coalesce(pe.primary_phone, ''), '\\D', '', 'g'), 10) = $1
+                    OR EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(pe.phones, '[]'::jsonb)) ph WHERE right(regexp_replace(coalesce(ph->>'raw', ''), '\\D', '', 'g'), 10) = $1)
+                 ORDER BY pe.updated_at DESC LIMIT 1`, [tail]);
+            if (match) ids = { leadId: match.lead_id || null, personId: match.person_id, propertyId: ids.propertyId || match.property_id || null };
+        }
         const interaction = await CrmService.recordInteraction({
-            leadId,
-            personId,
-            propertyId,
+            ...ids,
             method: 'CALL',
             direction: 'OUTBOUND',
             actor,

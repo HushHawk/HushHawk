@@ -168,7 +168,7 @@
           <div class="cx-panel">
             <h3><HhIcon name="phone" /> Contact Owner</h3>
             <div class="pc-contact">
-              <a class="cx-btn gold" :class="{ dis: !phone }" :href="phone ? 'tel:' + phone : undefined"><HhIcon name="phone" /> Call</a>
+              <a class="cx-btn gold" :class="{ dis: !phone }" :href="phone ? 'tel:' + phone : undefined" @click.prevent="dialPhone(phone)"><HhIcon name="phone" /> Call</a>
               <a class="cx-btn" :class="{ dis: !email }" :href="email ? 'mailto:' + email : undefined"><HhIcon name="mail" /> Email</a>
               <button class="cx-btn" :disabled="!phone || texting" @click="sendText"><HhIcon name="message" /> Text</button>
             </div>
@@ -221,6 +221,7 @@
 </template>
 
 <script>
+import { dial } from '../dial.js';
 import { h } from 'vue';
 const PILLARS = { FC: 'Foreclosure', PFC: 'Pre-Foreclosure', TAX: 'Tax Delinquent', TCERT: 'Tax Certificate', TDEED: 'Tax Deed', CODE: 'Code Violation', PRB: 'Probate', INH: 'Inherited', VAC: 'Vacant', ML: 'Municipal Lien', EVI: 'Eviction', DIV: 'Divorce', ABS: 'Absentee Owner', OOS: 'Out-of-State Owner' };
 const PER_PAGE = 8;
@@ -321,6 +322,7 @@ export default {
     if (this.all.length) this.select(this.all[0]);
   },
   methods: {
+    dialPhone(phone) { if (phone) dial(phone); },
     async sendText() {
       const name = this.owner.ownerOfRecord || (this.owner.contacts[0] && this.owner.contacts[0].name) || '', m = window.prompt('Text to ' + (name || this.phone) + ':');
       if (!m || !m.trim()) return;

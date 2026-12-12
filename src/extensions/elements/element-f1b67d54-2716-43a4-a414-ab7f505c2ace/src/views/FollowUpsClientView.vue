@@ -56,7 +56,7 @@
             <div class="fu-ef-btns"><button class="cx-btn gold sm" :disabled="busy"><HhIcon name="save" /> Save</button><button type="button" class="cx-btn sm" @click="ef = null">Cancel</button></div>
           </form>
           <div class="fu-acts">
-            <a class="cx-btn gold" :class="{ dis: !sel.phone }" :href="sel.phone ? 'tel:' + sel.phone : undefined"><HhIcon name="phone" /> Call</a>
+            <a class="cx-btn gold" :class="{ dis: !sel.phone }" :href="sel.phone ? 'tel:' + sel.phone : undefined" @click.prevent="dialPhone(sel.phone)"><HhIcon name="phone" /> Call</a>
             <button class="cx-btn gold" :disabled="!sel.phone || busy" @click="sendText"><HhIcon name="message" /> Text</button>
             <a class="cx-btn gold" :class="{ dis: !sel.email }" :href="sel.email ? 'mailto:' + sel.email : undefined"><HhIcon name="mail" /> Email</a>
             <button class="cx-btn gold" :disabled="sel.kind === 'reply' || busy" @click="reschedule"><HhIcon name="calendar" /> Reschedule</button>
@@ -85,6 +85,7 @@
 </template>
 
 <script>
+import { dial } from '../dial.js';
 import { taskDueDay } from './taskDue.js';
 const DAY = 864e5;
 const startOfDay = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
@@ -143,6 +144,7 @@ export default {
   watch: { bucket() { this.sel = this.filtered[0] || null; }, q() { this.page = 1; } },
   async mounted() { await this.load(); },
   methods: {
+    dialPhone(phone) { if (phone) dial(phone); },
     async load() {
       const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
       const [f, t, c] = await Promise.all([J('/api/v1/follow-ups'), J('/api/v1/tasks'), J('/api/v1/communications')]);
