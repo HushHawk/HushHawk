@@ -146,7 +146,7 @@ export default {
 .au-pipe span { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; text-align: center; clip-path: polygon(0 0, 90% 0, 100% 50%, 90% 100%, 0 100%, 8% 50%); } .au-pipe span:first-child { clip-path: polygon(0 0, 90% 0, 100% 50%, 90% 100%, 0 100%); }
 .au-pipe b { font-size: 13px; color: #fff; } .au-pipe small { font-size: 10.5px; color: #e6eefb; } .au-pipe .hh-icon { color: #fff; }
 .au-pipe .b { background: linear-gradient(180deg, #2f7fd6, #1a5aa8); } .au-pipe .y { background: linear-gradient(180deg, #d6a446, #a87a1c); } .au-pipe .g { background: linear-gradient(180deg, #23a35a, #127a3e); }
-.au-hawk { display: flex; gap: 14px; align-items: center; border-color: rgba(233, 196, 106, .55); } .au-hawk img { width: 74px; height: 74px; } .au-hawk h3 { margin: 0 0 6px; font-family: 'Plus Jakarta Sans', Arial, sans-serif; font-weight: 800; letter-spacing: -.01em; font-size: 20px; color: #fff; } .au-hawk em { font-style: normal; color: var(--cx-gold); font-size: 15px; } .au-hawk .cx-list li { font-size: 12.5px; }
+.au-hawk { display: flex; gap: 14px; align-items: center; border-color: rgba(233, 196, 106, .55); } .au-hawk img { width: 74px; height: 74px; } .au-hawk h3 { margin: 0 0 6px; font-family: 'Inter', Arial, sans-serif; font-weight: 800; letter-spacing: -.01em; font-size: 20px; color: #fff; } .au-hawk em { font-style: normal; color: var(--cx-gold); font-size: 15px; } .au-hawk .cx-list li { font-size: 12.5px; }
 .au-grid { display: grid; grid-template-columns: 1.2fr 1fr 300px; gap: 12px; align-items: start; }
 .au-cats { margin-bottom: 8px; } .au-cats button { padding: 5px 10px; font-size: 12px; }
 .au-wf { display: flex; gap: 8px; align-items: center; } .au-wf > .hh-icon { color: #b8861b; font-size: 18px; } .au-wf b { display: block; font-size: 13px; color: #0c1a33; } .au-wf small { font-size: 11px; color: #5b6b86; }
@@ -157,14 +157,14 @@ export default {
 .au-builder { display: flex; flex-direction: column; gap: 10px; background: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, .06) 1px, transparent 0) 0 0 / 18px 18px, linear-gradient(180deg, rgba(12, 28, 58, .97), rgba(6, 15, 34, .98)); }
 .au-flow { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .au-node { width: 82%; display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border-radius: 10px; text-align: center; } .au-node small { font-size: 10.5px; font-weight: 800; letter-spacing: .08em; } .au-node span { font-size: 13px; }
-.au-node select, .au-node input { width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, .35); background: rgba(0, 0, 0, .25); color: #fff; font: 600 12.5px 'Plus Jakarta Sans', sans-serif; } .au-node option { color: #111; }
+.au-node select, .au-node input { width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, .35); background: rgba(0, 0, 0, .25); color: #fff; font: 600 12.5px 'Inter', sans-serif; } .au-node option { color: #111; }
 .au-node.trig { background: linear-gradient(180deg, #23a35a, #127a3e); color: #fff; } .au-node.cond { width: 60%; background: linear-gradient(180deg, #7d55d8, #5534ab); color: #fff; transform: none; } .au-node.act { background: linear-gradient(180deg, #2f7fd6, #1a5aa8); color: #fff; }
 .au-arrow { color: var(--cx-gold); }
 .au-btns { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
 .au-notice { margin: 0; padding: 8px 10px; border-radius: 9px; background: rgba(233, 196, 106, .1); border: 1px solid rgba(233, 196, 106, .4); color: #f6dc95; font-size: 12.5px; }
 .au-side { display: flex; flex-direction: column; gap: 12px; }
 .au-trigs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.au-trigs button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border-radius: 10px; border: 1px solid #d6e0ee; background: #f7f9fd; color: #b8861b; cursor: pointer; } .au-trigs span { font: 700 11px 'Plus Jakarta Sans', sans-serif; color: #0c1a33; text-align: center; }
+.au-trigs button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border-radius: 10px; border: 1px solid #d6e0ee; background: #f7f9fd; color: #b8861b; cursor: pointer; } .au-trigs span { font: 700 11px 'Inter', sans-serif; color: #0c1a33; text-align: center; }
 .au-trigs button:disabled { opacity: .45; cursor: not-allowed; } .au-trigs button:not(:disabled):hover { border-color: #e9c46a; }
 .au-ctl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; } .au-ctl li { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: #13213a; } .au-ctl .cx-chip, .au-ctl b { margin-left: auto; } .au-ctl .hh-icon { color: #1d5ead; }
 .au-bottom { display: grid; grid-template-columns: 1.2fr .9fr 1.2fr; gap: 12px; }
@@ -177,7 +177,7 @@ export default {
 
 .au-wt { table-layout: fixed; width: 100%; } .au-wt td, .au-wt th { padding: 8px 5px; } .au-wt .au-acts { white-space: nowrap; } .au-wt .au-acts .cx-btn { padding: 5px 7px; }
 .au-wt td:nth-child(2) { white-space: nowrap; } .au-wt td:nth-child(3) { white-space: normal !important; font-size: 11.5px; line-height: 1.3; } .au-wt .au-switch { margin-right: 4px; }
-.au-search { display: flex; align-items: center; gap: 6px; padding: 0 10px; height: 32px; border-radius: 9px; border: 1px solid #d6e0ee; background: #fff; color: #4a5a75; } .au-search input { border: 0; outline: none; width: 140px; font: 500 12.5px 'Plus Jakarta Sans', sans-serif; color: #13213a; background: transparent; }
+.au-search { display: flex; align-items: center; gap: 6px; padding: 0 10px; height: 32px; border-radius: 9px; border: 1px solid #d6e0ee; background: #fff; color: #4a5a75; } .au-search input { border: 0; outline: none; width: 140px; font: 500 12.5px 'Inter', sans-serif; color: #13213a; background: transparent; }
 .au-all { margin-top: 8px; } .au-hawk .cx-btn { margin-top: 6px; }
 .au-days { width: 52px; height: 24px; padding: 0 4px; margin: 0 4px; border-radius: 6px; border: 1px solid #5a7fb5; background: #fff; color: #13213a; font-size: 12px; }
 </style>

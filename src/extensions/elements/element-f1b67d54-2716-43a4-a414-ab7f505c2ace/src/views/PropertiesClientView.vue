@@ -241,7 +241,7 @@ export default {
         const rows = (st.data && st.data.comps) || [];
         if (!rows.length) return h('div', { class: 'cx-empty' }, (st.data && st.data.reason) || 'No qualified nearby sales found.');
         const m = v => pc.money(v);
-        return h('div', { class: 'cx-table-wrap' }, [h('table', { class: 'cx-table light' }, [
+        return h('div', { class: 'cx-table-wrap' }, [h('table', { class: 'cx-table' }, [
           h('thead', [h('tr', ['Address', 'SF', 'Sale Price', '$/SF', 'Sold'].map(c => h('th', c)))]),
           h('tbody', [...rows.slice(0, this.limit).map(c => h('tr', [h('td', c.address || c.parcelId), h('td', c.sqft ? Number(c.sqft).toLocaleString() : '—'), h('td', m(c.soldPrice || c.salePrice || c.price)), h('td', c.pricePerSqft ? '$' + Math.round(c.pricePerSqft) : '—'), h('td', c.soldDate || c.saleDate || '—')])),
             st.data.estimate ? h('tr', { class: 'pc-compavg' }, [h('td', 'Comp Avg / ARV'), h('td', ''), h('td', m(st.data.estimate.arv || st.data.estimate.value || st.data.estimate)), h('td', ''), h('td', '')]) : null])
@@ -422,7 +422,7 @@ export default {
 .pc-snap ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
 .pc-snap li { display: flex; justify-content: space-between; font-size: 13px; color: #dbe5f5; } .pc-snap b { color: #fff; }
 .pc-tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
-.pc-tabs button { padding: 8px 4px; border-radius: 8px; border: 1px solid rgba(64, 140, 230, .45); background: #0b1d3d; color: #fff; font: 700 12.5px 'Plus Jakarta Sans', Arial, sans-serif; cursor: pointer; }
+.pc-tabs button { padding: 8px 4px; border-radius: 8px; border: 1px solid rgba(64, 140, 230, .45); background: #0b1d3d; color: #fff; font: 700 12.5px 'Inter', Arial, sans-serif; cursor: pointer; }
 .pc-tabs button.on { background: linear-gradient(180deg, #f8d66c, #dfa835); color: #18130a; border-color: #f1c75b; }
 .pc-tabbody { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .pc-kv { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }

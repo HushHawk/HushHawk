@@ -590,9 +590,8 @@ export default {
 .hawk-launcher-label {
   font-size: 14px;
   font-weight: 700;
-  letter-spacing: 0.5px;
+  letter-spacing: 0;
   color: #FFDF73;
-  text-transform: uppercase;
 }
 
 .hawk-pulse-ring {

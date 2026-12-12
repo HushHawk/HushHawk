@@ -260,7 +260,7 @@ export default {
 .dim { opacity: .45; }
 .cd-msg-counts button { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; padding: 8px 10px; border-radius: 9px; border: 1px solid rgba(64, 140, 230, .45); background: rgba(8, 22, 46, .9); color: #fff; text-align: left; cursor: pointer; font: inherit; }
 .cd-msg-counts button:hover { border-color: #f1c75b; } .cd-msg-counts em.zero { color: #7fe0a8; }
-.cd-cat { min-width: 0; display: flex; gap: 5px; align-items: center; padding: 5px 7px; border-radius: 9px; border: 1px solid rgba(64, 140, 230, .45); background: rgba(8, 22, 46, .9); color: #dbe5f5; cursor: pointer; font: 600 12px 'Plus Jakarta Sans', sans-serif; }
+.cd-cat { min-width: 0; display: flex; gap: 5px; align-items: center; padding: 5px 7px; border-radius: 9px; border: 1px solid rgba(64, 140, 230, .45); background: rgba(8, 22, 46, .9); color: #dbe5f5; cursor: pointer; font: 600 12px 'Inter', sans-serif; }
 .cd-cat .hh-icon { color: #f1c75b; font-size: 15px; } .cd-cat span { min-width: 0; display: flex; flex-direction: column; line-height: 1.15; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; } .cd-cat b { font-size: 11px; color: #9fb4d3; }
 .cd-cat.on { border-color: #f1c75b; background: linear-gradient(180deg, rgba(241, 199, 91, .22), rgba(241, 199, 91, .08)); } .cd-cat.empty { opacity: .6; }
 .cd-feed { display: flex; gap: 6px; align-items: flex-start; } .cd-feed > .hh-icon { color: #f1c75b; margin-top: 2px; }

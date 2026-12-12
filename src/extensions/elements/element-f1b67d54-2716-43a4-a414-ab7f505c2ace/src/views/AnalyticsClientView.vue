@@ -229,7 +229,7 @@ export default {
 .an-chart { display: flex; gap: 6px; align-items: flex-end; height: 200px; padding: 6px 4px 0; border-bottom: 1px solid #d6e0ee; }
 .an-col { flex: 1; height: 100%; display: flex; flex-direction: column; align-items: center; } .an-bars { flex: 1; width: 100%; display: flex; gap: 3px; align-items: flex-end; justify-content: center; }
 .an-bars i { position: relative; width: 42%; min-height: 2px; border-radius: 5px 5px 0 0; background: linear-gradient(180deg, #2f7fd6, #1a5aa8); } .an-bars i.g { background: linear-gradient(180deg, #2fd47a, #1d9a55); }
-.an-bars em { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font: 700 11px 'Plus Jakarta Sans', sans-serif; color: #0c1a33; font-style: normal; }
+.an-bars em { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font: 700 11px 'Inter', sans-serif; color: #0c1a33; font-style: normal; }
 .an-col small { padding: 4px 0; font-size: 11px; color: #4a5a75; }
 .an-legend { display: flex; gap: 16px; justify-content: center; margin-top: 8px; font-size: 12px; color: #33445e; } .an-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: #1d5ead; vertical-align: middle; } .an-legend i.g { background: #1d9a55; }
 .an-funnel { display: flex; flex-direction: column; align-items: center; gap: 4px; }

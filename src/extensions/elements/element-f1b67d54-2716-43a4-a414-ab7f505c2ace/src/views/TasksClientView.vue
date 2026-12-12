@@ -165,7 +165,7 @@ export default {
 .tk-kpi { display: flex; align-items: center; gap: 14px; padding: 12px 16px; color: var(--cx-gold); } .tk-kpi span { display: block; font-size: 13.5px; font-weight: 700; color: #fff; } .tk-kpi strong { font-size: 28px; font-weight: 800; color: #fff; line-height: 1.1; }
 .tk-kpi.hi { border-color: #e9c46a; } .tk-kpi.g .hh-icon { color: #5fe59b; } .tk-kpi.r .hh-icon { color: #ff6b66; }
 .tk-filters { display: grid; grid-template-columns: 1.5fr repeat(5, minmax(0, 1fr)) auto; gap: 10px; padding: 10px 14px; }
-.tk-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 10px; background: #fff; color: #33445e; } .tk-search input { flex: 1; height: 38px; border: 0; outline: none; background: transparent !important; font: 500 13.5px 'Plus Jakarta Sans', sans-serif; color: #13213a; }
+.tk-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 10px; background: #fff; color: #33445e; } .tk-search input { flex: 1; height: 38px; border: 0; outline: none; background: transparent !important; font: 500 13.5px 'Inter', sans-serif; color: #13213a; }
 .tk-grid { display: grid; grid-template-columns: 220px 1.15fr 1.3fr 270px; gap: 12px; align-items: start; }
 .tk-side, .tk-mid { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .tk-sum { list-style: none; margin: 0; padding: 0; } .tk-sum li { display: flex; gap: 8px; align-items: center; padding: 7px 8px; border-radius: 8px; font-size: 13px; color: #13213a; } .tk-sum b { margin-left: auto; } .tk-sum .hh-icon { color: #1d5ead; }
@@ -179,7 +179,7 @@ export default {
 .tk-empty { justify-content: center; color: #5b6b86; } .tk-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 12.5px; color: #4a5a75; }
 .tk-pipe { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
 .tk-col.p header { background: #ece3fb; color: #4b2a85; } .tk-col.v header { background: #dff3f6; color: #0d5561; }
-.tk-stage { flex: none; padding: 5px 6px; border-radius: 7px; border: 1px solid #c9d5e8; background: #fff; color: #13213a; font: 600 12px 'Plus Jakarta Sans', sans-serif; cursor: pointer; }
+.tk-stage { flex: none; padding: 5px 6px; border-radius: 7px; border: 1px solid #c9d5e8; background: #fff; color: #13213a; font: 600 12px 'Inter', sans-serif; cursor: pointer; }
 .tk-col { display: flex; flex-direction: column; gap: 5px; min-width: 0; } .tk-col header { padding: 8px; border-radius: 9px; text-align: center; } .tk-col header b { display: block; font-size: 12.5px; } .tk-col header strong { font-size: 22px; }
 .tk-col span { padding: 6px 8px; border-radius: 7px; border: 1px solid #d6e0ee; background: #fff; font-size: 11.5px; color: #13213a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .tk-col em { font-style: normal; text-align: center; font-size: 11.5px; color: #5b6b86; }
 .tk-col.b header { background: #d9e8fb; color: #12305e; } .tk-col.y header { background: #fbeec5; color: #6b4f0e; } .tk-col.r header { background: #fde2e1; color: #8a1b18; } .tk-col.g header { background: #d4f3e1; color: #0f5e31; }

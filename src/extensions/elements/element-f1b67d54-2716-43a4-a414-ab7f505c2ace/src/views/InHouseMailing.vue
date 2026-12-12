@@ -441,7 +441,7 @@ export default {
 .ihm { margin: 0 0 24px; padding: 20px; border: 1px solid #1c4468; border-radius: 14px; background: linear-gradient(180deg, #071a2e, #04101d); color: #dbe7f5; }
 .ihm-head { display: flex; gap: 20px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
 .ihm-eyebrow { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: #edcf7c; font-weight: 700; }
-.ihm h2 { margin: 4px 0; font-size: 22px; color: #fff; font-family: Georgia, 'Times New Roman', serif; }
+.ihm h2 { margin: 4px 0; font-size: 22px; color: #fff; font-family: 'Inter', Arial, sans-serif; }
 .ihm h3 { margin: 0 0 12px; font-size: 17px; color: #fff; }
 .ihm h4 { margin: 18px 0 8px; color: #edcf7c; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; }
 .ihm p { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: #9fb4cc; max-width: 640px; }
@@ -467,7 +467,7 @@ export default {
 .ihm-conn.now i { width: 100%; background: repeating-linear-gradient(90deg, rgba(237, 207, 124, .75) 0 8px, transparent 8px 16px); background-size: 16px 100%; animation: ihm-flow 1s linear infinite; opacity: .8; }
 @keyframes ihm-flow { to { background-position: 16px 0; } }
 .ihm-design { margin: 0 0 18px; padding: 16px; border: 1px solid rgba(237, 207, 124, .45); border-radius: 12px; background: linear-gradient(135deg, rgba(237, 207, 124, .09), rgba(11, 32, 56, .6)); }
-.ihm-design h4 { margin: 2px 0 6px; color: #fff; font-size: 16px; letter-spacing: 0; text-transform: none; font-family: Georgia, 'Times New Roman', serif; }
+.ihm-design h4 { margin: 2px 0 6px; color: #fff; font-size: 16px; letter-spacing: 0; text-transform: none; font-family: 'Inter', Arial, sans-serif; }
 .ihm-design-head { display: flex; justify-content: space-between; align-items: flex-start; }
 .ihm-seal { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; border: 1px solid #edcf7c; color: #edcf7c; font-size: 15px; }
 .ihm-identity { margin-top: 12px; border-top: 1px solid rgba(237, 207, 124, .25); padding-top: 10px; }

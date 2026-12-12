@@ -25,7 +25,7 @@
   border-bottom-color: #a286493d;
   background: linear-gradient(160deg, #d5a34b17, #11213838 75%);
 }
-.dashboard-gold.hushhawk-command-center .sidebar .brand strong { font-family: Georgia, serif; color: #f8e5ba; }
+.dashboard-gold.hushhawk-command-center .sidebar .brand strong { font-family: 'Inter', Arial, sans-serif; color: #f8e5ba; }
 .dashboard-gold.hushhawk-command-center .sidebar nav { position: relative; z-index: 1; }
 .dashboard-gold.hushhawk-command-center .sidebar nav a { color: #edf1f8; border-bottom-color: #778ca123; }
 .dashboard-gold.hushhawk-command-center .sidebar nav .icon,
@@ -61,7 +61,7 @@
   background: var(--hh-panel-header);
   border-bottom-color: #76674975;
 }
-.dashboard-gold.hushhawk-command-center .hero h1 { font-family: Georgia, serif; font-weight: 600; }
+.dashboard-gold.hushhawk-command-center .hero h1 { font-family: 'Inter', Arial, sans-serif; font-weight: 600; }
 .dashboard-gold.hushhawk-command-center .metric .metric-icon { color: var(--dashboard-gold) !important; }
 .dashboard-gold.hushhawk-command-center .panel-title-icon,
 .dashboard-gold.hushhawk-command-center .panel-title a { color: var(--dashboard-gold); }
@@ -103,7 +103,7 @@
 }
 .dashboard-gold.hushhawk-command-center .masthead-brand {
   flex: none; display: flex; align-items: center; gap: 8px;
-  font: 500 23px/1 Georgia, serif; letter-spacing: .06em; color: #fff3dd; text-decoration: none;
+  font: 500 23px/1 'Inter', Arial, sans-serif; letter-spacing: .06em; color: #fff3dd; text-decoration: none;
   text-shadow: 0 2px 8px #000;
 }
 .dashboard-gold.hushhawk-command-center .masthead-brand small {
@@ -188,7 +188,7 @@
   margin: 0 0 3px; color: #ead09a; font-size: 10px; letter-spacing: .15em; text-transform: uppercase;
 }
 .dashboard-gold.hushhawk-command-center .dashboard-heading h1 {
-  margin: 0; font: 500 clamp(23px, 2.5vw, 39px)/1.05 Georgia, serif; color: #fff5e2;
+  margin: 0; font: 500 clamp(23px, 2.5vw, 39px)/1.05 'Inter', Arial, sans-serif; color: #fff5e2;
 }
 .dashboard-gold.hushhawk-command-center .dashboard-heading em { color: #f0ce88; font-style: normal; }
 .dashboard-gold.hushhawk-command-center .dashboard-location { display: inline-flex; align-items: center; gap: 4px; color: #e9cf9b; white-space: nowrap; font-size: 11px; }
@@ -324,7 +324,7 @@
   min-height: 56px !important; padding: 8px 10px !important; gap: var(--hh-action-gap);
 }
 .dashboard-gold.hushhawk-command-center .metric-label { font-size: 10px; color: #d4dbe6; white-space: normal; line-height: 1.15; }
-.dashboard-gold.hushhawk-command-center .metric strong { font: 600 21px/1.12 Georgia, serif; color: #fff5e2; }
+.dashboard-gold.hushhawk-command-center .metric strong { font: 600 21px/1.12 'Inter', Arial, sans-serif; color: #fff5e2; }
 .dashboard-gold.hushhawk-command-center .metric-icon {
   border: 0; background: none; width: 23px; height: 23px; filter: drop-shadow(0 1px 3px #e0a14745);
 }

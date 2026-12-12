@@ -200,7 +200,7 @@ export default {
 .fu-motto i { width: 5px; height: 5px; border-radius: 50%; background: var(--cx-gold); }
 .fu-filters { display: grid; grid-template-columns: 2fr repeat(4, 1fr); gap: 10px; padding: 10px 12px; }
 .fu-search, .fu-sel { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(130, 170, 230, .3); background: rgba(6, 18, 40, .9); color: var(--cx-gold); }
-.fu-search input, .fu-sel select { flex: 1; min-width: 0; height: 38px; border: 0; background: transparent; color: #eef3fb; font: 500 13px 'Plus Jakarta Sans', sans-serif; outline: none; }
+.fu-search input, .fu-sel select { flex: 1; min-width: 0; height: 38px; border: 0; background: transparent; color: #eef3fb; font: 500 13px 'Inter', sans-serif; outline: none; }
 .fu-sel select option { color: #111; }
 .fu-grid { display: grid; grid-template-columns: 230px 1fr 1.65fr; gap: 12px; align-items: start; }
 .fu-buckets { display: flex; flex-direction: column; gap: 10px; }
@@ -225,7 +225,7 @@ export default {
 .fu-pager span { display: flex; gap: 8px; align-items: center; } .fu-pager b { display: grid; place-items: center; width: 30px; height: 28px; border-radius: 8px; background: linear-gradient(180deg, #f3d27c, #d6a446); color: #1b1408; }
 .fu-person { display: flex; gap: 14px; align-items: center; }
 .fu-photo { flex: none; width: 140px; height: 86px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(145deg, #dfe8f6, #c4d3ea); color: #2c4c7c; }
-.fu-person h2 { margin: 0; font-family: 'Plus Jakarta Sans', Arial, sans-serif; font-weight: 800; letter-spacing: -.01em; font-size: 22px; line-height: 1.2; color: #0c1a33; } .fu-person p { margin: 2px 0 8px; color: #33445e; font-size: 14px; }
+.fu-person h2 { margin: 0; font-family: 'Inter', Arial, sans-serif; font-weight: 800; letter-spacing: -.01em; font-size: 22px; line-height: 1.2; color: #0c1a33; } .fu-person p { margin: 2px 0 8px; color: #33445e; font-size: 14px; }
 .fu-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .fu-acts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 14px 0; }
 .fu-acts .cx-btn { padding: 11px 8px; font-size: 14px; } .fu-acts .dis { opacity: .45; pointer-events: none; }

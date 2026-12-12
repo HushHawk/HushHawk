@@ -715,7 +715,7 @@ onUnmounted(() => {
 
 .desk-title-group h2 {
   margin: 0;
-  font-family: 'Cinzel', 'Georgia', serif;
+  font-family: 'Inter', Arial, sans-serif;
   font-size: 19px;
   font-weight: 700;
   letter-spacing: 0.4px;

@@ -176,7 +176,7 @@ export default {
 .cn-kpi span { display: block; font-size: 15px; font-weight: 700; color: #fff; } .cn-kpi strong { font-size: 36px; font-weight: 800; color: #fff; line-height: 1.1; }
 .cn-kpi.hi { border-color: #e9c46a; box-shadow: 0 0 24px -8px rgba(233, 196, 106, .55); }
 .cn-filters { display: grid; grid-template-columns: 1fr 240px 220px auto; gap: 12px; padding: 10px 14px; }
-.cn-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 10px; background: #fff; color: #33445e; } .cn-search input { flex: 1; height: 38px; border: 0; outline: none; background: transparent !important; font: 500 13.5px 'Plus Jakarta Sans', sans-serif; color: #13213a; }
+.cn-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 10px; background: #fff; color: #33445e; } .cn-search input { flex: 1; height: 38px; border: 0; outline: none; background: transparent !important; font: 500 13.5px 'Inter', sans-serif; color: #13213a; }
 .cn-grid { display: grid; grid-template-columns: 1fr 440px; gap: 12px; align-items: start; }
 .cn-table { padding: 0; overflow: hidden; } .cn-table tbody tr { cursor: pointer; } .cn-table tbody tr.on td { background: #fff6dc; }
 .cn-prop { display: flex; gap: 10px; align-items: center; } .cn-prop > span { flex: none; width: 52px; height: 38px; border-radius: 7px; display: grid; place-items: center; background: linear-gradient(145deg, #dfe8f6, #c4d3ea); color: #2c4c7c; } .cn-prop b { display: block; font-size: 13.5px; color: #0c1a33; } .cn-prop small { color: #4a5a75; font-size: 12px; }
@@ -184,7 +184,7 @@ export default {
 .cn-parties { font-size: 12.5px; } .cn-parties small { display: block; color: #5b6b86; }
 .cn-foot { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; color: #4a5a75; font-size: 13px; }
 .cn-detail { display: flex; flex-direction: column; gap: 10px; }
-.cn-top { display: flex; gap: 14px; } .cn-top h2 { margin: 0; font-family: 'Plus Jakarta Sans', Arial, sans-serif; font-weight: 800; letter-spacing: -.01em; font-size: 24px; color: #fff; } .cn-top p { margin: 2px 0 8px; color: var(--cx-sub); font-size: 13px; }
+.cn-top { display: flex; gap: 14px; } .cn-top h2 { margin: 0; font-family: 'Inter', Arial, sans-serif; font-weight: 800; letter-spacing: -.01em; font-size: 24px; color: #fff; } .cn-top p { margin: 2px 0 8px; color: var(--cx-sub); font-size: 13px; }
 .cn-photo { flex: none; width: 110px; height: 82px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(145deg, #1d3a66, #0b1c38); color: #8fb6ea; border: 1px solid var(--cx-line); }
 .cn-badges { display: flex; gap: 8px; flex-wrap: wrap; } .cn-pill { padding: 4px 12px; border-radius: 99px; border: 1px solid rgba(110, 170, 240, .6); color: #cfe2ff; font-size: 12.5px; font-weight: 700; }
 .cn-detail h4 { margin: 6px 0 0; padding-top: 10px; border-top: 1px solid var(--cx-line); display: flex; gap: 8px; align-items: center; font-size: 16px; color: #fff; } .cn-detail h4 .hh-icon { color: var(--cx-gold); }
