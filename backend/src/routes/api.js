@@ -1668,6 +1668,15 @@ apiRouter.post('/webhooks/podio', async (req, res) => {
             console.log(`[Podio Webhook] Processing item.delete for Item #${externalItemId}...`);
             if (externalItemId) {
                 try {
+                    if (!await PodioSyncService.isItemDeleted(externalItemId)) {
+                        console.warn(`[Podio Webhook] Item #${externalItemId} still exists in Podio; nothing was removed.`);
+                        return res.status(200).json({ ok: true, type: 'DELETE', item_id: externalItemId, status: 'IGNORED_STILL_EXISTS' });
+                    }
+                } catch (checkErr) {
+                    console.warn('[Podio Webhook] Deletion could not be confirmed with Podio:', checkErr.message);
+                    return res.status(200).json({ ok: false, type: 'DELETE', item_id: externalItemId, status: 'NOT_CONFIRMED' });
+                }
+                try {
                     // Check external sync map
                     const mapRes = await pool.query(
                         `SELECT internal_entity_type, internal_uuid FROM crm.external_sync_map WHERE external_system = 'PODIO' AND external_item_id = $1`,
