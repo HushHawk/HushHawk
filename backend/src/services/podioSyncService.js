@@ -285,6 +285,18 @@ export class PodioSyncService {
      * Podio Properties app -> core.properties. A property is registered only when Podio supplies both a parcel and a county
      * that exists in the registry. Items without them are kept as raw source records for follow-up and are counted as skipped.
      */
+    /** True only when Podio itself says the item no longer exists, so a forged or mistaken delete message removes nothing. */
+    static async isItemDeleted(itemId) {
+        const auth = await PodioService.authenticateApp(this.LEADS_APP_ID, this.APP_TOKEN);
+        try {
+            await PodioService.getItem(auth.access_token, itemId);
+            return false;
+        } catch (err) {
+            if (/\[HTTP (404|410)\]/.test(err.message)) return true;
+            throw err;
+        }
+    }
+
     /** Fetches one item from Podio and routes it to the right upsert. Used by webhooks so push and pull share identical rules. */
     static async syncItem(appId, itemId) {
         const auth = await PodioService.authenticateApp(this.LEADS_APP_ID, this.APP_TOKEN);

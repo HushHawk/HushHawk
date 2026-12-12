@@ -32,6 +32,7 @@ before(async () => {
     auth = await installTestAuth();
     const app = express();
     app.use(express.json({ verify: (req, res, buf) => { req.rawBody = buf; } }));
+    app.use(express.urlencoded({ extended: true }));
     app.use('/api/v1', apiRouter);
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -1128,4 +1129,28 @@ test('contract milestones stay ticked until the deal moves, and moves are record
     assert.deepEqual(await milestones(), [true, true, false, false, false]);
     const { rows: [{ history }] } = await pool.query('SELECT history FROM crm.deal_funnel WHERE id = $1', [deal.body.id]);
     assert.equal(history.at(-1).actor, 'Test Admin');
+});
+
+test('Podio webhooks: the secret is accepted from the body, and a delete is confirmed with Podio first', async () => {
+    const { PodioService } = await import('../backend/src/services/podioService.js');
+    const post = body => fetch(`${base}/webhooks/podio`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', authorization: '' }, body: new URLSearchParams(body) });
+    assert.equal((await post({ type: 'hook.test' })).status, 401);
+    assert.equal((await post({ type: 'hook.test', secret: 'wrong' })).status, 401);
+
+    const itemId = String(Date.now());
+    await pool.query("INSERT INTO crm.cash_buyers (id, full_name) VALUES ($1, 'Delete Test')", [`b-${itemId}`]);
+    const exists = async () => (await pool.query('SELECT 1 FROM crm.cash_buyers WHERE id = $1', [`b-${itemId}`])).rows.length === 1;
+    const { authenticateApp, getItem } = PodioService;
+    const remove = async () => (await (await post({ type: 'item.delete', item_id: itemId, secret: process.env.WEBHOOK_SECRET })).json()).status;
+    try {
+        PodioService.authenticateApp = async () => ({ access_token: 't' });
+        PodioService.getItem = async () => ({ item_id: itemId });
+        assert.equal(await remove(), 'IGNORED_STILL_EXISTS');
+        PodioService.getItem = async () => { throw new Error('Podio Get Item Failed [HTTP 500]: down'); };
+        assert.equal(await remove(), 'NOT_CONFIRMED');
+        assert.ok(await exists(), 'kept until Podio confirms');
+        PodioService.getItem = async () => { throw new Error('Podio Get Item Failed [HTTP 410]: gone'); };
+        assert.equal(await remove(), 'PROCESSED');
+        assert.ok(!await exists());
+    } finally { Object.assign(PodioService, { authenticateApp, getItem }); }
 });

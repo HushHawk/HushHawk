@@ -68,10 +68,10 @@ function safeEqual(a, b) {
     return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
-/** Webhooks must present WEBHOOK_SECRET via header or ?secret=. Fails closed when the secret is not configured. */
+/** Webhooks must present WEBHOOK_SECRET via header, ?secret= or a `secret` body field (Podio moves URL parameters into the body). Fails closed when the secret is not configured. */
 export function verifyWebhook(req) {
     const secret = process.env.WEBHOOK_SECRET;
-    const supplied = req.get('x-webhook-secret') || req.query.secret;
+    const supplied = req.get('x-webhook-secret') || req.query.secret || req.body?.secret;
     // Transition switch: WEBHOOK_ALLOW_UNSIGNED=true accepts senders that cannot send the secret yet (existing Podio hooks, BatchLeads,
     // smrtPhone). A secret that IS supplied must still be correct. Turn this off once every sender uses the signed URL.
     if (process.env.WEBHOOK_ALLOW_UNSIGNED === 'true' && !supplied) {
@@ -100,6 +100,8 @@ export async function requireSession(req, res, next) {
 
     if (WEBHOOK_PATTERNS.some(p => p.test(path))) {
         const check = verifyWebhook(req);
+        console.log(`[Webhooks] ${path} ${check.ok ? (check.unsigned ? 'accepted UNSIGNED' : 'accepted signed') : 'rejected'}`);
+        if (req.body && typeof req.body === 'object') delete req.body.secret; // never stored with the payload
         if (!check.ok) return res.status(check.status).json({ error: check.error });
         return next();
     }
