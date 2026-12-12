@@ -1062,3 +1062,29 @@ test('communications state is shared through the server and records who changed 
     const missing = await asJson(await json('PUT', '/communications/state/no-such-thread', { done: Date.now() }));
     assert.equal(missing.status, 404);
 });
+
+test('a call placed from a page is checked, logged and matched to the seller by phone', async () => {
+    const phone = `90466${Math.floor(10000 + Math.random() * 89999)}`;
+    const personId = crypto.randomUUID();
+    await pool.query("INSERT INTO core.people (person_id, full_name, phones) VALUES ($1, 'Dial Test', $2)", [personId, JSON.stringify([{ raw: `(${phone.slice(0, 3)}) ${phone.slice(3, 6)}-${phone.slice(6)}` }])]);
+    const { rows: [lead] } = await pool.query("INSERT INTO core.leads (person_id, first_source_code, source_detail, status, lead_kind) VALUES ($1, 'PODIO', 'Podio: dial', 'NEW', 'SELLER') RETURNING lead_id", [personId]);
+
+    // Calling hours are enforced (8:00-20:00 New York by default); open them so the test passes at any hour.
+    const hours = [process.env.OUTREACH_START_HOUR, process.env.OUTREACH_END_HOUR];
+    process.env.OUTREACH_START_HOUR = '0'; process.env.OUTREACH_END_HOUR = '24';
+    let placed;
+    try { placed = await asJson(await json('POST', '/calls/dispatch', { recipientPhone: `+1${phone}` })); } finally {
+        if (hours[0] === undefined) delete process.env.OUTREACH_START_HOUR; else process.env.OUTREACH_START_HOUR = hours[0];
+        if (hours[1] === undefined) delete process.env.OUTREACH_END_HOUR; else process.env.OUTREACH_END_HOUR = hours[1];
+    }
+    assert.equal(placed.status, 200, JSON.stringify(placed.body));
+    assert.equal(placed.body.carrier.nativeUri, `tel:+1${phone}`);
+    const { rows: [logged] } = await pool.query("SELECT lead_id, person_id, method, result FROM core.interactions WHERE interaction_id = $1", [placed.body.interaction.interaction_id]);
+    assert.equal(logged.lead_id, lead.lead_id, 'matched to the seller lead by phone');
+    assert.equal(logged.person_id, personId);
+    assert.equal(logged.method, 'CALL');
+
+    await json('POST', '/compliance/suppression', { type: 'PHONE', value: phone, reason: 'Owner asked not to be called' });
+    const blocked = await asJson(await json('POST', '/calls/dispatch', { recipientPhone: phone }));
+    assert.equal(blocked.status, 403, 'a do-not-contact number is not dialed');
+});

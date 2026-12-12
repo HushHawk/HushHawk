@@ -61,7 +61,7 @@
         <div class="sl-d-row"><span><HhIcon name="phone" /> Last Contact: <b>{{ lastContact }}</b></span><span><HhIcon name="calendar" /> Next Action: <b>{{ nextTask ? nextTask.title : 'None scheduled' }}</b></span></div>
         <div class="sl-ai"><b><HhIcon name="sparkles" /> HawkAI Priority Insight</b><p>{{ insight }}</p><div class="sl-prob" :title="'Estimate from stage and lead data: ' + prob.why.join(', ')"><b>{{ prob.pct }}%</b><small>Deal Probability</small></div></div>
         <div class="sl-btns">
-          <a class="cx-btn green" :class="{ dis: !sel.phone }" :href="sel.phone ? 'tel:' + sel.phone : undefined"><HhIcon name="phone" /> Call</a>
+          <a class="cx-btn green" :class="{ dis: !sel.phone }" :href="sel.phone ? 'tel:' + sel.phone : undefined" @click.prevent="dialPhone(sel.phone)"><HhIcon name="phone" /> Call</a>
           <button class="cx-btn blue" :disabled="!sel.phone" @click="sendText"><HhIcon name="message" /> Text</button>
           <a class="cx-btn blue" :class="{ dis: !sel.email }" :href="sel.email ? 'mailto:' + sel.email : undefined"><HhIcon name="mail" /> Email</a>
           <button class="cx-btn" :disabled="!sel.phone" @click="scheduleFollowUp"><HhIcon name="calendar" /> Schedule Follow-Up</button>
@@ -90,6 +90,7 @@
 </template>
 
 <script>
+import { dial } from '../dial.js';
 const COLS = [
   { key: 'new', label: 'New', icon: 'plus', match: ['New'] },
   { key: 'contacted', label: 'Contacted', icon: 'phone', match: ['Contacted', 'Follow Up'] },
@@ -153,6 +154,7 @@ export default {
   watch: { q() { this.page = 1; } },
   async mounted() { await this.load(); },
   methods: {
+    dialPhone(phone) { if (phone) dial(phone); },
     async load() {
       const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
       const [l, f, c] = await Promise.all([J('/api/v1/seller-leads'), J('/api/v1/follow-ups'), J('/api/v1/communications')]);

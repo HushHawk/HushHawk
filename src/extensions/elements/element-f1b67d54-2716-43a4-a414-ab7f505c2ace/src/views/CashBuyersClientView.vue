@@ -44,7 +44,7 @@
                 <td><div class="cb-crit"><HhIcon name="home" /><span>{{ b.types || 'Any type' }}<small>{{ range(b) }}{{ b.location ? ' · ' + b.location : '' }}</small></span></div></td>
                 <td class="cb-date"><template v-if="hist(b).last"><b>{{ hist(b).last.address }}</b><small>Closed {{ hist(b).last.closingDate ? day(hist(b).last.closingDate) : '' }}</small></template><span v-else class="cx-muted">None yet</span></td>
                 <td><span v-if="hist(b).chosen" class="cx-chip" :class="hist(b).rel >= 80 ? 'green' : hist(b).rel >= 50 ? 'yellow' : 'red'">{{ hist(b).rel }}%</span><span v-else class="cx-muted">—</span></td>
-                <td><div class="cb-acts"><button class="cx-btn blue sm" @click="pickOnly(b.id)"><HhIcon name="send" /> Send Deal</button><a class="cx-btn green sm" :class="{ dis: !b.phone }" :href="b.phone ? 'tel:' + b.phone : undefined" title="Call"><HhIcon name="phone" /></a><button class="cx-btn blue sm" :disabled="!b.phone || busy" @click="textOne(b)" title="Text"><HhIcon name="message" /></button><a class="cx-btn blue sm" :class="{ dis: !b.email }" :href="b.email ? 'mailto:' + b.email : undefined" title="Email"><HhIcon name="mail" /></a></div></td></tr>
+                <td><div class="cb-acts"><button class="cx-btn blue sm" @click="pickOnly(b.id)"><HhIcon name="send" /> Send Deal</button><a class="cx-btn green sm" :class="{ dis: !b.phone }" :href="b.phone ? 'tel:' + b.phone : undefined" title="Call" @click.prevent="dialPhone(b.phone)"><HhIcon name="phone" /></a><button class="cx-btn blue sm" :disabled="!b.phone || busy" @click="textOne(b)" title="Text"><HhIcon name="message" /></button><a class="cx-btn blue sm" :class="{ dis: !b.email }" :href="b.email ? 'mailto:' + b.email : undefined" title="Email"><HhIcon name="mail" /></a></div></td></tr>
               <tr v-if="!pageRows.length"><td colspan="7" class="cx-muted">{{ loaded ? 'No buyers match these filters.' : 'Loading buyers…' }}</td></tr>
             </tbody>
             <tbody v-else><tr v-for="b in pageRows" :key="b.id"><td><b>{{ b.name }}</b></td><td>{{ b.types || 'Any' }}</td><td>{{ range(b) }}</td><td>{{ (b.zips || []).join(', ') || 'Any' }}</td><td>{{ b.location || '—' }}</td><td class="cx-muted">{{ b.notes || '—' }}</td></tr></tbody>
@@ -83,6 +83,7 @@
 </template>
 
 <script>
+import { dial } from '../dial.js';
 export default {
   name: 'CashBuyersClientView',
   emits: ['navigate'],
@@ -119,6 +120,7 @@ export default {
   watch: { q() { this.page = 1; }, tab() { this.page = 1; }, dealId() { if (this.tab === 'match') this.page = 1; }, f: { deep: true, handler() { this.page = 1; } } },
   async mounted() { await this.load(); },
   methods: {
+    dialPhone(phone) { if (phone) dial(phone); },
     async load() {
       const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
       const [b, d, i] = await Promise.all([J('/api/v1/cash-buyers'), J('/api/v1/deal-funnel'), J('/api/v1/interactions')]);

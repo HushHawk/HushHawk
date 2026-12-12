@@ -64,7 +64,7 @@
       <!-- conversation detail -->
       <div class="cm-detail">
         <div class="cx-panel cm-actions">
-          <a class="cx-btn sm" :class="{ dis: !sel || !sel.phone }" :href="sel && sel.phone ? 'tel:' + sel.phone.replace(/[^\d+]/g, '') : undefined"><HhIcon name="phone" /> Call</a>
+          <a class="cx-btn sm" :class="{ dis: !sel || !sel.phone }" :href="sel && sel.phone ? 'tel:' + sel.phone.replace(/[^\d+]/g, '') : undefined" @click.prevent="dialPhone(sel && sel.phone)"><HhIcon name="phone" /> Call</a>
           <a class="cx-btn sm" :class="{ dis: !sel || !sel.email }" :href="sel && sel.email ? 'mailto:' + sel.email : undefined"><HhIcon name="mail" /> Email</a>
           <button class="cx-btn sm" :disabled="!sel || busy" title="Assign this conversation to a team member (creates a task for them)" @click="assign"><HhIcon name="userPlus" /> Assign</button>
           <button class="cx-btn sm" :disabled="!sel || busy" title="Hand off to another department (creates a task)" @click="handoff"><HhIcon name="swap" /> Handoff</button>
@@ -151,6 +151,7 @@
 </template>
 
 <script>
+import { dial } from '../dial.js';
 import { taskDueDay } from './taskDue.js';
 import CommunicationsView from './CommunicationsView.vue';
 const digits = v => String(v || '').replace(/\D/g, '').slice(-10);
@@ -236,6 +237,7 @@ export default {
     await Promise.all([this.load(), this.loadShared()]);
   },
   methods: {
+    dialPhone(phone) { if (phone) dial(phone); },
     go(p) { this.$emit('navigate', p); },
     async load() {
       const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);

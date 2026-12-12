@@ -48,7 +48,7 @@
             <div class="ct-ef-wide ct-ef-btns"><button class="cx-btn gold sm" :disabled="busy"><HhIcon name="save" /> Save</button><button type="button" class="cx-btn sm" @click="ef = null">Cancel</button></div>
           </form>
           <div class="ct-acts">
-            <a class="cx-btn gold" :class="{ dis: !sel.phone }" :href="sel.phone ? 'tel:' + sel.phone : undefined"><HhIcon name="phone" /> Call</a>
+            <a class="cx-btn gold" :class="{ dis: !sel.phone }" :href="sel.phone ? 'tel:' + sel.phone : undefined" @click.prevent="dialPhone(sel.phone)"><HhIcon name="phone" /> Call</a>
             <button class="cx-btn gold" :disabled="!sel.phone || busy" @click="sendText"><HhIcon name="message" /> Text</button>
             <a class="cx-btn gold" :class="{ dis: !sel.email }" :href="sel.email ? 'mailto:' + sel.email : undefined"><HhIcon name="mail" /> Email</a>
           </div>
@@ -75,6 +75,7 @@
 </template>
 
 <script>
+import { dial } from '../dial.js';
 const CATS = [
   { key: 'all', label: 'All Contacts', short: 'All', icon: 'users', test: () => true },
   { key: 'owner', label: 'Owners / Sellers', short: 'Seller', icon: 'home', test: c => /seller|owner/i.test(c.type) },
@@ -102,6 +103,7 @@ export default {
   watch: { q() { this.page = 1; }, status() { this.page = 1; }, filtered(v) { if (!this.sel || !v.includes(this.sel)) this.sel = v[0] || null; }, sel() { this.syncDeals(); } },
   async mounted() { await this.load(); },
   methods: {
+    dialPhone(phone) { if (phone) dial(phone); },
     async load() {
       const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
       const [c, d, t] = await Promise.all([J('/api/v1/contacts'), J('/api/v1/deal-funnel'), J('/api/v1/communications')]);
