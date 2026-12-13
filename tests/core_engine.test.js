@@ -1121,12 +1121,35 @@ test('a campaign can be removed and its id cannot be overwritten', async () => {
 test('contract milestones stay ticked until the deal moves, and moves are recorded under the signed-in user', async () => {
     const deal = await asJson(await json('POST', '/contracts', { address: `${run} Milestone Way`, seller: 'Mia Seller', buyPrice: 100000 }));
     assert.equal(deal.status, 201, JSON.stringify(deal.body));
-    const milestones = async () => (await asJson(await json('GET', '/contracts'))).body.contracts.find(c => c.id === deal.body.id).milestones.map(m => m.completed);
-    assert.deepEqual(await milestones(), [true, false, false, false, false]);
-    await json('PATCH', `/contracts/${deal.body.id}/milestone`, { milestoneIndex: 2, completed: true });
-    assert.deepEqual(await milestones(), [true, false, true, false, false]);
+    const contract = async () => (await asJson(await json('GET', '/contracts'))).body.contracts.find(c => c.id === deal.body.id);
+    const done = async () => (await contract()).milestones.filter(m => m.completed).map(m => m.key);
+    const tick = body => json('PATCH', `/contracts/${deal.body.id}/milestone`, body);
+    assert.equal((await contract()).milestones.length, 8);
+    assert.deepEqual(await done(), ['purchase']);
+    await tick({ milestoneIndex: 2, completed: true });
+    assert.deepEqual(await done(), ['purchase', 'title_search'], 'the old position numbers still work');
+    assert.equal((await tick({ stepKey: 'nope', completed: true })).status, 400);
+    assert.equal((await tick({ stepKey: 'closing_date', completed: true })).status, 400, 'the date itself completes this step');
+
+    // Ticking everything can not make a deal with no buyer and no closing date look ready.
+    for (const stepKey of ['emd', 'title_opened', 'insurance']) assert.equal((await tick({ stepKey, completed: true })).status, 200);
+    for (const stepKey of ['pof', 'assignment', 'final_docs']) assert.equal((await tick({ stepKey, completed: true })).status, 400, 'needs a buyer');
+    // ticks saved before this rule existed do not count either
+    await pool.query("UPDATE crm.deal_funnel SET history = history || $2::jsonb WHERE id = $1", [deal.body.id, JSON.stringify([{ action: 'MILESTONE_TOGGLE', milestoneIndex: 3, completed: true }, { action: 'MILESTONE_TOGGLE', milestoneIndex: 4, completed: true }])]);
+    let c = await contract();
+    assert.equal(c.readyToClose, false);
+    assert.deepEqual(c.milestones.filter(m => !m.completed).map(m => m.key), ['assignment', 'pof', 'closing_date', 'final_docs']);
+    assert.equal(c.insurance.completed, true);
+    await pool.query("UPDATE crm.deal_funnel SET buyer = 'Ready Buyer', closing_date = current_date + 10 WHERE id = $1", [deal.body.id]);
+    assert.equal((await contract()).readyToClose, false, 'proof of funds is still open');
+    assert.equal((await tick({ stepKey: 'pof', completed: true })).status, 200);
+    assert.equal((await contract()).readyToClose, true);
+
     await json('PATCH', '/deal-funnel/advance', { dealId: deal.body.id, targetMilestoneIndex: 6, actor: 'Someone Else' });
-    assert.deepEqual(await milestones(), [true, true, false, false, false]);
+    c = await contract();
+    assert.equal(c.milestones.find(m => m.key === 'title_search').completed, false, 'the stage decides its own steps again');
+    assert.equal(c.milestones.find(m => m.key === 'emd').completed, true);
+    assert.equal(c.milestones.find(m => m.key === 'pof').completed, true, 'steps that are not stages stay ticked');
     const { rows: [{ history }] } = await pool.query('SELECT history FROM crm.deal_funnel WHERE id = $1', [deal.body.id]);
     assert.equal(history.at(-1).actor, 'Test Admin');
 });
@@ -1153,4 +1176,124 @@ test('Podio webhooks: the secret is accepted from the body, and a delete is conf
         assert.equal(await remove(), 'PROCESSED');
         assert.ok(!await exists());
     } finally { Object.assign(PodioService, { authenticateApp, getItem }); }
+});
+
+test('property details: only known fields are saved, values are checked, and an empty value clears one', async () => {
+    const { rows: [county] } = await pool.query("SELECT county_id FROM ref.counties WHERE county_code = 'DUV'");
+    const { rows: [p] } = await pool.query(
+        `INSERT INTO core.properties (county_id, parcel_raw, parcel_match, address_line1, city, metadata) VALUES ($1, $2, $2, '5 Facts Way', 'Jacksonville', '{"owner_mailing":"keep me"}') RETURNING property_id`, [county.county_id, `FACT${run}`]);
+    const save = body => json('PATCH', `/properties/${p.property_id}/facts`, body).then(asJson);
+    const ok = await save({ bedrooms: '3', lot_sqft: '7,500', zoning: 'RLD-60', repair_level: 'Light', loan_balance: '$120,000', last_sale_date: '2012-06-01', owner_mailing: 'hacked' });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.deepEqual([ok.body.metadata.bedrooms, ok.body.metadata.lot_sqft, ok.body.metadata.zoning, ok.body.metadata.loan_balance, ok.body.metadata.owner_mailing], [3, 7500, 'RLD-60', 120000, 'keep me']);
+    assert.equal((await save({ zoning: '' })).body.metadata.zoning, undefined);
+    for (const bad of [{ bedrooms: 'three' }, { repair_level: 'Awful' }, { last_sale_date: '2999-01-01' }, { listed_on: 'yesterday' }, { owner_mailing: 'x' }, {}]) assert.equal((await save(bad)).status, 400, JSON.stringify(bad));
+    assert.equal((await asJson(await json('PATCH', `/properties/${crypto.randomUUID()}/facts`, { bedrooms: 1 }))).status, 404);
+});
+
+test('automations: a Yes / No condition picks the side, every step runs, and a failing step leaves nothing behind', async () => {
+    const { AutomationService, conditionMet } = await import('../backend/src/services/automationService.js');
+    const rule = { name: `Branch ${run}`, trigger_code: 'podio_lead', action_code: 'notification', action_text: `Yes alert ${run}`,
+        condition: { field: 'city', op: 'is', value: 'Jacksonville' }, steps: [{ action: 'task', text: `Yes task ${run}`, days: 3 }], else_steps: [{ action: 'task', text: `No task ${run}`, days: 0 }] };
+    const bad = over => json('POST', '/automations', { ...rule, ...over }).then(r => r.status);
+    assert.equal(await bad({ trigger_code: 'manual' }), 400, 'a manual run has nothing to check');
+    assert.equal(await bad({ condition: { field: 'password', op: 'is', value: 'x' } }), 400);
+    assert.equal(await bad({ condition: { field: 'score', op: 'gt', value: 'lots' } }), 400);
+    assert.equal(await bad({ steps: [{ action: 'email', text: 'x' }] }), 400);
+    assert.equal(await bad({ steps: Array(7).fill(rule.steps[0]) }), 400);
+    const created = await asJson(await json('POST', '/automations', rule));
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const ruleId = created.body.rule_id;
+    try {
+        const lead = async city => (await pool.query("INSERT INTO core.leads (first_source_code, status, lead_kind, metadata) VALUES ('PODIO', 'NEW', 'SELLER', $1) RETURNING lead_id", [JSON.stringify({ city })])).rows[0].lead_id;
+        const fire = async city => { const leadId = await lead(city); await AutomationService.onLeadSaved('podio_lead', { leadId, eventId: crypto.randomUUID(), target: null }); return leadId; };
+        const runOf = async () => (await pool.query('SELECT status, branch, steps_done FROM ops.automation_runs WHERE rule_id = $1 ORDER BY created_at DESC LIMIT 1', [ruleId])).rows[0];
+        const tasks = async leadId => (await pool.query('SELECT title, round(extract(epoch FROM due_date - now()) / 86400)::int AS days FROM core.tasks WHERE linked_entity_id = $1', [leadId])).rows;
+        const yes = await fire('jacksonville');
+        assert.deepEqual(await runOf(), { status: 'succeeded', branch: 'yes', steps_done: 2 });
+        assert.deepEqual(await tasks(yes), [{ title: `Yes task ${run}`, days: 3 }]);
+        const no = await fire('Ocala');
+        assert.deepEqual(await runOf(), { status: 'succeeded', branch: 'no', steps_done: 1 });
+        assert.deepEqual(await tasks(no), [{ title: `No task ${run}`, days: 0 }]);
+        assert.equal((await runOf()).branch, 'no');
+        const edited = await asJson(await json('PATCH', `/automations/${ruleId}`, { ...rule, condition: null }));
+        assert.equal(edited.status, 200, JSON.stringify(edited.body));
+        assert.deepEqual([edited.body.condition, edited.body.else_steps, edited.body.steps.length], [null, [], 1], 'removing the condition removes the No side');
+    } finally { await pool.query('UPDATE ops.automation_rules SET enabled = false WHERE rule_id = $1', [ruleId]); }
+    // a fact we do not have never counts as a match
+    assert.equal(conditionMet({ field: 'value', op: 'lt', value: 100 }, { value: null }), false);
+    assert.equal(conditionMet({ field: 'county', op: 'is', value: 'duval county' }, { county: 'Duval' }), true);
+    assert.equal(conditionMet({ field: 'signal', op: 'contains', value: 'FC' }, { signal: ['TAX', 'FC'] }), true);
+    assert.equal(conditionMet({ field: 'owner_out_of_state', op: 'yes' }, { owner_out_of_state: null }), false);
+});
+
+test('direct mail: target filters, saved lists, A/B letters, coverage, and callback follow-up that is off until switched on', async () => {
+    const Mail = await import('../backend/src/services/inHouseMailService.js');
+    const { PDFDocument } = await import('pdf-lib');
+    const { rows: [county] } = await pool.query("SELECT county_id FROM ref.counties WHERE county_code = 'DUV'");
+    const tag = `AB${Date.now() % 100000}`;
+    const mk = async (n, value, mailing, extra = {}) => {
+        const { rows: [p] } = await pool.query(
+            `INSERT INTO core.properties (county_id, parcel_raw, parcel_match, address_line1, city, postal_code, state_code, assessed_value, metadata) VALUES ($1, $2, $2, $3, 'Jacksonville', '32299', 'FL', $4, $5) RETURNING property_id`,
+            [county.county_id, `${tag}${n}`, `${n} Split St`, value, JSON.stringify({ county_owner_of_record: `OWNER ${n}`, owner_mailing: mailing, ...extra })]);
+        await pool.query("INSERT INTO core.pillar_events (property_id, pillar_code, event_number, verification_status, event_status) VALUES ($1, 'ABS', 1, 'CONFIRMED', 'OPEN')", [p.property_id]);
+        return p.property_id;
+    };
+    const ids = [];
+    for (let n = 1; n <= 4; n++) ids.push(await mk(n, 100000 + n * 10000, `${n} Peach Rd, Atlanta, GA, 30301`));
+    const pricey = await mk(8, 900000, '8 Peach Rd, Atlanta, GA, 30301'), local = await mk(9, 120000, '9 Bay St, Tampa, FL, 33601'), unknown = await mk(7, null, '7 Peach Rd, Atlanta, GA, 30301');
+    const filters = { maxValue: 200000, ownerPlace: 'OUT_OF_STATE' };
+    const found = new Set((await Mail.buildAudience({ touch: 1, filters })).eligible.map(e => e.propertyId));
+    assert.ok(ids.every(id => found.has(id)));
+    assert.ok(![pricey, local, unknown].some(id => found.has(id)), 'too expensive, in state, and no value on record are left out');
+
+    const list = await asJson(await json('POST', '/direct-mail/inhouse/lists', { name: `List ${run}`, touch: 1, filters }));
+    assert.ok([200, 201].includes(list.status), JSON.stringify(list.body));
+    const lists = (await asJson(await json('GET', '/direct-mail/inhouse/lists'))).body.lists, mine = lists.find(l => l.name === `List ${run}`);
+    assert.equal(mine.filters.maxValue, 200000);
+    assert.equal((await json('DELETE', `/direct-mail/inhouse/lists/${mine.list_id || mine.id}`)).status, 200);
+
+    const doc = await PDFDocument.create(); doc.addPage([612, 792]).drawText('ART', { x: 20, y: 700 }); const art = Buffer.from(await doc.save());
+    const originalLoad = Mail.templateStore.load; Mail.templateStore.load = async () => art;
+    try {
+        const reg = (kind, variant) => Mail.registerTemplate({ touch: 1, kind, variant, objectKey: `mail-templates/${tag}-${kind}-${variant}.pdf`, filename: 'x.pdf', actor: 't' });
+        await reg('LETTER', 'A'); await reg('ENVELOPE', 'A');
+        await Mail.removeLetterB(1, 't').catch(() => {});
+        await assert.rejects(Mail.createRun({ touch: 1, propertyIds: ids, abTest: true, actor: 't' }), /letter B|version B/i);
+        await reg('LETTER', 'B');
+        await assert.rejects(reg('ENVELOPE', 'B'));
+        const made = await Mail.createRun({ touch: 1, propertyIds: ids, abTest: true, actor: 't' });
+        const { rows: pieces } = await pool.query('SELECT variant, qr_tracking_url, mailpiece_id FROM core.direct_mail_pieces WHERE run_id = $1', [made.runId]);
+        assert.deepEqual([pieces.filter(p => p.variant === 'A').length, pieces.filter(p => p.variant === 'B').length], [2, 2]);
+        assert.equal((await json('GET', `/direct-mail/inhouse/runs/${made.runId}/download/package.zip`)).status, 200);
+        assert.equal((await json('GET', '/direct-mail/inhouse/preview?touch=1&kind=LETTER&variant=B')).status, 200);
+        await Mail.markMailed(made.runId, 't');
+        const tracking = (await asJson(await json('GET', '/direct-mail/inhouse/tracking'))).body;
+        assert.ok(tracking.variants && tracking.channels, 'A/B results and channel counts are reported');
+        assert.equal((await json('GET', '/direct-mail/inhouse/coverage')).status, 200);
+
+        // Asking for a callback creates nothing until the switches are on.
+        const { DirectMailTrackerService } = await import('../backend/src/services/directMailTrackerService.js');
+        const callback = async (piece, name, phone) => {
+            const path = piece.qr_tracking_url.replace(/^https?:\/\/[^/]+\/api\/v1/, '');
+            await json('GET', path, undefined, { Accept: 'application/json' });
+            const { rows: [scan] } = await pool.query('SELECT s.scan_id FROM core.direct_mail_scans s JOIN core.direct_mail_pieces m USING (piece_id) WHERE m.mailpiece_id = $1 ORDER BY s.scanned_at DESC LIMIT 1', [piece.mailpiece_id]);
+            assert.ok(scan, 'the scan is recorded for that piece');
+            await DirectMailTrackerService.recordCallbackRequest(scan.scan_id, name, phone);
+        };
+        const leads = async phone => (await pool.query("SELECT lead_id FROM core.leads WHERE metadata->>'phone' = $1", [phone])).rows;
+        assert.deepEqual([(await Mail.getFollowup()).leads, (await Mail.getFollowup()).tasks], [false, false]);
+        await callback(pieces[0], 'Off Owner', '9045550101');
+        assert.equal((await leads('9045550101')).length, 0);
+        const on = await asJson(await json('PUT', '/direct-mail/inhouse/followup', { leads: true, tasks: true }));
+        assert.equal(on.status, 200, JSON.stringify(on.body));
+        await callback(pieces[1], 'On Owner', '9045550102');
+        const [lead] = await leads('9045550102');
+        assert.ok(lead, 'a seller lead is created');
+        assert.equal((await pool.query('SELECT 1 FROM core.tasks WHERE linked_entity_id = $1', [lead.lead_id])).rowCount, 1);
+    } finally {
+        await json('PUT', '/direct-mail/inhouse/followup', { leads: false, tasks: false, assign: false });
+        await Mail.removeLetterB(1, 't').catch(() => {});
+        Mail.templateStore.load = originalLoad;
+    }
 });

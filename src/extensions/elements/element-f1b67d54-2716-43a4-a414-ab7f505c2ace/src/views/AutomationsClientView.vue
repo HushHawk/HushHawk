@@ -27,7 +27,7 @@
         <div class="cx-head"><span class="cx-ico"><HhIcon name="layers" /></span><div><h3>Automation Workflows ({{ rules.length }})</h3></div><div class="cx-head-right"><label class="au-search"><HhIcon name="search" /><input v-model="q" placeholder="Search workflows" /></label></div></div>
         <div class="cx-tabs flat au-cats"><button v-for="c in cats" :key="c.k" :class="{ on: cat === c.k }" @click="cat = c.k">{{ c.l }} ({{ c.n }})</button></div>
         <div class="cx-table-wrap"><table class="cx-table light au-wt"><colgroup><col><col style="width:108px"><col style="width:84px"><col style="width:48px"><col style="width:112px"></colgroup><thead><tr><th>Workflow</th><th>Status</th><th>Last Run</th><th>Runs (30d)</th><th></th></tr></thead>
-          <tbody><tr v-for="r in shownRules" :key="r.rule_id" :class="{ on: edit && edit.rule_id === r.rule_id }"><td><div class="au-wf"><HhIcon :name="trigIcon(r.trigger_code)" /><div><b>{{ r.name }}</b><small>{{ triggers[r.trigger_code] || r.trigger_code }} → {{ actions[r.action_code] || r.action_code }}</small></div></div></td>
+          <tbody><tr v-for="r in shownRules" :key="r.rule_id" :class="{ on: edit && edit.rule_id === r.rule_id }"><td><div class="au-wf"><HhIcon :name="trigIcon(r.trigger_code)" /><div><b>{{ r.name }}</b><small>{{ triggers[r.trigger_code] || r.trigger_code }} → {{ actions[r.action_code] || r.action_code }}{{ (r.steps || []).length ? ' + ' + r.steps.length + ' more' : '' }}{{ r.condition ? ' · Yes/No' : '' }}</small></div></div></td>
             <td><label class="au-switch"><input type="checkbox" :checked="r.enabled" :disabled="busy" @change="toggle(r)" /><i></i></label><span class="cx-chip" :class="r.enabled ? 'green' : 'gray'">{{ r.enabled ? 'Active' : 'Paused' }}</span></td>
             <td class="au-small">{{ r.last_run ? dt(r.last_run) : 'Never' }}</td><td><b>{{ r.runs_count || 0 }}</b></td>
             <td class="au-acts"><button class="cx-btn sm" title="Edit in builder" @click="load2(r)"><HhIcon name="edit" /></button><button v-if="r.trigger_code === 'manual'" class="cx-btn sm green" :disabled="busy" title="Run now" @click="runNow(r)"><HhIcon name="play" /></button><button class="cx-btn sm" :disabled="busy" title="Archive" @click="archive(r)"><HhIcon name="archive" /></button></td></tr>
@@ -40,9 +40,20 @@
         <div class="au-flow">
           <div class="au-node trig"><small>TRIGGER</small><select v-model="f.trigger_code"><option v-for="(l, k) in triggers" :key="k" :value="k">{{ l }}</option></select></div>
           <i class="au-arrow"><HhIcon name="chevronDown" /></i>
-          <div class="au-node cond"><small>CONDITION</small><span>{{ f.trigger_code === 'manual' ? 'Runs when you press Run' : f.trigger_code === 'owner_inactive' ? 'Open seller leads with no call, text or email for ' + controls.inactiveDays + ' days' + (controls.inactiveNow != null ? ' (' + controls.inactiveNow + ' match now; checked every 6 hours)' : '') : /^(county_signal|signal_)/.test(f.trigger_code) ? 'Every new county record of this type' : 'Every new lead saved' }}</span></div>
-          <i class="au-arrow"><HhIcon name="chevronDown" /></i>
-          <div class="au-node act"><small>ACTION</small><select v-model="f.action_code"><option v-for="(l, k) in actions" :key="k" :value="k">{{ l }}</option></select><input v-model="f.action_text" placeholder="What the alert or task should say" /></div>
+          <div class="au-node cond"><small>CONDITION</small><span>{{ f.trigger_code === 'manual' ? 'Runs when you press Run' : f.trigger_code === 'owner_inactive' ? 'Open seller leads with no call, text or email for ' + controls.inactiveDays + ' days' + (controls.inactiveNow != null ? ' (' + controls.inactiveNow + ' match now; checked every 6 hours)' : '') : /^(county_signal|signal_)/.test(f.trigger_code) ? 'Every new county record of this type' : 'Every new lead saved' }}</span>
+            <template v-if="f.trigger_code !== 'manual'">
+              <div v-if="f.condition" class="au-cond"><select v-model="f.condition.field" @change="f.condition.op = Object.keys(opsOf(f.condition.field))[0]; f.condition.value = ''"><option v-for="(d, k) in fields" :key="k" :value="k">{{ d[0] }}</option></select><select v-model="f.condition.op"><option v-for="(l, k) in opsOf(f.condition.field)" :key="k" :value="k">{{ l }}</option></select><input v-if="kindOf(f.condition.field) !== 'yesno'" v-model="f.condition.value" :inputmode="kindOf(f.condition.field) === 'number' ? 'decimal' : 'text'" placeholder="Value" /><button class="cx-btn sm" title="Remove the condition" @click="f.condition = null; f.else_steps = []"><HhIcon name="x" /></button></div>
+              <button v-else class="cx-btn sm" @click="f.condition = { field: 'county', op: 'is', value: '' }"><HhIcon name="plus" /> Add Yes / No condition</button></template></div>
+          <div class="au-branches" :class="{ split: f.condition }">
+            <div class="au-branch yes"><i class="au-arrow"><em v-if="f.condition">YES</em><HhIcon name="chevronDown" /></i>
+              <div class="au-node act"><small>ACTION 1</small><select v-model="f.action_code"><option v-for="(l, k) in actions" :key="k" :value="k">{{ l }}</option></select><input v-model="f.action_text" maxlength="180" placeholder="What the alert or task should say" /></div>
+              <template v-for="(st, i) in f.steps" :key="'y' + i"><i class="au-arrow"><HhIcon name="chevronDown" /></i><div class="au-node act"><small>ACTION {{ i + 2 }}<button title="Remove this step" @click="f.steps.splice(i, 1)"><HhIcon name="x" :size="12" /></button></small><select v-model="st.action"><option v-for="(l, k) in actions" :key="k" :value="k">{{ l }}</option></select><input v-model="st.text" maxlength="180" placeholder="What the alert or task should say" /><label v-if="st.action === 'task'">Due in <input v-model.number="st.days" type="number" min="0" max="90" /> days</label></div></template>
+              <button v-if="f.steps.length < maxSteps" class="cx-btn sm au-add" @click="f.steps.push({ action: 'task', text: '', days: 1 })"><HhIcon name="plus" /> Add step</button></div>
+            <div v-if="f.condition" class="au-branch no"><i class="au-arrow"><em>NO</em><HhIcon name="chevronDown" /></i>
+              <p v-if="!f.else_steps.length" class="au-stop">Stop. Nothing is created.</p>
+              <template v-for="(st, i) in f.else_steps" :key="'n' + i"><i v-if="i" class="au-arrow"><HhIcon name="chevronDown" /></i><div class="au-node act"><small>ACTION {{ i + 1 }}<button title="Remove this step" @click="f.else_steps.splice(i, 1)"><HhIcon name="x" :size="12" /></button></small><select v-model="st.action"><option v-for="(l, k) in actions" :key="k" :value="k">{{ l }}</option></select><input v-model="st.text" maxlength="180" placeholder="What the alert or task should say" /><label v-if="st.action === 'task'">Due in <input v-model.number="st.days" type="number" min="0" max="90" /> days</label></div></template>
+              <button v-if="f.else_steps.length < maxSteps" class="cx-btn sm au-add" @click="f.else_steps.push({ action: 'task', text: '', days: 1 })"><HhIcon name="plus" /> Add step</button></div>
+          </div>
         </div>
         <label class="cx-field">Workflow name<input v-model="f.name" placeholder="e.g. BatchLeads lead → call task" /></label>
         <label class="cx-field">Description<input v-model="f.description" placeholder="Optional" /></label>
@@ -62,7 +73,7 @@
     <div class="au-bottom">
       <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="list" /></span><div><h3>Recent Automation Activity</h3></div></div>
         <div class="cx-table-wrap"><table class="cx-table light"><thead><tr><th>Time</th><th>Workflow</th><th>Result</th><th>Duration</th></tr></thead>
-          <tbody><tr v-for="r in runs.slice(0, 5)" :key="r.run_id"><td class="au-small">{{ dt(r.created_at) }}</td><td>{{ r.rule_name }}</td><td><span class="cx-chip" :class="r.status === 'succeeded' ? 'green' : 'red'"><HhIcon :name="r.status === 'succeeded' ? 'checkCircle' : 'alert'" /> {{ r.status === 'succeeded' ? 'Completed' : 'Failed' }}</span></td><td>{{ r.duration_ms }} ms</td></tr>
+          <tbody><tr v-for="r in runs.slice(0, 5)" :key="r.run_id"><td class="au-small">{{ dt(r.created_at) }}</td><td>{{ r.rule_name }}</td><td><span class="cx-chip" :class="r.status === 'succeeded' ? 'green' : 'red'"><HhIcon :name="r.status === 'succeeded' ? 'checkCircle' : 'alert'" /> {{ r.status === 'succeeded' ? 'Completed' : 'Failed' }}</span><small v-if="r.branch" class="cx-muted"> {{ r.branch === 'yes' ? 'Yes' : 'No' }} side · {{ r.steps_done }} step{{ r.steps_done === 1 ? '' : 's' }}</small></td><td>{{ r.duration_ms }} ms</td></tr>
             <tr v-if="!runs.length"><td colspan="4" class="cx-muted">No runs yet.</td></tr></tbody></table></div></div>
       <div class="cx-panel au-perf"><div class="cx-head"><span class="cx-ico"><HhIcon name="barChart" /></span><div><h3>Performance</h3></div></div>
         <div class="au-ring" :style="{ '--p': rate }"><strong>{{ rate }}%</strong><small>Success rate</small></div>
@@ -75,10 +86,11 @@
 </template>
 
 <script>
+const BLANK = (over = {}) => ({ name: '', description: '', trigger_code: 'manual', action_code: 'task', action_text: '', condition: null, steps: [], else_steps: [], ...over });
 export default {
   name: 'AutomationsClientView',
   emits: ['navigate'],
-  data: () => ({ rules: [], runs: [], triggers: {}, actions: {}, cat: 'all', q: '', edit: null, month: null, controls: { autoPause: false, inactiveDays: 30, inactiveNow: null, minutesPerRun: 5, hourlyRate: 40 }, f: { name: '', description: '', trigger_code: 'manual', action_code: 'task', action_text: '' }, notice: '', busy: false }),
+  data: () => ({ rules: [], runs: [], triggers: {}, actions: {}, cat: 'all', q: '', edit: null, month: null, controls: { autoPause: false, inactiveDays: 30, inactiveNow: null, minutesPerRun: 5, hourlyRate: 40 }, fields: {}, operators: {}, maxSteps: 6, f: BLANK(), notice: '', busy: false }),
   computed: {
     ok() { return this.runs.filter(r => r.status === 'succeeded').length; },
     rate() { return this.runs.length ? Math.round((this.ok / this.runs.length) * 100) : 100; },
@@ -109,11 +121,12 @@ export default {
       return out;
     }
   },
+  watch: { 'f.trigger_code'(t) { if (t === 'manual') { this.f.condition = null; this.f.else_steps = []; } } },
   async mounted() { await this.load(); },
   methods: {
-    async load() { const r = await fetch('/api/v1/automations').then(x => (x.ok ? x.json() : null)).catch(() => null); if (!r) return; this.rules = r.automations || []; this.runs = r.runs || []; this.triggers = r.triggers || {}; this.actions = r.actions || {}; this.month = r.month || null; this.controls = Object.assign({ autoPause: false, inactiveDays: 30, inactiveNow: null, minutesPerRun: 5, hourlyRate: 40 }, r.controls || {}); },
+    async load() { const r = await fetch('/api/v1/automations').then(x => (x.ok ? x.json() : null)).catch(() => null); if (!r) return; this.rules = r.automations || []; this.runs = r.runs || []; this.triggers = r.triggers || {}; this.actions = r.actions || {}; this.fields = r.fields || {}; this.operators = r.operators || {}; this.maxSteps = r.maxSteps || 6; this.month = r.month || null; this.controls = Object.assign({ autoPause: false, inactiveDays: 30, inactiveNow: null, minutesPerRun: 5, hourlyRate: 40 }, r.controls || {}); },
     deptOf(r) { const t = [r.name, r.description, r.action_text].join(' ').toLowerCase(); if (r.trigger_code === 'manual' && !/acqui|dispo|market|contract|clos/.test(t)) return 'Custom'; return /dispo|buyer/.test(t) ? 'Dispositions' : /market|campaign|mail/.test(t) ? 'Marketing' : /contract|title|escrow/.test(t) ? 'Contracts' : /clos/.test(t) ? 'Closing' : /^(county_signal|signal_)/.test(r.trigger_code) ? 'Data' : r.trigger_code === 'manual' ? 'Custom' : 'Acquisitions'; },
-    autoCreate() { const g = this.suggested; if (!g) return; this.edit = null; this.f = { name: g.name, description: 'Suggested by HawkAI from the workflows you have today', trigger_code: g.trigger_code, action_code: g.action_code, action_text: g.action_text }; this.notice = 'Review the suggested workflow, then press Activate Workflow.'; this.scrollTo('builder'); },
+    autoCreate() { const g = this.suggested; if (!g) return; this.edit = null; this.f = BLANK({ name: g.name, description: 'Suggested by HawkAI from the workflows you have today', trigger_code: g.trigger_code, action_code: g.action_code, action_text: g.action_text }); this.notice = 'Review the suggested workflow, then press Activate Workflow.'; this.scrollTo('builder'); },
     bulkRun() {
       const list = this.manualOn; if (!list.length || !window.confirm('Run all ' + list.length + ' manual workflow(s) now?')) return;
       this.run(async () => { const res = await Promise.allSettled(list.map(r => this.call('/api/v1/automations/' + r.rule_id + '/execute', 'POST', {}))); const bad = res.filter(x => x.status === 'rejected').length; if (bad) throw new Error(bad + ' of ' + list.length + ' runs failed.'); }, list.length + ' workflow(s) ran.');
@@ -123,10 +136,12 @@ export default {
     setAutoPause(on) { this.run(() => this.call('/api/v1/automation-controls', 'PUT', { autoPause: on }).then(j => { this.controls = Object.assign({}, this.controls, j.controls); }), 'Auto-pause on error is ' + (on ? 'on.' : 'off.')).then(() => { if (this.notice.startsWith('Not done')) this.controls = { ...this.controls }; }); },
     go(p) { this.$emit('navigate', p); },
     scrollTo(ref) { this.$refs[ref] && this.$refs[ref].scrollIntoView({ behavior: 'smooth', block: 'center' }); },
+    kindOf(k) { return (this.fields[k] || [])[1] || 'text'; },
+    opsOf(k) { return this.operators[this.kindOf(k)] || {}; },
     trigIcon(t) { return t === 'batchleads_lead' ? 'database' : t === 'podio_lead' ? 'inbox' : /^(county_signal|signal_)/.test(t) ? 'landmark' : 'play'; },
     dt(v) { const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); },
-    newFlow(trigger) { this.edit = null; this.f = { name: '', description: '', trigger_code: trigger || 'manual', action_code: 'task', action_text: '' }; this.notice = ''; this.scrollTo('builder'); },
-    load2(r) { this.edit = r; this.f = { name: r.name, description: r.description || '', trigger_code: r.trigger_code, action_code: r.action_code, action_text: r.action_text || '' }; this.notice = ''; this.scrollTo('builder'); },
+    newFlow(trigger) { this.edit = null; this.f = BLANK({ trigger_code: trigger || 'manual' }); this.notice = ''; this.scrollTo('builder'); },
+    load2(r) { this.edit = r; this.f = JSON.parse(JSON.stringify(BLANK({ name: r.name, description: r.description || '', trigger_code: r.trigger_code, action_code: r.action_code, action_text: r.action_text || '', condition: r.condition || null, steps: r.steps || [], else_steps: r.else_steps || [] }))); this.notice = ''; this.scrollTo('builder'); },
     async call(url, method, body) { const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; },
     async run(fn, ok) { this.busy = true; this.notice = ''; try { await fn(); this.notice = ok; await this.load(); } catch (e) { this.notice = 'Not done: ' + e.message; } this.busy = false; },
     save() { const e = this.edit; this.run(() => (e && e.rule_id ? this.call('/api/v1/automations/' + e.rule_id, 'PATCH', this.f) : this.call('/api/v1/automations', 'POST', { ...this.f, enabled: true })), e && e.rule_id ? 'Workflow saved.' : 'Workflow activated.'); },
@@ -138,6 +153,11 @@ export default {
 </script>
 
 <style scoped>
+.au-cond { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin-top: 6px; } .au-cond input { grid-column: 1 / 3; grid-row: 2; } .au-cond > .cx-btn { grid-column: 3; grid-row: 1; } .au-node.cond > .cx-btn { margin-top: 6px; }
+.au-branches { display: grid; gap: 10px; width: 100%; } .au-branches.split { grid-template-columns: 1fr 1fr; } .au-branch { display: flex; flex-direction: column; align-items: stretch; min-width: 0; } .au-branch .au-arrow { display: flex; justify-content: center; align-items: center; gap: 5px; } .au-branch .au-node { width: auto; max-width: none; min-width: 0; } .au-branch .au-node select, .au-branch .au-node input { width: 100%; min-width: 0; }
+.au-branch em { font: 800 11px 'Inter', Arial, sans-serif; padding: 2px 9px; border-radius: 99px; color: #fff; background: #1d9a55; } .au-branch.no em { background: #b63d38; } .au-add { margin-top: 8px; align-self: center; } .au-stop { margin: 4px 0; text-align: center; font-size: 12px; color: var(--cx-sub); }
+.au-node small button { float: right; border: 0; background: none; color: inherit; cursor: pointer; padding: 0 2px; } .au-node label { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 11.5px; } .au-branch .au-node label input { width: 60px; }
+@media (max-width: 560px) { .au-branches.split { grid-template-columns: 1fr; } }
 .au-kpis { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
 .au-kpi { display: flex; align-items: center; gap: 12px; padding: 12px 14px; color: var(--cx-gold); } .au-kpi span { display: block; font-size: 13px; font-weight: 700; color: #fff; } .au-kpi strong { font-size: 26px; font-weight: 800; color: #fff; line-height: 1.1; } .au-kpi small { margin-left: 6px; color: #5fe59b; font-weight: 700; }
 .au-kpi.hi { border-color: #e9c46a; } .au-kpi.g .hh-icon { color: #5fe59b; } .au-kpi.r .hh-icon { color: #ff6b66; }

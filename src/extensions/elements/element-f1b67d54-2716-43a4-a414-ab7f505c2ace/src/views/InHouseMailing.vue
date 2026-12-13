@@ -25,6 +25,7 @@
     </nav>
 
     <p v-if="error" class="ihm-error" role="alert">{{ error }}</p>
+    <p v-if="filterCount && step < 4" class="ihm-filt">Using the {{ filterCount }} target filter{{ filterCount === 1 ? '' : 's' }} set in the Target List Builder above.</p>
 
     <!-- The step panel swaps at once and fades in with a CSS animation (no wait on a leave transition, which could stall). -->
     <div class="ihm-stage">
@@ -96,8 +97,8 @@
         </div>
         <p class="ihm-muted">Or upload your own: a PDF, PNG or JPG (up to 12 MB). Each touch has its own letter and its own envelope, so they always match. A new upload replaces the old one for future runs; earlier runs keep theirs.</p>
         <div class="ihm-slots">
-          <div v-for="kind in ['letter', 'envelope']" :key="kind" class="ihm-slot" :class="{ filled: slot(kind) }">
-            <div class="ihm-slot-head"><b>{{ kind === 'letter' ? 'Letter' : 'Envelope' }}</b><span class="ihm-badge" :class="slot(kind) ? 'ok' : 'warn'">{{ slot(kind) ? 'Uploaded' : 'Needed' }}</span></div>
+          <div v-for="kind in ['letter', 'envelope', 'letterB']" :key="kind" class="ihm-slot" :class="{ filled: slot(kind) }">
+            <div class="ihm-slot-head"><b>{{ KIND[kind] }}</b><span class="ihm-badge" :class="slot(kind) ? 'ok' : 'warn'">{{ slot(kind) ? 'Uploaded' : kind === 'letterB' ? 'Optional' : 'Needed' }}</span></div>
             <template v-if="slot(kind)">
               <p class="ihm-file">{{ slot(kind).filename }} <small>· {{ slot(kind).pages }} page{{ slot(kind).pages === 1 ? '' : 's' }}</small></p>
               <div class="ihm-place">
@@ -107,13 +108,13 @@
                   <label>Text size (pt) <input type="number" min="7" max="16" v-model.number="place.envelope.fontPt" /></label>
                 </template>
                 <template v-else>
-                  <label class="ihm-check"><input type="checkbox" v-model="place.letter.printName" /> Print owner name and property address on the letter</label>
-                  <template v-if="place.letter.printName">
-                    <label>From left (in) <input type="number" step="0.05" min="0" v-model.number="place.letter.nameXIn" /></label>
-                    <label>From top (in) <input type="number" step="0.05" min="0" v-model.number="place.letter.nameYIn" /></label>
-                    <label>Text size (pt) <input type="number" min="7" max="16" v-model.number="place.letter.fontPt" /></label>
+                  <label class="ihm-check"><input type="checkbox" v-model="place[kind].printName" /> Print owner name and property address on the letter</label>
+                  <template v-if="place[kind].printName">
+                    <label>From left (in) <input type="number" step="0.05" min="0" v-model.number="place[kind].nameXIn" /></label>
+                    <label>From top (in) <input type="number" step="0.05" min="0" v-model.number="place[kind].nameYIn" /></label>
+                    <label>Text size (pt) <input type="number" min="7" max="16" v-model.number="place[kind].fontPt" /></label>
                   </template>
-                  <label class="ihm-check"><input type="checkbox" v-model="place.letter.qr" /> Add the response QR code and token in the bottom margin</label>
+                  <label class="ihm-check"><input type="checkbox" v-model="place[kind].qr" /> Add the response QR code and token in the bottom margin</label>
                 </template>
               </div>
               <div class="ihm-row">
@@ -121,7 +122,8 @@
                 <button class="ihm-btn" @click="preview(kind)">Preview</button>
               </div>
             </template>
-            <p v-else class="ihm-muted">Nothing uploaded for this touch yet.</p>
+            <p v-else class="ihm-muted">{{ kind === 'letterB' ? 'Optional. Upload a second version of this letter to test it against letter A.' : 'Nothing uploaded for this touch yet.' }}</p>
+            <button v-if="kind === 'letterB' && slot(kind)" class="ihm-btn" @click="removeB">Stop using version B</button>
             <label class="ihm-upload" :class="{ busy: uploading === kind }">
               <input type="file" accept="application/pdf,image/png,image/jpeg" @change="upload(kind, $event)" :disabled="!!uploading" />
               {{ uploading === kind ? 'Uploading…' : (slot(kind) ? 'Replace file' : 'Choose file') }}
@@ -140,6 +142,7 @@
             <span class="ihm-big-n">{{ audience.eligibleCount ?? 0 }}</span><span class="ihm-big-l">pieces</span>
             <small>Each gets a unique mailpiece ID and a response token. Letters, envelopes and the list share one order (by pillar, then CrownKey).</small>
             <label class="ihm-field">Name for this run (optional) <input type="text" maxlength="120" v-model="runLabel" placeholder="e.g. Absentee owners, week 47" /></label>
+            <label v-if="slot('letterB')" class="ihm-check"><input type="checkbox" v-model="abTest" /> A/B test: half get letter A, half get letter B</label>
             <button class="ihm-btn gold big" :disabled="building || !audience.eligibleCount || !templatesReady(touch)" @click="build">{{ building ? 'Building…' : 'Build mailing package' }}</button>
             <p v-if="!templatesReady(touch)" class="ihm-muted">Upload this touch's letter and envelope first.</p>
           </div>
@@ -168,7 +171,7 @@
             <thead><tr><th>Run</th><th>Touch</th><th>Pieces</th><th>Status</th><th>Created</th><th>Files</th><th></th></tr></thead>
             <tbody>
               <tr v-for="r in runs" :key="r.run_id">
-                <td class="mono">{{ r.run_code }}<small v-if="r.label"> · {{ r.label }}</small></td><td>T0{{ r.touch }}</td><td>{{ r.piece_count }}</td>
+                <td class="mono">{{ r.run_code }}<small v-if="r.label"> · {{ r.label }}</small><small v-if="r.ab_test"> · A/B test</small></td><td>T0{{ r.touch }}</td><td>{{ r.piece_count }}</td>
                 <td><span class="ihm-badge" :class="r.status === 'MAILED' ? 'ok' : 'warn'">{{ r.status === 'MAILED' ? 'Mailed' : 'Ready to print' }}</span></td>
                 <td>{{ fmtDate(r.created_at) }}</td>
                 <td class="ihm-links"><a href="#" @click.prevent="getFile(r.run_id, 'package.zip')">ZIP</a><a href="#" @click.prevent="getFile(r.run_id, 'mailing_list.csv')">CSV</a><a href="#" @click.prevent="getFile(r.run_id, 'letters.pdf', true)">Letters</a><a href="#" @click.prevent="getFile(r.run_id, 'envelopes.pdf', true)">Envelopes</a></td>
@@ -220,13 +223,17 @@
 </template>
 
 <script>
-import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue';
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 
 const API = '/api/v1/direct-mail/inhouse';
 
 export default {
   name: 'InHouseMailing',
-  setup() {
+  props: { filters: { type: Object, default: () => ({}) }, filterCount: { type: Number, default: 0 } },
+  emits: ['changed'],
+  setup(props, { emit, expose }) {
+    const KIND = { letter: 'Letter', envelope: 'Envelope', letterB: 'Letter – version B' };
+    const abTest = ref(false);
     const touches = [{ n: 1, name: 'First outreach' }, { n: 2, name: 'Follow-up' }, { n: 3, name: 'Final courtesy' }];
     const steps = [{ n: 1, label: 'Verify' }, { n: 2, label: 'Letter & envelope' }, { n: 3, label: 'Produce' }, { n: 4, label: 'Track' }];
     const stages = ['Checking who can receive it', 'Giving every piece its own ID', 'Setting the letters', 'Matching the envelopes', 'Packaging the files'];
@@ -252,7 +259,7 @@ export default {
     const identity = reactive({ companyName: '', returnAddress: '', phone: '', website: '', signOff: '' });
     const identityOpen = ref(false);
     const applying = ref(false);
-    const place = reactive({ envelope: { addressXIn: null, addressYIn: null, fontPt: 11 }, letter: { printName: false, nameXIn: 1, nameYIn: 2, fontPt: 11, qr: true } });
+    const place = reactive({ envelope: { addressXIn: null, addressYIn: null, fontPt: 11 }, letter: { printName: false, nameXIn: 1, nameYIn: 2, fontPt: 11, qr: true }, letterB: { printName: false, nameXIn: 1, nameYIn: 2, fontPt: 11, qr: true } });
     let stageTimer = null, countTimer = null;
 
     const touchName = computed(() => touches.find(t => t.n === touch.value)?.name || '');
@@ -293,6 +300,7 @@ export default {
       const e = slot('envelope'), l = slot('letter');
       Object.assign(place.envelope, { addressXIn: null, addressYIn: null, fontPt: 11 }, e ? e.placement : {});
       Object.assign(place.letter, { printName: false, nameXIn: 1, nameYIn: 2, fontPt: 11, qr: true }, l ? l.placement : {});
+      const b = slot('letterB'); Object.assign(place.letterB, { printName: false, nameXIn: 1, nameYIn: 2, fontPt: 11, qr: true }, b ? b.placement : {}); if (!b) abTest.value = false;
     }
     async function loadIdentity() {
       await guard(async () => {
@@ -347,6 +355,7 @@ export default {
       await guard(async () => {
         const q = new URLSearchParams({ touch: touch.value, gapDays: gapDays.value || 0, includePossible: includePossible.value ? '1' : '0' });
         if (pillarPick.value.length) q.set('pillars', pillarPick.value.join(','));
+        if (props.filterCount) q.set('filters', JSON.stringify(props.filters));
         audience.value = await api('/audience?' + q);
         countUp(audience.value.eligibleCount || 0);
       });
@@ -374,12 +383,12 @@ export default {
       uploading.value = kind; notice.value = '';
       await guard(async () => {
         const type = file.type || '';
-        const signed = await api('/templates/upload-url', { method: 'POST', body: JSON.stringify({ touch: touch.value, kind: kind.toUpperCase(), filename: file.name, contentType: type, size: file.size }) });
+        const signed = await api('/templates/upload-url', { method: 'POST', body: JSON.stringify({ touch: touch.value, kind: kind === 'letterB' ? 'LETTER' : kind.toUpperCase(), filename: file.name, contentType: type, size: file.size }) });
         const put = await fetch(signed.upload_url, { method: 'PUT', headers: signed.headers, body: file });
         if (!put.ok) throw new Error('The file could not be uploaded. Please try again.');
-        await api('/templates', { method: 'POST', body: JSON.stringify({ touch: touch.value, kind: kind.toUpperCase(), objectKey: signed.object_key, filename: file.name, size: file.size }) });
-        notice.value = `${kind === 'letter' ? 'Letter' : 'Envelope'} uploaded for ${touchName.value}.`;
-        await loadStatus();
+        await api('/templates', { method: 'POST', body: JSON.stringify({ touch: touch.value, kind: kind === 'letterB' ? 'LETTER' : kind.toUpperCase(), variant: kind === 'letterB' ? 'B' : 'A', objectKey: signed.object_key, filename: file.name, size: file.size }) });
+        notice.value = `${KIND[kind]} uploaded for ${touchName.value}.`;
+        await loadStatus(); emit('changed');
       });
       uploading.value = '';
     }
@@ -395,7 +404,7 @@ export default {
       error.value = '';
       const win = window.open('', '_blank');
       try {
-        const { blob } = await fetchBlob(`${API}/preview?touch=${touch.value}&kind=${kind.toUpperCase()}`, 'preview.pdf');
+        const { blob } = await fetchBlob(`${API}/preview?touch=${touch.value}&kind=${kind === 'letterB' ? 'LETTER&variant=B' : kind.toUpperCase()}`, 'preview.pdf');
         const objectUrl = URL.createObjectURL(blob);
         if (win) win.location.href = objectUrl; else window.open(objectUrl, '_blank');
         setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
@@ -406,18 +415,25 @@ export default {
       building.value = true; lastRun.value = null; stageIdx.value = 0;
       stageTimer = setInterval(() => { if (stageIdx.value < stages.length - 1) stageIdx.value++; }, 700);
       await guard(async () => {
-        const result = await api('/runs', { method: 'POST', body: JSON.stringify({ touch: touch.value, pillars: pillarPick.value, gapDays: gapDays.value || 0, includePossible: includePossible.value, label: runLabel.value }) });
+        const result = await api('/runs', { method: 'POST', body: JSON.stringify({ touch: touch.value, pillars: pillarPick.value, gapDays: gapDays.value || 0, includePossible: includePossible.value, label: runLabel.value, filters: props.filterCount ? props.filters : {}, abTest: abTest.value }) });
         stageIdx.value = stages.length;
         lastRun.value = result.run;
         runLabel.value = '';
-        await Promise.all([loadRuns(), loadAudience()]);
+        await Promise.all([loadRuns(), loadAudience()]); emit('changed');
       });
       clearInterval(stageTimer); building.value = false;
     }
     async function markMailed(run) {
       if (!window.confirm(`Mark ${run.run_code} (${run.piece_count} pieces) as mailed? The follow-up touch is planned from this date.`)) return;
-      await guard(async () => { await api(`/runs/${run.run_id}/mailed`, { method: 'POST' }); await loadRuns(); });
+      await guard(async () => { await api(`/runs/${run.run_id}/mailed`, { method: 'POST' }); await loadRuns(); emit('changed'); });
     }
+    async function removeB() {
+      if (!window.confirm('Stop using version B of this letter? Runs already built keep both versions.')) return;
+      await guard(async () => { await api(`/letter-b/${touch.value}`, { method: 'DELETE' }); notice.value = 'Version B is off. New runs use letter A.'; await loadStatus(); emit('changed'); });
+    }
+    watch(() => props.filters, loadAudience, { deep: true });
+    const openStep = (n, t) => { if (t && t !== touch.value) selectTouch(t); goStep(n); };
+    expose({ openStep });
     async function setStatus(st) {
       await guard(async () => {
         await api('/pieces/status', { method: 'POST', body: JSON.stringify({ mailpieceId: returnId.value, status: st }) });
@@ -431,7 +447,7 @@ export default {
     onMounted(async () => { await loadStatus(); await loadAudience(); loadIdentity(); });
     onBeforeUnmount(() => { clearInterval(stageTimer); clearInterval(countTimer); });
 
-    return { touches, steps, stages, step, touch, touchName, gapDays, includePossible, pillarPick, audience, runs, tracking, loading, building, uploading, error, notice, lastRun, runLabel, returnId, stageIdx,
+    return { KIND, abTest, removeB, touches, steps, stages, step, touch, touchName, gapDays, includePossible, pillarPick, audience, runs, tracking, loading, building, uploading, error, notice, lastRun, runLabel, returnId, stageIdx,
       shownEligible, place, identity, identityOpen, applying, saveIdentity, previewDesign, applyDesign, fmtDate, getFile, templatesReady, slot, selectTouch, goStep, togglePillar, loadAudience, loadTracking, upload, savePlacement, preview, build, markMailed, setStatus, barWidth };
   }
 };
@@ -439,6 +455,7 @@ export default {
 
 <style scoped>
 .ihm { margin: 0 0 24px; padding: 20px; border: 1px solid #1c4468; border-radius: 14px; background: linear-gradient(180deg, #071a2e, #04101d); color: #dbe7f5; }
+.ihm .ihm-filt { padding: 8px 12px; border-radius: 8px; background: rgba(237, 207, 124, .12); color: #edcf7c; max-width: none; }
 .ihm-head { display: flex; gap: 20px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
 .ihm-eyebrow { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: #edcf7c; font-weight: 700; }
 .ihm h2 { margin: 4px 0; font-size: 22px; color: #fff; font-family: 'Inter', Arial, sans-serif; }

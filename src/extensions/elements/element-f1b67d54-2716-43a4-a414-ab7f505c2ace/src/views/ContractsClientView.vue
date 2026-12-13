@@ -62,7 +62,7 @@
           <dl class="cn-terms"><dt>Purchase Price</dt><dd>{{ money(sel.buyPrice) }}</dd><dt>Assignment Fee</dt><dd>{{ money(sel.fee) }}</dd><dt>Earnest Money</dt><dd>{{ (sel.milestones || []).some(m => /EMD/i.test(m.name) && m.completed) ? 'Verified' : 'Not verified yet' }}</dd><dt>Title Agency</dt><dd>{{ sel.titleAgency || '—' }}</dd><dt>Closing Date</dt><dd>{{ sel.closingDate ? day(sel.closingDate) : 'Not set' }}</dd>
             <dt>Inspection Ends</dt><dd><button class="cn-edit" :disabled="busy" title="Set the inspection deadline" @click="editInspection">{{ sel.inspectionDate ? day(sel.inspectionDate) : 'Set' }} <HhIcon name="edit" :size="12" /></button></dd><dt>Assigned To</dt><dd><button class="cn-edit" :disabled="busy" title="Set the team member responsible" @click="editAssignee">{{ sel.assignedTo || 'Set' }} <HhIcon name="edit" :size="12" /></button></dd></dl>
           <h4><HhIcon name="checkSquare" /> Milestones</h4>
-          <ul class="cn-ms"><li v-for="(m, i) in sel.milestones || []" :key="m.name"><button :disabled="busy || i === 0" :title="i === 0 ? 'Executed contract' : 'Mark ' + (m.completed ? 'not done' : 'done')" @click="toggleMs(i, m)"><HhIcon :name="m.completed ? 'checkSquare' : 'dot'" :class="m.completed ? 'cx-up' : 'cx-muted'" /></button>{{ m.name }}</li></ul>
+          <ul class="cn-ms"><li v-for="(m, i) in sel.milestones || []" :key="m.name"><button :disabled="busy || m.fixed" :title="m.fixed ? (m.key === 'closing_date' ? 'Follows the closing date on the contract' : 'Executed contract') : 'Mark ' + (m.completed ? 'not done' : 'done')" @click="toggleMs(i, m)"><HhIcon :name="m.completed ? 'checkSquare' : 'dot'" :class="m.completed ? 'cx-up' : 'cx-muted'" /></button>{{ m.name }}<small v-if="!m.completed && m.detail" class="cx-muted"> – {{ m.detail }}</small></li></ul>
           <div class="cn-btns"><button class="cx-btn" @click="go('/document-center')"><HhIcon name="file" /> View Agreement</button><button class="cx-btn" @click="go('/document-center')"><HhIcon name="folder" /> Documents</button><button class="cx-btn" @click="go('/acquisitions')"><HhIcon name="clock" /> Activity</button></div>
         </template>
       </div>
@@ -125,7 +125,10 @@ export default {
     async run(fn, ok) { this.busy = true; this.notice = ''; try { await fn(); this.notice = ok; await this.load(); } catch (e) { this.notice = 'Not done: ' + e.message; } this.busy = false; },
     create() { const f = this.nf; this.run(async () => { await this.call('/api/v1/contracts', 'POST', { ...f, closingDate: f.closingDate || null }); this.showNew = false; this.nf = { address: '', city: '', type: 'PSA', seller: '', buyPrice: '', closingDate: '' }; }, 'Contract saved for ' + f.address + '.'); },
     toggleMs(i, m) {
-      const idx = [4, 6, 7, 10, 11][i]; if (idx == null) return;
+      // Steps that are a stage of the deal move the deal; the others are simply ticked.
+      const idx = { emd: 6, title_search: 7, assignment: 10, final_docs: 11 }[m.key];
+      if (!idx) { this.run(() => this.call('/api/v1/contracts/' + encodeURIComponent(this.sel.id) + '/milestone', 'PATCH', { stepKey: m.key, completed: !m.completed }), m.name + (m.completed ? ' reopened.' : ' marked done.')); return; }
+      if (m.blocked || (!m.completed && idx >= 10 && !(this.sel.buyer && this.sel.buyer !== '—'))) { this.notice = 'Choose the buyer in Dispositions first.'; return; }
       const target = m.completed ? idx - 1 : idx;
       if (!window.confirm((m.completed ? 'Reopen "' : 'Mark "') + m.name + (m.completed ? '"? The deal moves back a stage.' : '" as done? The deal moves forward to this stage.'))) return;
       this.run(() => this.call('/api/v1/deal-funnel/advance', 'POST', { dealId: this.sel.id, targetMilestoneIndex: target, notes: m.name + (m.completed ? ' reopened' : ' completed') }), m.name + (m.completed ? ' reopened.' : ' marked done.'));

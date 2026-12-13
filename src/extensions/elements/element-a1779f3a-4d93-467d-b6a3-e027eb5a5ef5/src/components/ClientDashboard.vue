@@ -120,7 +120,7 @@
         <div class="cd-radar-filters">
           <label><span>Sort</span><select v-model="rSort" class="cx-input"><option value="score">Highest Score</option><option value="signals">Most Signals</option><option value="address">Address A–Z</option></select></label>
           <label><span>Signal</span><select v-model="rSignal" class="cx-input"><option value="">All Signals</option><option v-for="s in radarSignals" :key="s">{{ s }}</option></select></label>
-          <label><span>City</span><select v-model="rCity" class="cx-input"><option value="">All Cities</option><option v-for="c in radarCities" :key="c">{{ c }}</option></select></label>
+          <label><span>County</span><select v-model="rCounty" class="cx-input"><option value="">All Counties</option><option v-for="c in radarCounties" :key="c">{{ c }}</option></select></label>
         </div>
         <div v-if="radarRows.length" class="cx-table-wrap cd-scroll short">
           <table class="cx-table cd-fixed2">
@@ -150,7 +150,7 @@ const EMPTY = { kpis: {}, work: { counts: {}, rows: [] }, deals: { counts: {}, r
 export default {
   name: 'ClientDashboard',
   emits: ['navigate'],
-  data() { return { d: EMPTY, loaded: false, error: '', workTab: 'act', liveFilter: '', msgTab: '', leads: {}, rSort: 'score', rSignal: '', rCity: '' }; },
+  data() { return { d: EMPTY, loaded: false, error: '', workTab: 'act', liveFilter: '', msgTab: '', leads: {}, rSort: 'score', rSignal: '', rCounty: '' }; },
   computed: {
     kpis() {
       const k = this.d.kpis || {}; const v = x => (x === undefined || x === null ? '—' : x);
@@ -183,9 +183,9 @@ export default {
     liveRows() { const f = this.d.liveData.feed || []; if (!this.liveFilter) return f; const c = this.liveCats.find(x => x.key === this.liveFilter); return c ? f.filter(r => c.codes.includes(r.code)) : []; },
     channels() { return [{ k: 'email', l: 'Email', i: 'mail' }, { k: 'text', l: 'Text', i: 'message' }, { k: 'calls', l: 'Calls', i: 'phone' }]; },
     radarSignals() { return [...new Set((this.d.radar.rows || []).flatMap(r => r.signals || []))]; },
-    radarCities() { return [...new Set((this.d.radar.rows || []).map(r => r.city).filter(Boolean))]; },
+    radarCounties() { return [...new Set((this.d.radar.rows || []).map(r => r.county).filter(Boolean))].sort(); },
     radarRows() {
-      const rows = (this.d.radar.rows || []).filter(r => (!this.rSignal || (r.signals || []).includes(this.rSignal)) && (!this.rCity || r.city === this.rCity));
+      const rows = (this.d.radar.rows || []).filter(r => (!this.rSignal || (r.signals || []).includes(this.rSignal)) && (!this.rCounty || r.county === this.rCounty));
       const by = { score: (a, b) => b.score - a.score, signals: (a, b) => (b.signals || []).length - (a.signals || []).length || b.score - a.score, address: (a, b) => String(a.address).localeCompare(String(b.address)) }[this.rSort];
       return rows.slice().sort(by);
     }

@@ -79,11 +79,12 @@
               <tr v-if="!matched.length"><td colspan="5" class="cx-muted">No buyers match these filters.</td></tr></tbody></table></div>
         </div>
         <div class="cx-panel light">
-          <div class="cx-head"><span class="cx-ico"><HhIcon name="filter" /></span><div><h3>Buyer Matching Filters</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="mf = { type: '', pof: '', min: '', area: '', entity: '' }">Reset</button></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="filter" /></span><div><h3>Buyer Matching Filters</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="mf = { type: '', pof: '', min: '', area: '', entity: '', close: '' }">Reset</button></div></div>
           <div class="dp-filters">
             <label>Buyer type<select v-model="mf.type" class="cx-input"><option value="">All types</option><option v-for="t in buyerTypes" :key="t">{{ t }}</option></select></label>
             <label>Funding<select v-model="mf.pof" class="cx-input"><option value="">All</option><option value="1">Proof of funds verified</option></select></label>
             <label>Min offer ($)<input v-model.number="mf.min" type="number" min="0" class="cx-input" placeholder="Any amount" /></label>
+            <label title="Buyers whose recorded offers close within this time">Close by<select v-model="mf.close" class="cx-input"><option value="">Any time</option><option v-for="n in [7, 14, 21, 30, 45]" :key="n" :value="n">{{ n }} days</option></select></label>
             <label>Entity<select v-model="mf.entity" class="cx-input"><option value="">All</option><option value="company">Company / LLC</option><option value="person">Individual</option></select></label>
             <label>Area or ZIP<input v-model.trim="mf.area" class="cx-input" :placeholder="sel && sel.zip ? 'e.g. ' + sel.zip : 'e.g. 32209'" /></label>
             <button class="cx-btn gold dp-find" @click="$refs.matchHead && $refs.matchHead.scrollIntoView({ behavior: 'smooth', block: 'center' })"><HhIcon name="search" /> Find Matching Buyers ({{ matched.length }})</button>
@@ -93,7 +94,7 @@
 
       <div class="cx-panel light dp-ready">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="checkCircle" /></span><div><h3>Closing Readiness</h3></div><div class="cx-head-right"><span class="cx-chip green">{{ readyPct }}%</span></div></div>
-        <ul class="dp-check"><li v-for="m in readiness" :key="m.name"><HhIcon :name="m.completed ? 'checkSquare' : 'dot'" :class="m.completed ? 'cx-up' : 'cx-muted'" /><span>{{ m.name }}</span><em :class="m.completed ? 'cx-up' : ''">{{ m.completed ? (m.detail || 'Complete') : 'Pending' }}</em></li>
+        <ul class="dp-check"><li v-for="m in readiness" :key="m.name"><HhIcon :name="m.completed ? 'checkSquare' : 'dot'" :class="m.completed ? 'cx-up' : 'cx-muted'" /><span>{{ m.name }}</span><em :class="m.completed ? 'cx-up' : ''">{{ m.detail || (m.completed ? 'Complete' : 'Pending') }}</em></li>
           <li v-if="!readiness.length" class="cx-muted">Select a contract to see its closing checklist.</li></ul>
         <div class="dp-next"><b>Next Action:</b><span>{{ nextAction }}</span></div>
       </div>
@@ -121,7 +122,7 @@
 export default {
   name: 'DispositionsClientView',
   emits: ['navigate'],
-  data: () => ({ deals: [], contracts: [], buyers: [], loaded: false, sel: null, stage: '', q: '', page: 1, mf: { type: '', pof: '', min: '', area: '', entity: '' }, notice: '', busy: false, of: null, compare: false }),
+  data: () => ({ deals: [], contracts: [], buyers: [], loaded: false, sel: null, stage: '', q: '', page: 1, mf: { type: '', pof: '', min: '', area: '', entity: '', close: '' }, notice: '', busy: false, of: null, compare: false }),
   computed: {
     stages() {
       const D = this.deals, has = d => d.buyer && d.buyer !== '—';
@@ -147,16 +148,17 @@ export default {
     buyerTypes() { return [...new Set(this.buyers.map(b => b.types).filter(Boolean))]; },
     matched() {
       const s = this.sel, f = this.mf;
-      return this.buyers.filter(b => (!f.type || b.types === f.type) && (!f.pof || b.pofVerified) && (!f.entity || (f.entity === 'company') === Boolean(b.company)) && (!f.min || !b.max || b.max >= f.min) && (!f.area || (b.zips || []).some(z => String(z).startsWith(f.area)) || String(b.location || '').toLowerCase().includes(f.area.toLowerCase()))
+      return this.buyers.filter(b => (!f.type || b.types === f.type) && (!f.pof || b.pofVerified) && (!f.close || (this.closeSpeed[String(b.name).trim().toLowerCase()] || Infinity) <= f.close) && (!f.entity || (f.entity === 'company') === Boolean(b.company)) && (!f.min || !b.max || b.max >= f.min) && (!f.area || (b.zips || []).some(z => String(z).startsWith(f.area)) || String(b.location || '').toLowerCase().includes(f.area.toLowerCase()))
         && (!s || !s.buyPrice || ((!b.min || b.min <= s.buyPrice + s.fee) && (!b.max || b.max >= s.buyPrice))))
         .sort((a, b) => (b.pofVerified - a.pofVerified) || (s && s.zip && (b.zips || []).includes(s.zip)) - (s && s.zip && (a.zips || []).includes(s.zip)));
     },
     offers() { return ((this.sel && this.sel.offers) || []).slice().sort((a, b) => (a.status === 'Declined' || a.status === 'Withdrawn') - (b.status === 'Declined' || b.status === 'Withdrawn') || b.amount - a.amount); },
+    closeSpeed() { const m = {}; this.allOffers.forEach(o => { const k = String(o.buyer || '').trim().toLowerCase(), n = Number(o.closeDays); if (k && n > 0) m[k] = Math.min(m[k] || Infinity, n); }); return m; },
     allOffers() { return this.deals.flatMap(d => d.offers || []); },
     bestOffer() { return this.offers.find(o => o.status !== 'Declined' && o.status !== 'Withdrawn') || null; },
     readiness() { const c = this.sel && this.contracts.find(x => x.id === this.sel.id); return (c && c.milestones) || []; },
     readyPct() { const r = this.readiness; return r.length ? Math.round((r.filter(m => m.completed).length / r.length) * 100) : 0; },
-    nextAction() { const n = this.readiness.find(m => !m.completed); return n ? n.name : this.sel ? 'Ready to close' : '—'; }
+    nextAction() { const n = this.readiness.find(m => !m.completed); if (!this.sel) return '—'; if (this.sel.milestoneIndex >= 11) return 'Closed'; const c = this.contracts.find(x => x.id === this.sel.id); return c && c.readyToClose ? 'Ready to close' : !n ? '—' : !(this.sel.buyer && this.sel.buyer !== '—') && n.key === 'assignment' ? 'Choose the buyer' : n.key === 'closing_date' ? 'Set the closing date' : n.name; }
   },
   async mounted() { await this.load(); },
   methods: {

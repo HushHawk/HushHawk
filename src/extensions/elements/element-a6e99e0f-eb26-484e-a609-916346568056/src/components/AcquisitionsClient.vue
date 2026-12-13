@@ -99,7 +99,7 @@
       <div class="cx-panel">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="clipboard" /></span><div><h3>Contract &amp; Due Diligence</h3></div></div>
         <div class="cx-table-wrap"><table class="cx-table"><thead><tr><th></th><th>Item</th><th>Status</th><th>Due</th><th>Owner</th></tr></thead>
-          <tbody><tr v-for="c in checklist" :key="c.item"><td><HhIcon :name="c.done ? 'checkSquare' : 'dot'" :class="c.done ? 'cx-up' : 'cx-muted'" /></td><td>{{ c.item }}</td><td><span class="cx-chip" :class="c.cls">{{ c.status }}</span></td><td>{{ c.due }}</td><td>{{ c.owner }}</td></tr></tbody></table></div>
+          <tbody><tr v-for="c in checklist" :key="c.item"><td><button v-if="c.tick" class="acq-tick" :disabled="busy" :title="c.done ? 'Reopen' : 'Mark the insurance policy as confirmed'" :aria-label="c.done ? 'Reopen insurance' : 'Mark insurance done'" @click="tickInsurance(!c.done)"><HhIcon :name="c.done ? 'checkSquare' : 'square'" :class="c.done ? 'cx-up' : ''" /></button><HhIcon v-else :name="c.done ? 'checkSquare' : 'dot'" :class="c.done ? 'cx-up' : 'cx-muted'" /></td><td>{{ c.item }}</td><td><span class="cx-chip" :class="c.cls">{{ c.status }}</span></td><td>{{ c.due }}</td><td>{{ c.owner }}</td></tr></tbody></table></div>
         <div class="acq-dd"><span>Due Diligence Progress</span><div class="acq-bar"><i :style="{ width: ddPct + '%' }"></i></div><b>{{ ddPct }}%</b></div>
         <p v-if="sel && sel.kind === 'lead'" class="cx-muted">This is still a seller lead. Create an offer to open a deal file and start the checklist.</p>
       </div>
@@ -127,6 +127,8 @@ const COLS = [
 ];
 const ACTIVE_LEAD = ['Appointment', 'Offer Made'];
 
+const OLD_STEPS = ['purchase', 'emd', 'title_search', 'assignment', 'final_docs'];
+const STEP_NAMES = { purchase: 'Purchase contract', assignment: 'Assignment agreement', emd: 'EMD received', pof: 'Proof of funds', title_opened: 'Title opened', title_search: 'Title search', closing_date: 'Closing date', final_docs: 'Final assignment docs', insurance: 'Insurance' };
 export default {
   name: 'AcquisitionsClient',
   emits: ['navigate', 'add'],
@@ -165,7 +167,7 @@ export default {
     timeline() {
       const s = this.sel; if (!s) return [];
       return (s.history || []).slice().reverse().slice(0, 6).map(h => ({ at: h.at || h.timestamp,
-        text: h.toMilestone ? `Moved to ${h.toMilestone}${h.notes ? ' – ' + h.notes : ''}` : h.action === 'MILESTONE_TOGGLE' ? `Step ${Number(h.milestoneIndex) + 1} ${h.completed ? 'completed' : 'reopened'} by ${h.actor || 'team'}` : (h.notes || h.action || 'Update') }));
+        text: h.toMilestone ? `Moved to ${h.toMilestone}${h.notes ? ' – ' + h.notes : ''}` : h.action === 'MILESTONE_TOGGLE' ? `${STEP_NAMES[h.stepKey] || STEP_NAMES[OLD_STEPS[h.milestoneIndex]] || 'Closing step'} ${h.completed ? 'completed' : 'reopened'} by ${h.actor || 'team'}` : (h.notes || h.action || 'Update') }));
     },
     offerVersions() {
       const s = this.sel; if (!s) return [];
@@ -173,11 +175,12 @@ export default {
       if (s.price) v.push({ at: s.created, amount: s.price, status: s.kind === 'deal' && s.ms >= 4 ? 'Accepted' : 'Current' });
       return v;
     },
+    insured() { const h = ((this.sel && this.sel.history) || []).filter(x => x.action === 'MILESTONE_TOGGLE' && x.stepKey === 'insurance'); return Boolean(h.length && h[h.length - 1].completed); },
     checklist() {
       const s = this.sel, ms = s && s.kind === 'deal' ? s.ms : -1, due = s && s.closingDate ? this.day(s.closingDate) : '—';
       const row = (item, done, active, owner) => ({ item, done, owner, due, status: done ? 'Completed' : active ? 'In Progress' : 'Pending', cls: done ? 'green' : active ? 'blue' : 'gray' });
       return [row('Purchase Contract', ms >= 4, ms === 3, 'Acquisitions'), row('Title Search / Commitment', ms >= 5, ms === 4, 'Title'), row('Earnest Money Deposit', ms >= 6, ms === 5, 'Title'),
-        row('Inspection & Rehab Scope', !!(s && s.repairs) && ms >= 4, ms === 4, 'Field Team'), row('Title Cleared', ms >= 7, ms === 6, 'Title'), row('Buyer / Proof of Funds', ms >= 9, ms === 8, 'Dispositions'),
+        row('Inspection & Rehab Scope', !!(s && s.repairs) && ms >= 4, ms === 4, 'Field Team'), row('Title Cleared', ms >= 7, ms === 6, 'Title'), { ...row('Insurance', this.insured, ms >= 4, 'Acquisitions'), tick: ms >= 4 && ms < 11 }, row('Buyer / Proof of Funds', ms >= 9, ms === 8, 'Dispositions'),
         row('Assignment', ms >= 10, ms === 9, 'Dispositions'), row('Closing & Funding', ms >= 11, ms === 10, 'Title')];
     },
     ddPct() { const c = this.checklist; return Math.round((c.filter(x => x.done).length / c.length) * 100); }
@@ -199,6 +202,12 @@ export default {
     dt(v) { if (!v) return '—'; const d = new Date(v); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); },
     day(v) { const d = new Date(v); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); },
     async call(url, method, body) { const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; },
+    tickInsurance(completed) {
+      this.run(async () => {
+        const r = await fetch('/api/v1/contracts/' + encodeURIComponent(this.sel.id) + '/milestone', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stepKey: 'insurance', completed }) });
+        const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+      }, completed ? 'Insurance marked as confirmed.' : 'Insurance reopened.');
+    },
     async run(fn, ok) { this.busy = true; this.notice = ''; try { await fn(); this.notice = ok; await this.load(); } catch (e) { this.notice = 'Not done: ' + e.message; } this.busy = false; },
     createOffer() {
       const s = this.sel; const amt = window.prompt('Offer amount for ' + s.address + ' (numbers only):', s.price || ''); if (amt === null) return;
@@ -221,6 +230,7 @@ export default {
 </script>
 
 <style scoped>
+.acq-tick { border: 0; background: none; color: var(--cx-gold, #e9c46a); cursor: pointer; padding: 2px; }
 .acq-board { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 14px; }
 .acq-col { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 10px; border-radius: 12px; border: 1px solid var(--cx-line); background: rgba(8, 22, 46, .7); }
 .acq-col-head { display: flex; gap: 8px; align-items: flex-start; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid rgba(233, 196, 106, .35); color: var(--cx-gold); font-size: 18px; }

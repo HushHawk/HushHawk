@@ -12,6 +12,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { pool, withTransaction, audit } from '../store/pgClient.js';
 import { StorageService } from './storageService.js';
 import { HttpError } from './eventService.js';
+import { CrmService } from './crmService.js';
 import { buildEnvelopeDesign, buildLetterDesign, normalizeIdentity, DESIGN_PLACEMENT, DESIGN_TOUCHES } from './mailDesignService.js';
 
 export const TOUCHES = { 1: 'First outreach', 2: 'Follow-up', 3: 'Final courtesy' };
@@ -57,6 +58,56 @@ export function parseMailingAddress(raw) {
     return null; // not a deliverable address we can print in the standard layout
 }
 
+// ---------- target filters ----------
+const COMPANY_NAME = /\b(LLC|L\.L\.C|INC|CORP|CORPORATION|COMPANY|CO|LP|LLP|LTD|BANK|ASSOCIATION|ASSN|CHURCH|CITY OF|COUNTY OF|STATE OF|HOLDINGS|PROPERTIES|INVESTMENTS?|PARTNERS|PARTNERSHIP|HOMES|REALTY|GROUP|ENTERPRISES)\b/i;
+const codeList = v => [...new Set((Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim().toUpperCase()).filter(x => /^[A-Z]{2,6}$/.test(x)))].slice(0, 80);
+const amount = v => { const n = Number(String(v ?? '').replace(/[$,\s]/g, '')); return String(v ?? '').trim() !== '' && Number.isFinite(n) && n >= 0 ? n : null; };
+
+/** Keeps only the filters we know, so a saved list or a request can never carry anything else. */
+export function cleanFilters(raw = {}) {
+    const f = raw && typeof raw === 'object' ? raw : {};
+    const ownerType = String(f.ownerType || '').toUpperCase(), ownerPlace = String(f.ownerPlace || '').toUpperCase();
+    return {
+        pillars: codeList(f.pillars), excludePillars: codeList(f.excludePillars), counties: codeList(f.counties),
+        propertyTypes: [...new Set((Array.isArray(f.propertyTypes) ? f.propertyTypes : []).map(x => String(x).trim().slice(0, 80)).filter(Boolean))].slice(0, 30),
+        minValue: amount(f.minValue), maxValue: amount(f.maxValue),
+        ownedYears: f.ownedYears === '' || f.ownedYears == null ? null : Math.max(0, Math.min(100, Math.round(Number(f.ownedYears)) || 0)) || null,
+        ownerType: ['INDIVIDUAL', 'COMPANY'].includes(ownerType) ? ownerType : '',
+        ownerPlace: ['IN_STATE', 'OUT_OF_STATE', 'OWNER_OCCUPIED', 'ABSENTEE'].includes(ownerPlace) ? ownerPlace : '',
+        excludeContactedDays: Math.max(0, Math.min(365, Math.round(Number(f.excludeContactedDays)) || 0)) || null
+    };
+}
+
+/** The reason a property is outside the target filters, or null when it fits. Missing data never counts as a match. */
+export function filterReason(r, f, now = Date.now()) {
+    const meta = r.metadata || {}, codes = r.pillars || [], value = r.assessed_value == null ? null : Number(r.assessed_value);
+    if (f.counties.length && !f.counties.includes(r.county_code)) return 'Outside the counties chosen';
+    if (f.propertyTypes.length && !f.propertyTypes.includes(r.property_type)) return 'Outside the property types chosen';
+    if (f.excludePillars.some(c => codes.includes(c))) return 'Has a signal you excluded';
+    if (f.minValue != null || f.maxValue != null) {
+        if (value == null) return 'No county value on record to compare';
+        if ((f.minValue != null && value < f.minValue) || (f.maxValue != null && value > f.maxValue)) return 'Outside the value range';
+    }
+    if (f.ownedYears) {
+        if (!meta.last_sale_date) return 'No last-sale date on the county record';
+        if (now - new Date(`${meta.last_sale_date}-01`.slice(0, 10)).getTime() < f.ownedYears * 365.25 * 86400000) return `Owned less than ${f.ownedYears} years`;
+    }
+    const owner = String(meta.county_owner_of_record || '');
+    if (f.ownerType && owner && (f.ownerType === 'COMPANY') !== COMPANY_NAME.test(owner)) return f.ownerType === 'COMPANY' ? 'Owner is a person' : 'Owner is a company';
+    if (f.ownerPlace) {
+        const m = parseMailingAddress(meta.owner_mailing);
+        if (m) {
+            const away = m.state !== 'FL', site = String(r.postal_code || '').slice(0, 5), absent = away || Boolean(site && m.zip.slice(0, 5) !== site);
+            if (f.ownerPlace === 'OUT_OF_STATE' && !away) return 'Owner lives in Florida';
+            if (f.ownerPlace === 'IN_STATE' && away) return 'Owner lives outside Florida';
+            if (f.ownerPlace === 'ABSENTEE' && !absent) return 'Owner lives in the same ZIP';
+            if (f.ownerPlace === 'OWNER_OCCUPIED' && absent) return 'Owner lives elsewhere';
+        }
+    }
+    if (f.excludeContactedDays && r.last_contact && now - new Date(r.last_contact).getTime() < f.excludeContactedDays * 86400000) return `Contacted in the last ${f.excludeContactedDays} days`;
+    return null;
+}
+
 // ---------- audience ----------
 function primaryPillar(codes) {
     for (const code of PILLAR_PRIORITY) if (codes.includes(code)) return code;
@@ -68,14 +119,17 @@ function primaryPillar(codes) {
  * Touch 1: never mailed. Touch 2 / 3: the previous touch was mailed at least `gapDays` ago.
  * Anyone who is already a lead, opted out, had mail returned, or was already sent this touch is left out.
  */
-export async function buildAudience({ touch, pillars = [], gapDays = 14, includePossible = false } = {}) {
+export async function buildAudience({ touch, pillars = [], gapDays = 14, includePossible = false, filters = {} } = {}) {
     touch = Number(touch);
+    const target = cleanFilters(filters);
+    if (target.pillars.length) pillars = pillars?.length ? pillars.filter(p => target.pillars.includes(p)) : target.pillars;
     if (![1, 2, 3].includes(touch)) throw new HttpError(400, 'touch must be 1, 2 or 3.');
     gapDays = Math.max(0, Math.min(365, Number(gapDays) || 0));
     const statuses = includePossible ? ['CONFIRMED', 'POSSIBLE'] : ['CONFIRMED'];
 
     const { rows } = await pool.query(
-        `SELECT p.property_id, p.parcel_raw, p.address_line1, p.city, p.state_code, p.postal_code, p.metadata, c.county_code,
+        `SELECT p.property_id, p.parcel_raw, p.address_line1, p.city, p.state_code, p.postal_code, p.property_type, p.assessed_value, p.metadata, c.county_code, c.county_name,
+                (SELECT max(i.occurred_at) FROM core.interactions i WHERE i.property_id = p.property_id AND i.method <> 'MAIL') AS last_contact,
                 coalesce((SELECT array_agg(e.pillar_code ORDER BY e.pillar_code) FROM core.pillar_events e
                           WHERE e.property_id = p.property_id AND e.verification_status = ANY($1) AND e.event_status <> 'HISTORICAL'), '{}') AS pillars,
                 (SELECT e.event_number FROM core.pillar_events e WHERE e.property_id = p.property_id AND e.verification_status = ANY($1) ORDER BY e.event_date DESC NULLS LAST, e.event_number DESC LIMIT 1) AS latest_event,
@@ -100,6 +154,8 @@ export async function buildAudience({ touch, pillars = [], gapDays = 14, include
         if (!codes.length) { skip('No recorded event (signal) on this property'); continue; }
         const pillar = wanted.size ? PILLAR_PRIORITY.concat(codes).find(code => wanted.has(code) && codes.includes(code)) : primaryPillar(codes);
         if (!pillar) { skip('Outside the pillars chosen'); continue; }
+        const outside = filterReason(r, target);
+        if (outside) { skip(outside); continue; }
         const owner = String(meta.county_owner_of_record || '').trim();
         if (!owner) { skip('Owner not matched to the parcel (no county owner of record)'); continue; }
         const mailing = parseMailingAddress(meta.owner_mailing);
@@ -132,7 +188,11 @@ export async function buildAudience({ touch, pillars = [], gapDays = 14, include
         { key: 'address', label: 'Mailing address', detail: 'Street, city, state and ZIP are present', total: rows.length, failed: rows.filter(r => !parseMailingAddress((r.metadata || {}).owner_mailing)).length },
         { key: 'suppression', label: 'Suppression review', detail: 'Response, opt-out, duplicate, returned mail', total: rows.length, failed: (reasons['Opted out or mail was returned'] || 0) + (reasons['Responded to earlier mail'] || 0) + (reasons['Already a lead in the pipeline'] || 0) + (reasons['Same owner and address as another property (mailed once)'] || 0) }
     ];
-    return { touch, touchName: TOUCHES[touch], gapDays, includePossible, registered: rows.length, eligibleCount: eligible.length, byPillar, reasons, checks, eligible };
+    const tally = (key, label) => { const m = new Map(); rows.forEach(r => { if (r[key]) { const x = m.get(r[key]) || { key: r[key], label: r[label], count: 0 }; x.count++; m.set(r[key], x); } }); return [...m.values()].sort((a, b) => b.count - a.count); };
+    const signals = {};
+    rows.forEach(r => new Set(r.pillars || []).forEach(c => { signals[c] = (signals[c] || 0) + 1; }));
+    const choices = { counties: tally('county_code', 'county_name'), propertyTypes: tally('property_type', 'property_type'), signals: Object.entries(signals).map(([key, count]) => ({ key, label: pillarLabel(key), count })).sort((a, b) => b.count - a.count) };
+    return { touch, touchName: TOUCHES[touch], gapDays, includePossible, filters: target, choices, registered: rows.length, eligibleCount: eligible.length, byPillar, reasons, checks, eligible };
 }
 
 // ---------- templates ----------
@@ -150,26 +210,38 @@ export async function inspectTemplate(buf) {
     throw new HttpError(400, 'The file must be a PDF, PNG or JPG.');
 }
 
-export async function registerTemplate({ touch, kind, objectKey, filename, size, actor }) {
-    touch = Number(touch); kind = String(kind || '').toUpperCase();
+export async function registerTemplate({ touch, kind, variant = 'A', objectKey, filename, size, actor }) {
+    touch = Number(touch); kind = String(kind || '').toUpperCase(); variant = String(variant || 'A').toUpperCase();
+    if (variant !== 'A' && !(variant === 'B' && kind === 'LETTER')) throw new HttpError(400, 'Only a letter can have a version B.');
     if (![1, 2, 3].includes(touch) || !['LETTER', 'ENVELOPE'].includes(kind)) throw new HttpError(400, 'Choose a touch (1-3) and letter or envelope.');
     if (!objectKey || !String(objectKey).startsWith('mail-templates/')) throw new HttpError(400, 'The file was not uploaded to the template area.');
     let buf;
     try { buf = await templateStore.load(objectKey); } catch (error) { throw new HttpError(400, `The uploaded file could not be read: ${error.message}`); }
     const info = await inspectTemplate(buf).catch(error => { throw error instanceof HttpError ? error : new HttpError(400, `That PDF could not be opened (${error.message}). If it is password-protected, remove the password and upload it again.`); });
     return withTransaction(async client => {
-        await client.query('UPDATE crm.mail_templates SET active = FALSE WHERE touch = $1 AND kind = $2 AND active', [touch, kind]);
+        // Version B starts with letter A's placement, so the only difference in the test is the letter itself.
+        const { rows: [a] } = variant === 'B' ? await client.query("SELECT placement FROM crm.mail_templates WHERE touch = $1 AND kind = 'LETTER' AND variant = 'A' AND active", [touch]) : { rows: [] };
+        const placement = a?.placement || {};
+        await client.query('UPDATE crm.mail_templates SET active = FALSE WHERE touch = $1 AND kind = $2 AND variant = $3 AND active', [touch, kind, variant]);
         const { rows: [row] } = await client.query(
-            `INSERT INTO crm.mail_templates (touch, kind, filename, content_type, object_key, size_bytes, pages, uploaded_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`, [touch, kind, String(filename || 'file').slice(0, 200), info.type, objectKey, Number(size) || buf.length, info.pages, actor || null]);
-        await audit(client, { actor, action: 'MAIL_TEMPLATE_UPLOADED', entityType: 'MAIL_TEMPLATE', entityId: row.template_id, diff: { touch, kind, filename: row.filename, pages: info.pages } });
+            `INSERT INTO crm.mail_templates (touch, kind, filename, content_type, object_key, size_bytes, pages, uploaded_by, variant, placement)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`, [touch, kind, String(filename || 'file').slice(0, 200), info.type, objectKey, Number(size) || buf.length, info.pages, actor || null, variant, JSON.stringify(placement)]);
+        await audit(client, { actor, action: 'MAIL_TEMPLATE_UPLOADED', entityType: 'MAIL_TEMPLATE', entityId: row.template_id, diff: { touch, kind, variant, filename: row.filename, pages: info.pages } });
         return row;
     });
 }
 
 export async function listTemplates() {
-    const { rows } = await pool.query('SELECT template_id, touch, kind, filename, content_type, pages, placement, uploaded_by, created_at FROM crm.mail_templates WHERE active ORDER BY touch, kind');
+    const { rows } = await pool.query('SELECT template_id, touch, kind, variant, filename, content_type, pages, placement, uploaded_by, created_at FROM crm.mail_templates WHERE active ORDER BY touch, kind, variant');
     return rows;
+}
+
+/** Ends the A/B test for a touch: new runs use only letter A. Runs already built keep both letters. */
+export async function removeLetterB(touch, actor) {
+    const { rows: [row] } = await pool.query("UPDATE crm.mail_templates SET active = FALSE WHERE touch = $1 AND kind = 'LETTER' AND variant = 'B' AND active RETURNING template_id", [Number(touch) || 0]);
+    if (!row) throw new HttpError(404, 'This letter has no version B.');
+    await audit(pool, { actor, action: 'MAIL_LETTER_B_REMOVED', entityType: 'MAIL_TEMPLATE', entityId: row.template_id, diff: { touch: Number(touch) } });
+    return { ok: true };
 }
 
 const clampIn = (v, max) => { const n = Number(v); return Number.isFinite(n) ? Math.max(0, Math.min(max, Math.round(n * 100) / 100)) : null; };
@@ -254,16 +326,16 @@ export async function buildEnvelopesPdf(pieces, envelope) {
     return doc.save();
 }
 
-export async function buildLettersPdf(pieces, letter) {
-    const info = await inspectTemplate(letter.bytes);
-    const size = artSize(info, LETTER_PAGE);
+/** `letterB` is only needed for an A/B run: each piece is printed on its own version of the letter. */
+export async function buildLettersPdf(pieces, letter, letterB = null) {
     const doc = await PDFDocument.create();
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-    const art = await embedArt(doc, letter.bytes, info);
-    const placement = letter.placement || {};
-    const fontPt = placement.fontPt || 11;
+    const prepare = async source => { const info = await inspectTemplate(source.bytes); return { info, size: artSize(info, LETTER_PAGE), art: await embedArt(doc, source.bytes, info), placement: source.placement || {} }; };
+    const versions = { A: await prepare(letter), B: letterB ? await prepare(letterB) : null };
     for (const piece of pieces) {
+        const { info, size, art, placement } = (piece.variant === 'B' && versions.B) || versions.A;
+        const fontPt = placement.fontPt || 11;
         for (let i = 0; i < info.pages; i++) {
             const page = doc.addPage([size.width, size.height]);
             drawArt(page, art, i, size.width, size.height);
@@ -296,14 +368,14 @@ const csvCell = value => {
 };
 
 export function buildMailingListCsv(pieces) {
-    const header = ['Mailpiece ID', 'Touch', 'Pillar', 'CrownKey', 'County', 'Parcel', 'Owner Name', 'Mailing Street', 'Mailing City', 'Mailing State', 'Mailing ZIP', 'Property Address', 'Response Token', 'Tracking URL'];
-    const rows = pieces.map(p => [p.mailpieceId, p.touch, `${p.pillar} - ${p.pillarName}`, p.crownKey, p.countyCode, p.parcel, p.ownerName, p.mailing.street, p.mailing.city, p.mailing.state, p.mailing.zip, p.propertyAddress, p.token, p.trackingUrl]);
+    const header = ['Mailpiece ID', 'Touch', 'Pillar', 'CrownKey', 'County', 'Parcel', 'Owner Name', 'Mailing Street', 'Mailing City', 'Mailing State', 'Mailing ZIP', 'Property Address', 'Response Token', 'Tracking URL', 'Letter Version'];
+    const rows = pieces.map(p => [p.mailpieceId, p.touch, `${p.pillar} - ${p.pillarName}`, p.crownKey, p.countyCode, p.parcel, p.ownerName, p.mailing.street, p.mailing.city, p.mailing.state, p.mailing.zip, p.propertyAddress, p.token, p.trackingUrl, p.variant || 'A']);
     return '﻿' + [header, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n');
 }
 
 /** The whole package for one run: list + letters + envelopes, all in the same order. */
-export async function buildPackage({ run, pieces, letter, envelope }) {
-    const [lettersPdf, envelopesPdf] = await Promise.all([buildLettersPdf(pieces, letter), buildEnvelopesPdf(pieces, envelope)]);
+export async function buildPackage({ run, pieces, letter, letterB = null, envelope }) {
+    const [lettersPdf, envelopesPdf] = await Promise.all([buildLettersPdf(pieces, letter, letterB), buildEnvelopesPdf(pieces, envelope)]);
     const folder = `${run.run_code}_T${run.touch}`;
     const readme = [
         `HushHawk mailing run ${run.run_code}`,
@@ -335,20 +407,22 @@ export function trackingOrigin() {
 
 export async function activeTemplates(touch) {
     const { rows } = await pool.query('SELECT * FROM crm.mail_templates WHERE touch = $1 AND active', [touch]);
-    return { letter: rows.find(r => r.kind === 'LETTER') || null, envelope: rows.find(r => r.kind === 'ENVELOPE') || null };
+    return { letter: rows.find(r => r.kind === 'LETTER' && r.variant === 'A') || null, letterB: rows.find(r => r.kind === 'LETTER' && r.variant === 'B') || null, envelope: rows.find(r => r.kind === 'ENVELOPE') || null };
 }
 
-export async function createRun({ touch, pillars = [], gapDays = 14, includePossible = false, limit = MAX_PIECES_PER_RUN, propertyIds = null, label = '', actor }) {
+export async function createRun({ touch, pillars = [], gapDays = 14, includePossible = false, limit = MAX_PIECES_PER_RUN, propertyIds = null, label = '', filters = {}, abTest = false, actor }) {
     touch = Number(touch);
     const templates = await activeTemplates(touch);
     if (!templates.letter || !templates.envelope) {
         throw new HttpError(409, `Upload the ${TOUCHES[touch] || 'touch'} letter and its matching envelope first.`);
     }
-    const audience = await buildAudience({ touch, pillars, gapDays, includePossible });
+    if (abTest && !templates.letterB) throw new HttpError(409, 'Upload version B of this letter before starting an A/B test.');
+    const audience = await buildAudience({ touch, pillars, gapDays, includePossible, filters });
     let chosen = audience.eligible;
     if (Array.isArray(propertyIds) && propertyIds.length) { const ids = new Set(propertyIds); chosen = chosen.filter(e => ids.has(e.propertyId)); }
     const cap = Math.max(1, Math.min(MAX_PIECES_PER_RUN, Number(limit) || MAX_PIECES_PER_RUN));
     chosen = chosen.slice(0, cap);
+    if (abTest && chosen.length === 1) throw new HttpError(409, 'An A/B test needs at least two pieces.');
     if (!chosen.length) throw new HttpError(409, 'Nobody is eligible for this touch right now.');
 
     const origin = trackingOrigin();
@@ -356,11 +430,11 @@ export async function createRun({ touch, pillars = [], gapDays = 14, includePoss
         const runId = crypto.randomUUID();
         const runCode = `RUN-${new Date().getUTCFullYear()}${String(new Date().getUTCMonth() + 1).padStart(2, '0')}${String(new Date().getUTCDate()).padStart(2, '0')}-${runId.slice(0, 4).toUpperCase()}`;
         await client.query(
-            `INSERT INTO crm.mail_runs (run_id, run_code, touch, label, letter_template_id, envelope_template_id, piece_count, options, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            `INSERT INTO crm.mail_runs (run_id, run_code, touch, label, letter_template_id, envelope_template_id, piece_count, options, created_by, letter_b_template_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
             [runId, runCode, touch, String(label || '').slice(0, 120) || null, templates.letter.template_id, templates.envelope.template_id, chosen.length,
-                JSON.stringify({ pillars, gapDays, includePossible }), actor || null]);
-        for (const piece of chosen) {
+                JSON.stringify({ pillars, gapDays, includePossible, filters: audience.filters, abTest: Boolean(abTest) }), actor || null, abTest ? templates.letterB.template_id : null]);
+        for (const [index, piece] of chosen.entries()) {
             const { rows: [{ n }] } = await client.query("SELECT nextval('crm.mail_piece_seq') AS n");
             const mailpieceId = `HH-${String(n).padStart(9, '0')}`;
             const pieceId = crypto.randomUUID();
@@ -373,12 +447,13 @@ export async function createRun({ touch, pillars = [], gapDays = 14, includePoss
             }
             await client.query(
                 `INSERT INTO core.direct_mail_pieces (piece_id, batch_code, crown_key, county_code, pillar_code, property_id, address, owner_name, qr_tracking_url, status,
-                                                      run_id, touch, mailpiece_id, token, mailing_address, parcel)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'PRINTED', $10, $11, $12, $13, $14, $15)`,
+                                                      run_id, touch, mailpiece_id, token, mailing_address, parcel, variant)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'PRINTED', $10, $11, $12, $13, $14, $15, $16)`,
                 [pieceId, runCode, piece.crownKey, piece.countyCode, piece.pillar, piece.propertyId, piece.propertyAddress || 'Address unavailable', piece.ownerName, trackingUrl,
-                    runId, touch, mailpieceId, token, piece.mailing.lines.join(', '), piece.parcel]);
+                    runId, touch, mailpieceId, token, piece.mailing.lines.join(', '), piece.parcel,
+                    abTest ? (index % 2 ? 'B' : 'A') : null]); // sorted by signal, so every signal is split evenly
         }
-        await audit(client, { actor, action: 'MAIL_RUN_CREATED', entityType: 'MAIL_RUN', entityId: runId, diff: { runCode, touch, pieces: chosen.length, pillars, gapDays } });
+        await audit(client, { actor, action: 'MAIL_RUN_CREATED', entityType: 'MAIL_RUN', entityId: runId, diff: { runCode, touch, pieces: chosen.length, pillars, gapDays, abTest: Boolean(abTest) } });
         return { runId, runCode, touch, pieceCount: chosen.length };
     });
 }
@@ -386,22 +461,24 @@ export async function createRun({ touch, pillars = [], gapDays = 14, includePoss
 /** Pieces of a run as the producers need them, in packing order. */
 export async function loadRunPieces(runId) {
     const { rows } = await pool.query(
-        `SELECT m.piece_id, m.mailpiece_id, m.token, m.touch, m.crown_key, m.county_code, m.pillar_code, m.parcel, m.owner_name, m.mailing_address, m.address, m.qr_tracking_url
+        `SELECT m.piece_id, m.mailpiece_id, m.token, m.touch, m.crown_key, m.county_code, m.pillar_code, m.parcel, m.owner_name, m.mailing_address, m.address, m.qr_tracking_url, m.variant
          FROM core.direct_mail_pieces m WHERE m.run_id = $1`, [runId]);
     const order = code => { const i = PILLAR_PRIORITY.indexOf(code); return i < 0 ? 99 : i; };
     return rows.map(r => {
         const mailing = parseMailingAddress(r.mailing_address) || { street: r.mailing_address, city: '', state: '', zip: '', lines: [r.mailing_address] };
         return { pieceId: r.piece_id, mailpieceId: r.mailpiece_id, token: r.token, touch: r.touch, crownKey: r.crown_key, countyCode: r.county_code, pillar: r.pillar_code, pillarName: pillarLabel(r.pillar_code),
-            parcel: r.parcel, ownerName: r.owner_name, mailing, propertyAddress: r.address, trackingUrl: r.qr_tracking_url };
+            parcel: r.parcel, ownerName: r.owner_name, mailing, propertyAddress: r.address, trackingUrl: r.qr_tracking_url, variant: r.variant };
     }).sort((a, b) => order(a.pillar) - order(b.pillar) || a.crownKey.localeCompare(b.crownKey) || a.mailpieceId.localeCompare(b.mailpieceId));
 }
 
 export async function loadRunTemplates(run) {
-    const { rows } = await pool.query('SELECT * FROM crm.mail_templates WHERE template_id = ANY($1::uuid[])', [[run.letter_template_id, run.envelope_template_id]]);
+    const { rows } = await pool.query('SELECT * FROM crm.mail_templates WHERE template_id = ANY($1::uuid[])', [[run.letter_template_id, run.envelope_template_id, run.letter_b_template_id].filter(Boolean)]);
     const letterRow = rows.find(r => r.template_id === run.letter_template_id), envelopeRow = rows.find(r => r.template_id === run.envelope_template_id);
     if (!letterRow || !envelopeRow) throw new HttpError(409, 'The templates for this run are missing.');
-    const [letterBytes, envelopeBytes] = await Promise.all([templateStore.load(letterRow.object_key), templateStore.load(envelopeRow.object_key)]);
-    return { letter: { bytes: letterBytes, placement: letterRow.placement }, envelope: { bytes: envelopeBytes, placement: envelopeRow.placement } };
+    const bRow = run.letter_b_template_id ? rows.find(r => r.template_id === run.letter_b_template_id) : null;
+    if (run.letter_b_template_id && !bRow) throw new HttpError(409, 'Version B of the letter for this run is missing.');
+    const [letterBytes, envelopeBytes, bBytes] = await Promise.all([templateStore.load(letterRow.object_key), templateStore.load(envelopeRow.object_key), bRow ? templateStore.load(bRow.object_key) : null]);
+    return { letter: { bytes: letterBytes, placement: letterRow.placement }, letterB: bRow ? { bytes: bBytes, placement: bRow.placement } : null, envelope: { bytes: envelopeBytes, placement: envelopeRow.placement } };
 }
 
 export async function markMailed(runId, actor) {
@@ -425,7 +502,7 @@ export async function setPieceStatus({ mailpieceId, status, actor }) {
 
 export async function listRuns() {
     const { rows } = await pool.query(
-        `SELECT r.run_id, r.run_code, r.touch, r.label, r.piece_count, r.status, r.created_by, r.created_at, r.mailed_at,
+        `SELECT r.run_id, r.run_code, r.touch, r.label, r.piece_count, r.status, r.created_by, r.created_at, r.mailed_at, (r.letter_b_template_id IS NOT NULL) AS ab_test,
                 (SELECT count(*)::int FROM core.direct_mail_pieces m WHERE m.run_id = r.run_id AND m.status IN ('RETURNED', 'OPTED_OUT')) AS problems,
                 (SELECT count(*)::int FROM core.direct_mail_scans s JOIN core.direct_mail_pieces m USING (piece_id) WHERE m.run_id = r.run_id) AS scans,
                 (SELECT count(*)::int FROM core.direct_mail_scans s JOIN core.direct_mail_pieces m USING (piece_id) WHERE m.run_id = r.run_id AND s.cta_converted) AS responses
@@ -444,13 +521,26 @@ export async function trackingSummary() {
     const { rows: pillars } = await pool.query(
         `SELECT pillar_code, touch, count(*)::int AS pieces FROM core.direct_mail_pieces WHERE touch IS NOT NULL GROUP BY pillar_code, touch ORDER BY pillar_code, touch`);
     const touches = [1, 2, 3].map(t => ({ touch: t, name: TOUCHES[t], ...(rows.find(r => r.touch === t) || { pieces: 0, mailed: 0, problems: 0, scans: 0, responses: 0 }) }));
-    return { touches, totalPieces: touches.reduce((n, t) => n + t.pieces, 0), pillars: pillars.map(p => ({ ...p, pillarName: pillarLabel(p.pillar_code) })) };
+    // Which channel people answered on. Calls, texts and emails count when they come in about a property after its letter was mailed.
+    const { rows: [web] } = await pool.query('SELECT count(*)::int AS n FROM core.direct_mail_callback_requests');
+    const { rows: inbound } = await pool.query(
+        `SELECT i.method, count(DISTINCT i.interaction_id)::int AS n FROM core.interactions i
+          WHERE i.direction = 'INBOUND' AND i.method IN ('CALL', 'PHONE', 'VOICEMAIL', 'TEXT', 'SMS', 'EMAIL')
+            AND EXISTS (SELECT 1 FROM core.direct_mail_pieces m WHERE m.property_id = i.property_id AND m.mailed_at <= i.occurred_at) GROUP BY i.method`);
+    const sum = (...codes) => inbound.filter(r => codes.includes(r.method)).reduce((n, r) => n + r.n, 0);
+    const channels = { scans: touches.reduce((n, t) => n + t.scans, 0), webForms: web.n, calls: sum('CALL', 'PHONE', 'VOICEMAIL'), texts: sum('TEXT', 'SMS'), emails: sum('EMAIL') };
+    const { rows: variants } = await pool.query(
+        `SELECT m.touch, m.variant, count(*)::int AS pieces, count(*) FILTER (WHERE m.mailed_at IS NOT NULL)::int AS mailed,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM core.direct_mail_scans s WHERE s.piece_id = m.piece_id))::int AS scanned,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM core.direct_mail_scans s WHERE s.piece_id = m.piece_id AND s.cta_converted))::int AS responded
+           FROM core.direct_mail_pieces m WHERE m.variant IS NOT NULL GROUP BY m.touch, m.variant ORDER BY m.touch, m.variant`);
+    return { channels, variants, touches, totalPieces: touches.reduce((n, t) => n + t.pieces, 0), pillars: pillars.map(p => ({ ...p, pillarName: pillarLabel(p.pillar_code) })) };
 }
 
 /** One sample page so the placement can be checked before a real run. Uses the first eligible owner, or clearly marked placeholder text. */
-export async function buildPreview({ touch, kind }) {
+export async function buildPreview({ touch, kind, variant = 'A' }) {
     const templates = await activeTemplates(Number(touch));
-    const row = kind === 'ENVELOPE' ? templates.envelope : templates.letter;
+    const row = kind === 'ENVELOPE' ? templates.envelope : variant === 'B' ? templates.letterB : templates.letter;
     if (!row) throw new HttpError(404, 'Upload that template first.');
     const bytes = await templateStore.load(row.object_key);
     const audience = await buildAudience({ touch }).catch(() => null);
@@ -504,4 +594,98 @@ export async function applyDesigns({ touches = [1, 2, 3], actor }) {
         }
     }
     return { applied: done };
+}
+
+/** Where the mail went: pieces, scans and callbacks by county and by property ZIP code. */
+export async function coverage() {
+    const query = (key, extra = '') => pool.query(
+        `SELECT ${key} AS code${extra}, count(*)::int AS pieces, count(*) FILTER (WHERE m.mailed_at IS NOT NULL)::int AS mailed,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM core.direct_mail_scans s WHERE s.piece_id = m.piece_id))::int AS scanned,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM core.direct_mail_scans s WHERE s.piece_id = m.piece_id AND s.cta_converted))::int AS responded
+           FROM core.direct_mail_pieces m LEFT JOIN core.properties p USING (property_id) LEFT JOIN ref.counties c ON c.county_code = m.county_code
+          WHERE m.touch IS NOT NULL AND ${key} IS NOT NULL GROUP BY 1${extra ? ', 2' : ''} ORDER BY pieces DESC LIMIT 60`);
+    const [counties, zips] = await Promise.all([query('m.county_code', ', c.county_name AS name'), query('left(p.postal_code, 5)')]);
+    return { counties: counties.rows, zips: zips.rows };
+}
+
+// ---------- saved target lists ----------
+export async function listSavedLists() {
+    const { rows } = await pool.query('SELECT list_id AS id, name, touch, filters, created_by AS "createdBy", updated_at AS "updatedAt" FROM crm.mail_saved_lists ORDER BY lower(name)');
+    return rows;
+}
+
+/** Saving under a name that already exists updates that list. */
+export async function saveList({ name, touch = 1, filters = {}, actor }) {
+    const title = String(name || '').trim().slice(0, 80);
+    if (!title) throw new HttpError(400, 'Give the list a name.');
+    if (![1, 2, 3].includes(Number(touch))) throw new HttpError(400, 'touch must be 1, 2 or 3.');
+    const { rows: [row] } = await pool.query(
+        `INSERT INTO crm.mail_saved_lists (name, touch, filters, created_by) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (lower(name)) DO UPDATE SET name = $1, touch = $2, filters = $3, updated_at = now()
+         RETURNING list_id AS id, name, touch, filters, created_by AS "createdBy", updated_at AS "updatedAt"`, [title, Number(touch), JSON.stringify(cleanFilters(filters)), actor || null]);
+    await audit(pool, { actor, action: 'MAIL_LIST_SAVED', entityType: 'MAIL_LIST', entityId: row.id, diff: { name: title, touch: row.touch } });
+    return row;
+}
+
+export async function deleteList(id, actor) {
+    const { rows: [row] } = await pool.query('DELETE FROM crm.mail_saved_lists WHERE list_id = $1 RETURNING name', [id]);
+    if (!row) throw new HttpError(404, 'That list no longer exists.');
+    await audit(pool, { actor, action: 'MAIL_LIST_DELETED', entityType: 'MAIL_LIST', entityId: id, diff: { name: row.name } });
+    return { ok: true };
+}
+
+// ---------- follow-up switches ----------
+const cleanFollowup = v => ({ assign: Boolean(v?.assign), assignTo: String(v?.assignTo || '').trim().slice(0, 120), tasks: Boolean(v?.tasks), leads: Boolean(v?.leads) });
+
+export async function getFollowup() {
+    const { rows: [row] } = await pool.query('SELECT followup FROM crm.mail_settings WHERE id = 1');
+    return cleanFollowup(row?.followup);
+}
+
+export async function saveFollowup(changes = {}, actor) {
+    const value = cleanFollowup({ ...(await getFollowup()), ...changes });
+    await pool.query(`INSERT INTO crm.mail_settings (id, followup, updated_by, updated_at) VALUES (1, $1, $2, now())
+        ON CONFLICT (id) DO UPDATE SET followup = $1, updated_by = $2, updated_at = now()`, [JSON.stringify(value), actor || null]);
+    await audit(pool, { actor, action: 'MAIL_FOLLOWUP_SAVED', entityType: 'MAIL_SETTINGS', entityId: crypto.randomUUID(), diff: value });
+    return value;
+}
+
+/** Somebody filled in the callback form from a letter: do what the follow-up switches say. Returns what was made. */
+export async function followUpCallback({ scanId, name, phone }) {
+    const sw = await getFollowup();
+    if (!sw.leads && !sw.tasks) return { leadId: null, taskId: null, assignee: null };
+    const actor = 'Direct Mail';
+    return withTransaction(async client => {
+        const { rows: [piece] } = await client.query(
+            `SELECT m.property_id, m.address, m.mailpiece_id, m.crown_key FROM core.direct_mail_scans s LEFT JOIN core.direct_mail_pieces m USING (piece_id) WHERE s.scan_id = $1`, [scanId]);
+        let assignee = null;
+        if (sw.assign) {
+            // The chosen teammate, or whoever has the fewest open leads right now.
+            const { rows: [u] } = await client.query(
+                `SELECT u.full_name FROM core.users u WHERE upper(u.status) = 'ACTIVE' AND ($1 = '' OR u.full_name = $1)
+                 ORDER BY (SELECT count(*) FROM core.leads l WHERE l.assigned_user_id = u.full_name AND upper(l.status) NOT IN ('CLOSED', 'LOST', 'DEAD')), u.full_name LIMIT 1`, [sw.assignTo]);
+            assignee = u?.full_name || null;
+        }
+        let leadId = null, taskId = null;
+        if (piece?.property_id) {
+            const { rows: [open] } = await client.query(
+                "SELECT lead_id FROM core.leads WHERE property_id = $1 AND status <> 'QUEUED_FOR_SKIP_TRACE' ORDER BY created_at DESC LIMIT 1", [piece.property_id]);
+            leadId = open?.lead_id || null;
+        }
+        if (sw.leads && !leadId) {
+            const lead = await CrmService.createLead({
+                sourceCode: 'MAIL', sourceDetail: 'Letter callback form', contactMethod: 'WEBFORM', attributionConfidence: 'VERIFIED', attributionEvidence: piece?.mailpiece_id || piece?.crown_key || `Scan ${scanId}`,
+                propertyId: piece?.property_id || null, person: { name, phone }, assignedUserId: assignee, notes: 'Asked for a callback from a mailed letter.', metadata: { name, phone, address: piece?.address || null }, actor, db: client
+            });
+            leadId = lead.lead_id;
+        }
+        if (sw.tasks) {
+            const { rows: [task] } = await client.query(
+                `INSERT INTO core.tasks (title, status, category, priority, is_completed, due_date, owner_id, linked_entity_type, linked_entity_id)
+                 VALUES ($1, 'PENDING', 'Follow-Up', 'High', false, now() + interval '1 day', $2, $3, $4) RETURNING task_id`,
+                [`Call back ${name} (${phone}) about the letter${piece?.address ? ` for ${piece.address}` : ''}`.slice(0, 300), assignee, leadId ? 'LEAD' : null, leadId]);
+            taskId = task.task_id;
+        }
+        return { leadId, taskId, assignee };
+    });
 }

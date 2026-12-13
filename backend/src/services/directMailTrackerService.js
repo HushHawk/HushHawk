@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { pool } from '../store/pgClient.js';
+import { followUpCallback } from './inHouseMailService.js';
 
 export class DirectMailTrackerService {
     static PILLAR_MAP = {
@@ -144,7 +145,11 @@ export class DirectMailTrackerService {
             FROM request`,
             [scanId, name, phone]
         );
-        if (rowCount) return true;
+        if (rowCount) {
+            // The request is already saved; a problem in the follow-up must not lose it or show the homeowner an error.
+            await followUpCallback({ scanId, name, phone }).catch(e => console.error('[Direct mail follow-up failed]', e.message));
+            return true;
+        }
         const existing = await pool.query('SELECT 1 FROM core.direct_mail_callback_requests WHERE scan_id = $1', [scanId]);
         return existing.rowCount > 0;
     }

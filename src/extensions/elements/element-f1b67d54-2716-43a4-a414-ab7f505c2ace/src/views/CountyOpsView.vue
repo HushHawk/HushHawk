@@ -68,10 +68,10 @@
 
     <div class="cx-row co-bottom">
       <div class="cx-panel light co-registry">
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="users" /></span><div><h3>County Registry <small class="cx-muted">— Records by County &amp; Scan Status ({{ d.registry.length }} Counties)</small></h3></div><div class="cx-head-right"><input v-model="q" class="cx-input co-white" placeholder="Search county by name..." /></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="users" /></span><div><h3>County Registry <small class="cx-muted">— Records by County &amp; Scan Status ({{ d.registry.length }} of 67 set up)</small></h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="all67 = !all67">{{ all67 ? 'Show set-up counties' : 'View All 67 Counties' }}</button><input v-model="q" class="cx-input co-white" placeholder="Search county by name..." /></div></div>
         <div class="cx-table-wrap"><table class="cx-table light co-table">
           <thead><tr><th>#</th><th>County</th><th>Status</th><th>Total Records</th><th v-for="c in shortCats" :key="c.key">{{ c.short }}</th><th>Last Scan</th></tr></thead>
-          <tbody><tr v-for="(c, i) in pageRows" :key="c.code"><td>{{ (page - 1) * 8 + i + 1 }}</td><td><span class="cx-gold"><HhIcon :name="c.records ? 'star' : 'grid'" :size="13" /></span> <b>{{ c.name }}</b></td><td><span class="cx-chip" :class="c.records ? 'green' : 'gray'">{{ c.records ? 'Active' : 'Registered' }}</span></td><td><b>{{ num(c.records) }}</b></td><td v-for="s in shortCats" :key="s.key">{{ num(c.pillars[s.key]) }}</td><td>{{ c.last_scan ? date(c.last_scan) : '—' }}</td></tr></tbody>
+          <tbody><tr v-for="(c, i) in pageRows" :key="c.code"><td>{{ (page - 1) * 8 + i + 1 }}</td><td><span class="cx-gold"><HhIcon :name="c.records ? 'star' : 'grid'" :size="13" /></span> <b>{{ c.name }}</b></td><td><span class="cx-chip" :class="c.records ? 'green' : 'gray'">{{ c.records ? 'Active' : c.missing ? 'Not set up' : 'Registered' }}</span></td><td><b>{{ num(c.records) }}</b></td><td v-for="s in shortCats" :key="s.key">{{ num(c.pillars[s.key]) }}</td><td>{{ c.last_scan ? date(c.last_scan) : '—' }}</td></tr></tbody>
         </table></div>
         <div class="co-pager"><span class="cx-muted">Showing {{ rows.length ? (page - 1) * 8 + 1 : 0 }}–{{ Math.min(page * 8, rows.length) }} of {{ rows.length }} Counties</span>
           <span><button class="cx-btn sm" :disabled="page === 1" @click="page--"><HhIcon name="arrowLeft" :size="13" /></button> <button v-for="n in pages" :key="n" class="cx-btn sm" :class="{ gold: n === page }" @click="page = n">{{ n }}</button> <button class="cx-btn sm" :disabled="page === pages" @click="page++"><HhIcon name="arrowRight" :size="13" /></button></span>
@@ -113,12 +113,15 @@
 
 <script>
 import { toCsv, downloadCsv } from '../csv.js';
+import { FL_DOTS as DOTS } from './floridaMap.js';
+// Every Florida county, so the registry shows what is not set up yet.
+const FLORIDA = 'Alachua,Baker,Bay,Bradford,Brevard,Broward,Calhoun,Charlotte,Citrus,Clay,Collier,Columbia,DeSoto,Dixie,Duval,Escambia,Flagler,Franklin,Gadsden,Gilchrist,Glades,Gulf,Hamilton,Hardee,Hendry,Hernando,Highlands,Hillsborough,Holmes,Indian River,Jackson,Jefferson,Lafayette,Lake,Lee,Leon,Levy,Liberty,Madison,Manatee,Marion,Martin,Miami-Dade,Monroe,Nassau,Okaloosa,Okeechobee,Orange,Osceola,Palm Beach,Pasco,Pinellas,Polk,Putnam,St. Johns,St. Lucie,Santa Rosa,Sarasota,Seminole,Sumter,Suwannee,Taylor,Union,Volusia,Wakulla,Walton,Washington'.split(',');
+const plain = n => String(n || '').toLowerCase().replace(/ county$/, '').replace(/^saint /, 'st. ').replace(/[^a-z]/g, '');
 const SHORT = { FC: 'Foreclosure', PRB: 'Probate', TAX: 'Tax Delinq.', CODE: 'Code/Muni.', PERMIT: 'Permits', OWN: 'Ownership', EVI: 'Evictions', VAC: 'Vacant', DIV: 'Divorce', INH: 'Inherited' };
-const DOTS = { DUV: [151, 22], STJ: [157, 32], CLY: [146, 31], NAS: [149, 14], FLA: [161, 46], PUT: [150, 42], VOL: [165, 57] };
 export default {
   name: 'CountyOpsView',
   data() {
-    return { d: { kpis: {}, categories: [], registry: [], totalSignals: 0, lastScan: null }, error: '', q: '', page: 1, scanning: false, scanNote: '',
+    return { d: { kpis: {}, categories: [], registry: [], totalSignals: 0, lastScan: null }, error: '', q: '', all67: false, page: 1, scanning: false, scanNote: '',
       catIcon: { FC: 'home', PRB: 'landmark', TAX: 'coins', CODE: 'building', PERMIT: 'clipboard', OWN: 'refresh', EVI: 'scale', VAC: 'houseAlert', DIV: 'users', INH: 'sprout' } };
   },
   computed: {
@@ -127,7 +130,8 @@ export default {
     priority() { return (this.d.registry || []).filter(c => c.records > 0).slice(0, 6); },
     dots() { const active = new Set(this.priority.map(c => c.code)); return Object.entries(DOTS).map(([code, [x, y]]) => ({ code, x, y, active: active.has(code) })); },
     shortCats() { return Object.entries(SHORT).map(([key, short]) => ({ key, short })); },
-    rows() { const q = this.q.trim().toLowerCase(); return (this.d.registry || []).filter(c => !q || c.name.toLowerCase().includes(q)); },
+    everyCounty() { const have = new Set((this.d.registry || []).map(c => plain(c.name))); return [...(this.d.registry || []), ...FLORIDA.filter(n => !have.has(plain(n))).map(n => ({ code: 'x-' + n, name: n + ' County', records: 0, pillars: {}, missing: true }))]; },
+    rows() { const q = this.q.trim().toLowerCase(); return (this.all67 || q ? this.everyCounty : this.d.registry || []).filter(c => !q || c.name.toLowerCase().includes(q)); },
     pages() { return Math.max(1, Math.ceil(this.rows.length / 8)); },
     pageRows() { return this.rows.slice((this.page - 1) * 8, this.page * 8); },
     queue() {
@@ -140,7 +144,7 @@ export default {
       ];
     }
   },
-  watch: { q() { this.page = 1; } },
+  watch: { q() { this.page = 1; }, all67() { this.page = 1; } },
   mounted() { this.load(); },
   methods: {
     async load() { try { const r = await fetch('/api/v1/county-data/overview'); const j = await r.json(); if (!r.ok) throw new Error(j.error); this.d = j; } catch (e) { this.error = 'County data could not be loaded: ' + e.message; } },

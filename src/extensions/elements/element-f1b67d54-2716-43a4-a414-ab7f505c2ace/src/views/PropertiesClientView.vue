@@ -11,6 +11,7 @@
         <div class="pc-filters">
           <select v-model="signal" class="cx-input"><option value="">All Statuses</option><option v-for="s in signalOptions" :key="s" :value="s">{{ s }}</option></select>
           <select v-model="county" class="cx-input"><option value="">All Markets</option><option v-for="c in counties" :key="c" :value="c">{{ c }}</option></select>
+          <select v-model="sort" class="cx-input pc-sort" title="Sort the list"><option v-for="o in sorts" :key="o.k" :value="o.k">Sort: {{ o.l }}</option></select>
         </div>
         <ul class="pc-list">
           <li v-for="p in pageItems" :key="p.property_id" :class="{ on: sel && sel.property_id === p.property_id }" @click="select(p)">
@@ -77,13 +78,25 @@
 
           <div class="pc-tabbody" v-if="tab === 'Overview' || tab === 'Analysis'">
             <div class="cx-panel">
-              <h3><HhIcon name="home" /> Property Details</h3>
-              <ul class="pc-kv">
+              <div class="pc-rec-head"><h3><HhIcon name="home" /> Property Details</h3><button class="cx-btn sm" @click="editFacts"><HhIcon :name="facts ? 'x' : 'edit'" /> {{ facts ? 'Cancel' : 'Edit Details' }}</button></div>
+              <form v-if="facts" class="pc-facts" @submit.prevent="saveFacts">
+                <label v-for="f in factFields" :key="f.k">{{ f.l }}<select v-if="f.o" v-model="facts[f.k]" class="cx-input"><option value="">Not set</option><option v-for="o in f.o" :key="o">{{ o }}</option></select><input v-else v-model="facts[f.k]" class="cx-input" :type="f.t || 'text'" :inputmode="f.n ? 'decimal' : undefined" :placeholder="f.p || ''" /></label>
+                <button class="cx-btn gold" :disabled="savingFacts"><HhIcon name="save" /> Save Details</button>
+              </form>
+              <p v-if="factNote" class="cx-muted">{{ factNote }}</p>
+              <ul v-if="!facts" class="pc-kv">
                 <li><span>Address</span><b>{{ fullAddress }}</b></li>
                 <li><span>Property Type</span><b>{{ sel.property_type || '—' }}</b></li>
                 <li><span>Bedrooms / Baths</span><b>{{ meta.bedrooms || '—' }} / {{ meta.bathrooms || '—' }}</b></li>
                 <li><span>Living Area</span><b>{{ meta.living_area_sqft ? Number(meta.living_area_sqft).toLocaleString() + ' SF' : '—' }}</b></li>
                 <li><span>Year Built</span><b>{{ meta.year_built || '—' }}</b></li>
+                <li><span>Lot Size</span><b>{{ meta.lot_sqft ? Number(meta.lot_sqft).toLocaleString() + ' SF (' + (meta.lot_sqft / 43560).toFixed(2) + ' ac)' : '—' }}</b></li>
+                <li><span>Construction</span><b>{{ meta.construction || '—' }}</b></li>
+                <li><span>Parking</span><b>{{ meta.parking || '—' }}</b></li>
+                <li><span>Zoning</span><b>{{ meta.zoning || '—' }}</b></li>
+                <li><span>Flood Zone</span><b>{{ meta.flood_zone || '—' }} <a v-if="!meta.flood_zone" class="pc-fema" :href="'https://msc.fema.gov/portal/search?AddressQuery=' + encodeURIComponent(fullAddress)" target="_blank" rel="noopener noreferrer">Check on FEMA</a></b></li>
+                <li><span>Last Sale</span><b>{{ meta.last_sale_date ? saleDay + (meta.last_sale_price ? ' · ' + money(meta.last_sale_price) : '') : '—' }}</b></li>
+                <li><span>Days on Market</span><b>{{ daysOnMarket != null ? daysOnMarket + ' (listed ' + meta.listed_on + ')' : 'Not listed' }}</b></li>
                 <li><span>Land Use</span><b>{{ meta.land_use_code || '—' }}</b></li>
                 <li><span>Parcel</span><b>{{ sel.parcel_raw }}</b></li>
                 <li><span>Tax District</span><b>{{ sel.county_name || sel.county_code }}</b></li>
@@ -95,6 +108,7 @@
               <h3><HhIcon name="wrench" /> Condition &amp; Opportunity</h3>
               <ul class="pc-kv">
                 <li><span>Condition</span><b>{{ meta.condition || 'Not inspected yet' }}</b></li>
+                <li><span>Repair Level</span><b>{{ meta.repair_level || 'Not set' }}</b></li>
                 <li><span>Est. Repairs</span><b>{{ calc.repairs ? money(calc.repairs) : 'Enter in Calculator' }}</b></li>
                 <li><span>Opportunity</span><b>{{ opportunity }}</b></li>
               </ul>
@@ -161,7 +175,8 @@
               <li><span>Owner</span><b>{{ owner.ownerOfRecord || (owner.contacts[0] && owner.contacts[0].name) || '—' }}</b></li>
               <li><span>Owner Type</span><b>{{ ownerType }}</b></li>
               <li><span>Mailing Address</span><b>{{ owner.ownerMailing || '—' }}</b></li>
-              <li><span>Est. Equity</span><b>—</b></li>
+              <li><span>Years Owned</span><b>{{ yearsOwned != null ? yearsOwned : '—' }}</b></li>
+              <li><span>Est. Equity</span><b :title="equity != null ? 'County value less the loan balance entered' : 'Enter the loan balance under Edit Details'">{{ equity != null ? money(equity) : '—' }}</b></li>
               <li><span>Roll Checked</span><b>{{ owner.rollCheckedAt ? date(owner.rollCheckedAt) : '—' }}</b></li>
             </ul>
           </div>
@@ -252,7 +267,7 @@ export default {
   },
   data() {
     return {
-      loaded: false, all: [], q: '', signal: '', county: '', page: 1, sel: null, starred: [],
+      loaded: false, all: [], q: '', signal: '', county: '', sort: 'new', facts: null, factNote: '', savingFacts: false, page: 1, sel: null, starred: [],
       photos: [], photoUrls: [], photoIndex: 0, docs: [], owner: { contacts: [] }, timelineRaw: [], tasks: [],
       compsState: { loading: false, error: '', data: null },
       tabs: ['Overview', 'Map', 'Comps', 'Calculator', 'Analysis', 'Notes'], tab: 'Overview',
@@ -269,8 +284,18 @@ export default {
       const q = this.q.trim().toLowerCase();
       return this.all.filter(p => (!q || [p.address_line1, p.city, p.parcel_raw, p.crownKey, p.postal_code].join(' ').toLowerCase().includes(q))
         && (!this.county || (p.county_name || p.county_code) === this.county)
-        && (!this.signal || (p.events || []).some(e => this.pillar(e.pillar_code) === this.signal)));
+        && (!this.signal || (p.events || []).some(e => this.pillar(e.pillar_code) === this.signal))).sort(this.sorts.find(o => o.k === this.sort).f);
     },
+    sorts() {
+      const val = p => Number(p.assessed_value), num = (a, b, dir) => (!a && !b ? 0 : !a ? 1 : !b ? -1 : dir * (a - b)), at = p => new Date(p.created_at || 0).getTime(), sold = p => { const d = (p.metadata || {}).last_sale_date; return d ? new Date(d).getTime() : 0; };
+      return [{ k: 'new', l: 'Newest first', f: (a, b) => at(b) - at(a) }, { k: 'old', l: 'Oldest first', f: (a, b) => at(a) - at(b) }, { k: 'high', l: 'Value high to low', f: (a, b) => num(val(a), val(b), -1) }, { k: 'low', l: 'Value low to high', f: (a, b) => num(val(a), val(b), 1) },
+        { k: 'signals', l: 'Most signals', f: (a, b) => (b.events_count || 0) - (a.events_count || 0) }, { k: 'owned', l: 'Owned longest', f: (a, b) => num(sold(a), sold(b), 1) }, { k: 'addr', l: 'Address A–Z', f: (a, b) => String(a.address_line1 || '').localeCompare(String(b.address_line1 || ''), 'en', { numeric: true }) }];
+    },
+    factFields: () => [{ k: 'bedrooms', l: 'Bedrooms', n: 1 }, { k: 'bathrooms', l: 'Bathrooms', n: 1 }, { k: 'living_area_sqft', l: 'Living area (SF)', n: 1 }, { k: 'lot_sqft', l: 'Lot size (SF)', n: 1 }, { k: 'year_built', l: 'Year built', n: 1 }, { k: 'construction', l: 'Construction', p: 'Concrete block' }, { k: 'parking', l: 'Parking', p: '2-car garage' }, { k: 'zoning', l: 'Zoning', p: 'RLD-60' }, { k: 'flood_zone', l: 'Flood zone', p: 'X' }, { k: 'condition', l: 'Condition', o: ['Excellent', 'Good', 'Fair', 'Poor', 'Uninhabitable'] }, { k: 'repair_level', l: 'Repair level', o: ['None', 'Light', 'Moderate', 'Heavy', 'Full Rehab'] }, { k: 'last_sale_date', l: 'Last sale date', t: 'date' }, { k: 'last_sale_price', l: 'Last sale price ($)', n: 1 }, { k: 'listed_on', l: 'Listed for sale on', t: 'date' }, { k: 'loan_balance', l: 'Loan balance ($, if known)', n: 1 }],
+    saleDay() { const [y, m] = String(this.meta.last_sale_date || '').split('-'); return m ? new Date(+y, +m - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : y; },
+    yearsOwned() { const d = this.meta.last_sale_date && new Date(this.meta.last_sale_date); return d && !isNaN(d) ? Math.max(0, Math.floor((Date.now() - d) / (365.25 * 864e5))) : null; },
+    daysOnMarket() { const d = this.meta.listed_on && new Date(this.meta.listed_on + 'T00:00:00'); return d && !isNaN(d) ? Math.max(0, Math.floor((Date.now() - d) / 864e5)) : null; },
+    equity() { return this.sel && this.sel.assessed_value && this.meta.loan_balance != null ? Number(this.sel.assessed_value) - Number(this.meta.loan_balance) : null; },
     pages() { return Math.max(1, Math.ceil(this.filtered.length / PER_PAGE)); },
     pageItems() { return this.filtered.slice((this.page - 1) * PER_PAGE, this.page * PER_PAGE); },
     pageButtons() { const n = this.pages, p = this.page; const s = Math.max(1, Math.min(p - 2, n - 4)); return Array.from({ length: Math.min(5, n) }, (_, i) => s + i); },
@@ -279,7 +304,13 @@ export default {
     profit() { return this.arv && this.allIn ? Math.round(this.arv - this.allIn) : null; },
     roi() { return this.profit != null && this.allIn ? Math.round((this.profit / this.allIn) * 1000) / 10 : null; },
     codes() { return ((this.sel && this.sel.events) || []).map(e => e.pillar_code); },
-    ownerType() { return this.codes.includes('OOS') ? 'Out-of-State Owner' : this.codes.includes('ABS') ? 'Absentee Owner' : this.owner.ownerMailing ? 'Owner Occupied' : '—'; },
+    ownerType() { return this.codes.includes('OOS') ? 'Out-of-State Owner' : this.codes.includes('ABS') ? 'Absentee Owner' : this.mailedTo; },
+    // No roll signal: compare where the owner's mail goes with the property itself.
+    mailedTo() {
+      const mail = String(this.owner.ownerMailing || '').toLowerCase(), at = String((this.sel && this.sel.address_line1) || '').toLowerCase().split(/\s+/); if (!mail || at.length < 2) return '—';
+      const st = /,\s*([a-z]{2})[\s,]+\d{5}/.exec(mail);
+      return mail.startsWith(at[0] + ' ') && mail.includes(at[1]) ? 'Owner Occupied' : st && st[1] !== 'fl' ? 'Out-of-State Owner' : 'Absentee Owner';
+    },
     relatives() {
       const own = String(this.owner.ownerOfRecord || '').toLowerCase(), list = [];
       this.owner.contacts.forEach((c, i) => { if (i > 0 && c.name && c.name.toLowerCase() !== own) list.push({ name: c.name, relation: 'Linked contact', phone: c.phones[0] }); (c.relatives || []).forEach(r => list.push(r)); });
@@ -315,7 +346,7 @@ export default {
     },
     nextSteps() { return (this.tasks || []).slice(0, 5).map(t => ({ id: t.task_id, title: t.title, done: Boolean(t.is_completed) })); }
   },
-  watch: { q() { this.page = 1; }, signal() { this.page = 1; }, county() { this.page = 1; } },
+  watch: { q() { this.page = 1; }, signal() { this.page = 1; }, county() { this.page = 1; }, sort() { this.page = 1; } },
   async mounted() {
     try { this.starred = JSON.parse(localStorage.getItem('hh_starred_props') || '[]'); } catch (e) { this.starred = []; }
     try { const r = await fetch('/api/v1/properties?limit=2000'); const j = await r.json(); this.all = j.properties || []; } catch (e) { /* empty */ }
@@ -323,6 +354,19 @@ export default {
     if (this.all.length) this.select(this.all[0]);
   },
   methods: {
+    editFacts() { this.factNote = ''; if (this.facts) { this.facts = null; return; } const m = this.meta; this.facts = Object.fromEntries(this.factFields.map(f => [f.k, m[f.k] == null ? '' : f.t === 'date' && String(m[f.k]).length === 7 ? m[f.k] + '-01' : m[f.k]])); },
+    async saveFacts() {
+      const m = this.meta, p = this.sel, body = {};
+      this.factFields.forEach(f => { const now = String(this.facts[f.k] ?? '').trim(), was = m[f.k] == null ? '' : f.t === 'date' && String(m[f.k]).length === 7 ? m[f.k] + '-01' : String(m[f.k]); if (now !== was) body[f.k] = now; });
+      if (!Object.keys(body).length) { this.facts = null; return; }
+      this.savingFacts = true;
+      try {
+        const r = await fetch('/api/v1/properties/' + p.property_id + '/facts', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+        p.metadata = j.metadata; this.facts = null; this.factNote = 'Details saved.';
+      } catch (e) { this.factNote = 'Not saved: ' + e.message; }
+      this.savingFacts = false;
+    },
     dialPhone(phone) { if (phone) dial(phone); },
     async sendText() {
       const name = this.owner.ownerOfRecord || (this.owner.contacts[0] && this.owner.contacts[0].name) || '', m = window.prompt('Text to ' + (name || this.phone) + ':');
@@ -394,6 +438,9 @@ export default {
 </script>
 
 <style scoped>
+.pc-filters .pc-sort { grid-column: 1 / -1; flex: 1 1 100%; }
+.pc-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .pc-facts label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--cx-sub); min-width: 0; } .pc-facts .cx-input { width: 100%; min-width: 0; } .pc-facts button { grid-column: 1 / -1; }
+.pc-fema { font-size: 11px; font-weight: 600; color: #8cc0ff; }
 .propc { padding-top: 0; }
 .pc-grid { display: grid; grid-template-columns: 240px minmax(0, 1.35fr) minmax(0, 1.25fr) minmax(250px, .9fr); gap: 10px; align-items: start; }
 .cx-panel h3 { margin: 0 0 8px; font-size: 15px; font-weight: 800; color: #fff; }

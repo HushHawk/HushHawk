@@ -221,9 +221,9 @@
             <h4>Title &amp; Escrow Checklist</h4>
           </div>
           <div class="milestones-list">
-            <label v-for="(m, i) in selectedContract.milestones" :key="m.title" class="milestone-item">
-              <input type="checkbox" v-model="m.done" />
-              <span :class="{ done: m.done }">{{ m.title }}</span>
+            <label v-for="(m, i) in selectedContract.milestones" :key="m.key || i" class="milestone-item">
+              <input type="checkbox" :checked="m.completed" disabled title="Change the steps in Contracts" />
+              <span :class="{ done: m.completed }">{{ m.name }}</span>
               <small>{{ m.detail }}</small>
             </label>
           </div>

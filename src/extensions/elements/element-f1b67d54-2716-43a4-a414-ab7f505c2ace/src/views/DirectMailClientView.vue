@@ -5,9 +5,9 @@
       <div><h1>Direct Mail Command Center</h1><p>Target · Create · Print · Mail · Track · Convert · Scale</p></div>
       <div class="dm-engine"><b>The Real Estate Mail Engine</b><small>Powered by HawkAI™ + CrownKey™</small></div>
       <div class="cx-title-actions">
-        <button class="cx-btn green" @click="toProduction"><HhIcon name="plus" /> New Campaign</button>
+        <button class="cx-btn green" @click="toProduction()"><HhIcon name="plus" /> New Campaign</button>
         <button class="cx-btn" @click="go('/direct-mail?classic=1')"><HhIcon name="layers" /> Campaign Library</button>
-        <button class="cx-btn gold" @click="toProduction"><HhIcon name="printer" /> Production Queue</button>
+        <button class="cx-btn gold" @click="toProduction()"><HhIcon name="printer" /> Production Queue</button>
       </div>
     </div>
 
@@ -17,23 +17,44 @@
 
     <div class="dm-flow">
       <span class="dm-flow-lead"><HhIcon name="barChart" /> Mailing Workflow</span>
-      <button v-for="(s, i) in workflow" :key="s.t" class="dm-flow-step" :class="{ done: s.done }" @click="s.go ? go(s.go) : toProduction()"><HhIcon :name="s.i" :size="20" /><span><b>{{ i + 1 }} {{ s.t }}</b><small>{{ s.s }}</small></span></button>
+      <button v-for="(s, i) in workflow" :key="s.t" class="dm-flow-step" :class="{ done: s.done }" @click="s.go ? go(s.go) : toProduction(s.step)"><HhIcon :name="s.i" :size="20" /><span><b>{{ i + 1 }} {{ s.t }}</b><small>{{ s.s }}</small></span></button>
     </div>
 
     <div class="dm-grid">
       <div class="cx-panel dm-list">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="target" /></span><div><h3>Target List Builder</h3><p>{{ aud ? aud.registered + ' registered properties checked' : 'Loading…' }}</p></div></div>
         <div class="cx-tabs flat"><button v-for="t in [1, 2, 3]" :key="t" :class="{ on: touch === t }" @click="touch = t">Letter {{ t }}</button></div>
+        <div class="dm-saved">
+          <select v-model="listId" class="cx-input" title="Saved lists" @change="openList"><option value="">{{ lists.length ? 'Saved lists (' + lists.length + ')' : 'No saved lists yet' }}</option><option v-for="l in lists" :key="l.id" :value="l.id">{{ l.name }}</option></select>
+          <button class="cx-btn sm" :disabled="busy" title="Save these filters as a list" @click="saveList"><HhIcon name="save" /> Save</button>
+          <button v-if="listId" class="cx-btn sm" :disabled="busy" title="Delete this saved list" @click="deleteList"><HhIcon name="trash" /></button>
+        </div>
         <div v-if="aud" class="dm-aud">
-          <div class="dm-elig"><strong>{{ aud.eligibleCount }}</strong><span>ready to mail for <b>{{ aud.touchName }}</b><small>{{ aud.gapDays }}-day gap between letters</small></span></div>
-          <h5>Data Sources (by signal)</h5>
-          <ul class="dm-rows"><li v-for="(n, k) in aud.byPillar" :key="k"><HhIcon name="checkSquare" class="cx-up" />{{ pillarName(k) }}<em>{{ n }}</em></li><li v-if="!Object.keys(aud.byPillar || {}).length" class="cx-muted">No eligible properties for this letter right now.</li></ul>
+          <div class="dm-elig"><strong>{{ audBusy ? '…' : aud.eligibleCount }}</strong><span>ready to mail for <b>{{ aud.touchName }}</b><small>{{ aud.gapDays }}-day gap between letters{{ filterCount ? ' · ' + filterCount + ' filter' + (filterCount > 1 ? 's' : '') + ' on' : '' }}</small></span></div>
+          <details open><summary>Data Sources (by signal)</summary>
+            <label v-for="p in signalChoices" :key="p.key" class="dm-ck"><input v-model="flt.pillars" type="checkbox" :value="p.key" />{{ p.label }}<em :title="p.count + ' properties have this signal'">{{ p.count }}</em></label>
+            <small class="cx-muted">None ticked = every signal.</small></details>
+          <details><summary>Geography</summary><label v-for="c in choices.counties" :key="c.key" class="dm-ck"><input v-model="flt.counties" type="checkbox" :value="c.key" />{{ c.label }}<em>{{ c.count }}</em></label></details>
+          <details><summary>Property Type</summary><label v-for="c in choices.propertyTypes" :key="c.key" class="dm-ck"><input v-model="flt.propertyTypes" type="checkbox" :value="c.key" />{{ c.label }}<em>{{ c.count }}</em></label><small v-if="!choices.propertyTypes.length" class="cx-muted">No property types on record yet.</small></details>
+          <details><summary>Value &amp; Last Sale</summary>
+            <div class="dm-two"><label>County value from<input v-model.lazy="flt.minValue" class="cx-input" inputmode="numeric" placeholder="$ any" /></label><label>to<input v-model.lazy="flt.maxValue" class="cx-input" inputmode="numeric" placeholder="$ any" /></label></div>
+            <label class="dm-fl">Last sale<select v-model="flt.ownedYears" class="cx-input"><option value="">Any time</option><option v-for="y in [2, 5, 10, 15, 20]" :key="y" :value="y">Owned {{ y }}+ years</option></select></label>
+            <small class="cx-muted">Value is the county's market value. Loan balances are not in the county data, so equity cannot be filtered.</small></details>
+          <details><summary>Owner Type</summary>
+            <label class="dm-fl">Owner is<select v-model="flt.ownerType" class="cx-input"><option value="">Anyone</option><option value="INDIVIDUAL">A person</option><option value="COMPANY">A company / LLC</option></select></label>
+            <label class="dm-fl">Owner lives<select v-model="flt.ownerPlace" class="cx-input"><option value="">Anywhere</option><option value="OWNER_OCCUPIED">In the property's ZIP</option><option value="ABSENTEE">Elsewhere (absentee)</option><option value="OUT_OF_STATE">Out of state</option><option value="IN_STATE">In Florida</option></select></label></details>
+          <details><summary>Exclude</summary>
+            <label class="dm-fl">Contacted in the last<select v-model="flt.excludeContactedDays" class="cx-input"><option value="">Do not check</option><option v-for="d in [30, 60, 90, 180]" :key="d" :value="d">{{ d }} days</option></select></label>
+            <label v-for="p in signalChoices.filter(x => x.count)" :key="'x' + p.key" class="dm-ck"><input v-model="flt.excludePillars" type="checkbox" :value="p.key" />Without {{ p.label }}</label>
+            <small class="cx-muted">Leads, opt-outs, returned mail and duplicate owners are always left out.</small></details>
+          <button v-if="filterCount" class="cx-btn sm" @click="resetFilters"><HhIcon name="refresh" /> Clear filters</button>
           <h5>Why others are held back</h5>
           <ul class="dm-rows"><li v-for="(n, r) in aud.reasons" :key="r"><HhIcon name="info" class="cx-muted" />{{ r }}<em>{{ n }}</em></li></ul>
           <h5>Address &amp; ownership checks</h5>
           <ul class="dm-rows"><li v-for="c in aud.checks" :key="c.key"><HhIcon :name="c.failed ? 'alert' : 'checkCircle'" :class="c.failed ? 'cx-down' : 'cx-up'" />{{ c.label }}<em>{{ c.total - c.failed }}/{{ c.total }}</em></li></ul>
         </div>
-        <button class="cx-btn gold block" @click="toProduction"><HhIcon name="zap" /> Build Mailing Run ({{ aud ? aud.eligibleCount : 0 }})</button>
+        <p v-if="notice" class="dm-msg">{{ notice }}</p>
+        <button class="cx-btn gold block" @click="toProduction()"><HhIcon name="zap" /> Build Mailing Run ({{ aud ? aud.eligibleCount : 0 }})</button>
       </div>
 
       <div class="dm-mid">
@@ -48,15 +69,20 @@
           <div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>3-Letter Campaign Sequence</h3><p>The letters and envelopes uploaded for each touch.</p></div></div>
           <div class="dm-letters"><div v-for="t in touches" :key="t.touch" class="dm-letter" :class="{ ready: t.letter }">
             <div class="dm-sheet"><img src="/images/hushhawk-nexus-logo.png" alt="" /><b>{{ t.name }}</b><i></i><i></i><i class="s"></i><HhIcon name="scan" :size="20" /></div>
-            <small>{{ t.letter ? t.letter.filename : 'No letter uploaded' }}</small><small>{{ t.envelope ? 'Envelope ready' : 'No envelope yet' }}</small></div></div>
-          <div class="dm-ltools"><button class="cx-btn sm" @click="toProduction"><HhIcon name="edit" /> Edit Letter</button><button class="cx-btn sm" @click="toProduction"><HhIcon name="sliders" /> Customize &amp; Merge Fields</button><button class="cx-btn sm" @click="go('/hawkai')"><HhIcon name="sparkles" /> HawkAI Rewrite</button><button class="cx-btn sm" @click="toProduction"><HhIcon name="eye" /> Full Preview</button><button class="cx-btn sm" @click="toProduction"><HhIcon name="download" /> Download PDF</button></div>
+            <small>{{ t.letter ? t.letter.filename : 'No letter uploaded' }}</small><small>{{ t.envelope ? 'Envelope ready' : 'No envelope yet' }}{{ t.letterB ? ' · version B ready' : '' }}</small></div></div>
+          <div class="dm-ltools"><button class="cx-btn sm" @click="toProduction()"><HhIcon name="edit" /> Edit Letter</button><button class="cx-btn sm" @click="toProduction()"><HhIcon name="sliders" /> Customize &amp; Merge Fields</button><button class="cx-btn sm" @click="go('/hawkai')"><HhIcon name="sparkles" /> HawkAI Rewrite</button><button class="cx-btn sm" title="Upload a second version of a letter and split the run between the two" @click="toProduction(2)"><HhIcon name="layers" /> A/B Test</button><button class="cx-btn sm" @click="toProduction(2)"><HhIcon name="eye" /> Full Preview</button><button class="cx-btn sm" @click="toProduction()"><HhIcon name="download" /> Download PDF</button></div>
         </div>
       </div>
 
       <div class="dm-right">
         <div class="cx-panel">
-          <div class="cx-head"><span class="cx-ico"><HhIcon name="map" /></span><div><h3>Geographic Coverage – Mailing</h3><p>Pieces mailed by signal and letter</p></div></div>
-          <ul class="dm-rows big"><li v-for="p in pillars" :key="p.pillar_code + p.touch"><HhIcon name="mapPin" class="cx-gold" />{{ p.pillarName }} <small>(letter {{ p.touch }})</small><em>{{ p.pieces }}</em></li><li v-if="!pillars.length" class="cx-muted">No pieces mailed yet.</li></ul>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="map" /></span><div><h3>Geographic Coverage – Mailing</h3><p>Where the letters went, by county and property ZIP</p></div></div>
+          <svg viewBox="0 0 200 175" class="dm-map" role="img" aria-label="Map of letters by county"><path :d="flPath" /><circle v-for="c in mapDots" :key="c.code" :cx="c.x" :cy="c.y" :r="c.r" :style="{ fill: c.fill }"><title>{{ c.name }}: {{ c.pieces }} letters, {{ c.responded }} responses</title></circle></svg>
+          <template v-if="coverage.zips.length"><div class="dm-legend"><span>Fewer</span><i></i><span>More letters</span></div>
+            <div class="dm-zips"><span v-for="z in coverage.zips.slice(0, 18)" :key="z.code" :style="{ background: heat(z.pieces, maxZip) }" :title="z.pieces + ' letters, ' + z.scanned + ' scanned, ' + z.responded + ' responded'"><b>{{ z.code }}</b>{{ z.pieces }}</span></div>
+            <ul class="dm-rows"><li v-for="c in coverage.counties" :key="c.code"><HhIcon name="mapPin" class="cx-gold" />{{ c.name || c.code }}<small>{{ c.mailed }} mailed · {{ c.responded }} responded</small><em>{{ c.pieces }}</em></li></ul></template>
+          <p v-else class="cx-muted dm-note">The map fills in when the first mailing run is built.</p>
+          <ul v-if="pillars.length" class="dm-rows dm-bysig"><li v-for="p in pillars" :key="p.pillar_code + p.touch"><HhIcon name="layers" class="cx-muted" />{{ p.pillarName }} <small>(letter {{ p.touch }})</small><em>{{ p.pieces }}</em></li></ul>
         </div>
         <div class="cx-panel dm-ai">
           <div class="cx-head"><img src="/icons/brand/hushhawk-emblem.svg" alt="" class="dm-emblem" /><div><h3>HawkAI™ Mail Intelligence</h3></div></div>
@@ -75,15 +101,21 @@
       <div class="cx-panel">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="trendingUp" /></span><div><h3>Performance by Signal</h3></div></div>
         <div class="cx-table-wrap"><table class="cx-table"><thead><tr><th>Signal</th><th>Mailed</th><th>QR Scans</th><th>Conversions</th><th>Scan rate</th></tr></thead>
-          <tbody><tr v-for="(s, k) in pillarStats" :key="k"><td>{{ s.name }}</td><td>{{ s.mailed }}</td><td>{{ s.scans }}</td><td>{{ s.conversions }}</td><td>{{ s.scanRate != null ? s.scanRate + '%' : '—' }}</td></tr></tbody></table></div>
+          <tbody><tr v-for="(s, k) in pillarStats" :key="k"><td>{{ s.name }}</td><td>{{ s.mailed }}</td><td>{{ s.scans }}</td><td>{{ s.conversions }}</td><td>{{ s.scanRate || '—' }}</td></tr></tbody></table></div>
       </div>
       <div class="cx-panel">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="link" /></span><div><h3>Response Tracking &amp; Attribution</h3></div></div>
-        <div class="dm-resp"><div class="g"><HhIcon name="scan" :size="22" /><b>QR Scans</b><strong>{{ sumT('scans') }}</strong></div><div class="b"><HhIcon name="inbox" :size="22" /><b>Responses</b><strong>{{ sumT('responses') }}</strong></div><div class="p"><HhIcon name="send" :size="22" /><b>Mailed</b><strong>{{ sumT('mailed') }}</strong></div><div class="r"><HhIcon name="alert" :size="22" /><b>Returned</b><strong>{{ sumT('problems') }}</strong></div></div>
+        <div class="dm-resp"><div v-for="c in channelCards" :key="c.l" :class="c.c" :title="c.t"><HhIcon :name="c.i" :size="22" /><b>{{ c.l }}</b><strong>{{ c.v }}</strong></div></div>
+        <p class="cx-muted dm-note">{{ sumT('mailed') }} mailed · {{ sumT('problems') }} returned or opted out. Calls, texts and emails count when they arrive after that property's letter was mailed.</p>
+        <template v-if="abRows.length"><h5 class="dm-h5">A/B Test Results</h5>
+          <table class="cx-table"><thead><tr><th>Letter</th><th>Version</th><th>Letters</th><th>Scanned</th><th>Responded</th></tr></thead><tbody><tr v-for="v in abRows" :key="v.touch + v.variant"><td>{{ touchName(v.touch) }}</td><td><b>{{ v.variant }}</b> <span v-if="v.best" class="cx-chip green">Ahead</span></td><td>{{ v.pieces }}</td><td>{{ v.scanned }} <small>{{ rate(v.scanned, v.mailed) }}</small></td><td>{{ v.responded }} <small>{{ rate(v.responded, v.mailed) }}</small></td></tr></tbody></table></template>
       </div>
       <div class="cx-panel">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="workflow" /></span><div><h3>Automations &amp; Follow-Up</h3></div></div>
-        <ul class="cx-list"><li><HhIcon name="checkCircle" class="cx-up" /> QR scans create a seller lead automatically</li><li><HhIcon name="checkCircle" class="cx-up" /> Next letter is offered when the gap has passed</li><li><HhIcon name="checkCircle" class="cx-up" /> Returned mail is flagged on the run</li></ul>
+        <p class="cx-muted dm-note">What happens when somebody fills in the callback form from a letter.</p>
+        <label v-for="o in followRows" :key="o.k" class="dm-sw"><span><b>{{ o.l }}</b><small>{{ o.s }}</small></span><span class="dm-switch"><input type="checkbox" :checked="follow[o.k]" :disabled="busy || !followLoaded" @change="setFollow({ [o.k]: $event.target.checked })" /><i></i></span></label>
+        <label v-if="follow.assign" class="dm-fl">Assign to<select class="cx-input" :value="follow.assignTo" :disabled="busy" @change="setFollow({ assignTo: $event.target.value })"><option value="">Whoever has the fewest open leads</option><option v-for="t in team" :key="t">{{ t }}</option></select></label>
+        <p v-if="follow.assign && !follow.leads && !follow.tasks" class="cx-muted dm-note">Turn on leads or tasks as well, so there is something to assign.</p>
         <button class="cx-btn sm" @click="go('/automations')">Manage Automations <HhIcon name="arrowRight" /></button>
       </div>
     </div>
@@ -91,7 +123,7 @@
     <div ref="production" class="cx-panel dm-prod">
       <div class="cx-head"><span class="cx-ico"><HhIcon name="printer" /></span><div><h3>Production &amp; Fulfillment – In-House Mailing</h3><p>Build the run, print letters and envelopes, mark them mailed and track every piece.</p></div></div>
       <div class="cx-tabs flat dm-ptabs"><button class="on">In-House Print</button><button disabled title="USPS full-service mailing is not connected">USPS (Full Service) – not connected</button><button disabled title="No third-party print vendor is connected">Third-Party – not connected</button></div>
-      <InHouseMailing />
+      <InHouseMailing ref="mailing" :filters="sentFilters" :filter-count="filterCount" @changed="refreshRuns" />
     </div>
 
     <div class="dm-strip"><span><HhIcon name="crown" /> CrownKey™ Targeting</span><span><HhIcon name="sparkles" /> HawkAI™ Copy</span><span><HhIcon name="barChart" /> HawkTrack™ Attribution</span><span><HhIcon name="mail" /> USPS Ready</span><span><HhIcon name="trendingUp" /> Performance &amp; ROI</span><span><HhIcon name="layers" /> Scalable Production</span></div>
@@ -100,14 +132,34 @@
 
 <script>
 import InHouseMailing from './InHouseMailing.vue';
-const PILLARS = { ABS: 'Absentee Owner', FC: 'Foreclosure', PFC: 'Pre-Foreclosure', TAX: 'Tax Delinquency', CODE: 'Code Violation', PRB: 'Probate / Estate', VAC: 'Vacant', DIV: 'Divorce', EVI: 'Eviction', INH: 'Inherited', OWN: 'Ownership Change' };
+import { FL_PATH, FL_DOTS } from './floridaMap.js';
+const EMPTY = () => ({ pillars: [], excludePillars: [], counties: [], propertyTypes: [], minValue: '', maxValue: '', ownedYears: '', ownerType: '', ownerPlace: '', excludeContactedDays: '' });
+const isSet = v => (Array.isArray(v) ? v.length > 0 : v !== '' && v != null);
+const MAIN = ['ABS', 'OOS', 'FC', 'PFC', 'TAX', 'CODE', 'ML', 'PRB', 'VAC'];
+const PILLARS = { ABS: 'Absentee Owner', FC: 'Foreclosure', PFC: 'Pre-Foreclosure', TAX: 'Tax Delinquency', CODE: 'Code Violation', PRB: 'Probate / Estate', VAC: 'Vacant', DIV: 'Divorce', EVI: 'Eviction', INH: 'Inherited', OWN: 'Ownership Change', ML: 'Municipal Liens', OOS: 'Out of State Owner', TCERT: 'Tax Certificate', TDEED: 'Tax Deed' };
 export default {
   name: 'DirectMailClientView',
   components: { InHouseMailing },
   emits: ['navigate'],
-  data: () => ({ status: null, runs: [], tracking: null, pillarStats: {}, auds: {}, touch: 1, runTab: 'active', leads: [], contracts: [], spend: null }),
+  data: () => ({ status: null, runs: [], tracking: null, pillarStats: {}, auds: {}, touch: 1, runTab: 'active', leads: [], contracts: [], spend: null, flPath: FL_PATH, flt: EMPTY(), lists: [], listId: '', audBusy: false, coverage: { counties: [], zips: [] }, follow: { assign: false, assignTo: '', tasks: false, leads: false }, followLoaded: false, team: [], notice: '', busy: false }),
   computed: {
     aud() { return this.auds[this.touch] || null; },
+    sentFilters() { return JSON.parse(JSON.stringify(this.flt)); },
+    filterCount() { return Object.values(this.flt).filter(isSet).length; },
+    choices() { return (this.aud && this.aud.choices) || { counties: [], propertyTypes: [], signals: [] }; },
+    signalChoices() { const have = this.choices.signals, n = k => (have.find(x => x.key === k) || { count: 0 }).count; return [...MAIN, ...have.map(x => x.key).filter(k => !MAIN.includes(k))].map(key => ({ key, label: PILLARS[key] || key, count: n(key) })); },
+    maxZip() { return Math.max(1, ...this.coverage.zips.map(z => z.pieces)); },
+    mapDots() {
+      const max = Math.max(1, ...this.coverage.counties.map(c => c.pieces));
+      return Object.entries(FL_DOTS).filter(([k]) => k !== 'FLA').map(([code, [x, y]]) => { const c = this.coverage.counties.find(z => z.code === code) || { name: code, pieces: 0, responded: 0 }; return { ...c, code, x, y, r: c.pieces ? 4 + 6 * (c.pieces / max) : 2.5, fill: c.pieces ? this.heat(c.pieces, max) : '#48617f' }; });
+    },
+    channelCards() {
+      const c = (this.tracking && this.tracking.channels) || {};
+      return [{ l: 'Calls', i: 'phone', c: 'g', v: c.calls || 0, t: 'Inbound calls about a mailed property' }, { l: 'Texts', i: 'message', c: 'b', v: c.texts || 0, t: 'Inbound texts about a mailed property' }, { l: 'Emails', i: 'mail', c: 'p', v: c.emails || 0, t: 'Inbound emails about a mailed property' },
+        { l: 'QR Scans', i: 'scan', c: 'g', v: c.scans != null ? c.scans : this.sumT('scans'), t: 'Letters scanned' }, { l: 'Web Form', i: 'inbox', c: 'b', v: c.webForms != null ? c.webForms : this.sumT('responses'), t: 'Callback forms filled in from a letter' }];
+    },
+    abRows() { const V = (this.tracking && this.tracking.variants) || [], rt = v => (v && v.mailed ? v.responded / v.mailed : 0); return V.map(v => { const o = V.find(x => x.touch === v.touch && x.variant !== v.variant); return { ...v, best: rt(v) > rt(o) }; }); },
+    followRows() { return [{ k: 'assign', l: 'Auto-assign new responses to team', s: 'The new lead and task get an owner' }, { k: 'tasks', l: 'Create follow-up tasks', s: 'A call-back task due the next day' }, { k: 'leads', l: 'Move qualified leads to Seller Leads', s: 'A new seller lead with the name, phone and property' }]; },
     touches() { return (this.status && this.status.touches) || [1, 2, 3].map(t => ({ touch: t, name: 'Letter ' + t })); },
     pillars() { return (this.tracking && this.tracking.pillars) || []; },
     kpis() {
@@ -126,26 +178,56 @@ export default {
     roi() { return this.spend ? this.dmRevenue / this.spend : 0; },
     workflow() {
       const t = this.touches;
-      return [{ i: 'users', t: 'Build List', s: 'Target & filter', done: !!(this.aud && this.aud.registered) }, { i: 'file', t: 'Create Letters', s: 'Templates', done: t.some(x => x.letter) },
-        { i: 'printer', t: 'Print & Prep', s: 'Letters + envelopes', done: this.runs.length > 0 }, { i: 'send', t: 'Mail', s: 'USPS / in-house', done: this.runs.some(r => r.status === 'MAILED') },
-        { i: 'target', t: 'Track Responses', s: 'QR · calls · texts', done: this.sumT('scans') > 0 }, { i: 'handshake', t: 'Convert & Close', s: 'Leads → contracts', go: '/seller-leads' }];
+      return [{ i: 'users', t: 'Build List', s: 'Target & filter', step: 1, done: !!(this.aud && this.aud.registered) }, { i: 'file', t: 'Create Letters', s: 'Templates', step: 2, done: t.some(x => x.letter) },
+        { i: 'printer', t: 'Print & Prep', s: 'Letters + envelopes', step: 3, done: this.runs.length > 0 }, { i: 'send', t: 'Mail', s: 'USPS / in-house', step: 3, done: this.runs.some(r => r.status === 'MAILED') },
+        { i: 'target', t: 'Track Responses', s: 'QR · calls · texts', step: 4, done: this.sumT('scans') > 0 }, { i: 'handshake', t: 'Convert & Close', s: 'Leads → contracts', go: '/seller-leads' }];
     }
   },
-  watch: { touch: { handler(t) { if (!this.auds[t]) this.loadAud(t); } } },
+  watch: { touch(t) { this.loadAud(t); }, flt: { deep: true, handler() { clearTimeout(this.fltTimer); this.fltTimer = setTimeout(() => this.loadAud(this.touch), 250); } } },
+  beforeUnmount() { clearTimeout(this.fltTimer); },
   async mounted() {
     const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
     const [s, r, t, p] = await Promise.all([J('/api/v1/direct-mail/inhouse/status'), J('/api/v1/direct-mail/inhouse/runs'), J('/api/v1/direct-mail/inhouse/tracking'), J('/api/v1/direct-mail/stats-by-pillar')]);
     this.status = s; this.runs = (r && r.runs) || []; this.tracking = t; this.pillarStats = (p && p.stats) || {};
-    this.loadAud(1);
+    this.loadAud(1); this.loadExtras();
     const [l, c, e] = await Promise.all([J('/api/v1/seller-leads'), J('/api/v1/contracts'), J('/api/v1/company-expenses?from=' + new Date().getFullYear() + '-01-01')]);
     this.leads = (l && l.leads) || []; this.contracts = (c && c.contracts) || [];
     if (e && Array.isArray(e.expenses)) { const m = e.expenses.filter(x => /mail/i.test(x.category || '')); this.spend = m.length ? m.reduce((a, x) => a + (Number(x.amount) || 0), 0) : null; }
   },
   methods: {
-    async loadAud(t) { const r = await fetch('/api/v1/direct-mail/inhouse/audience?touch=' + t).then(x => (x.ok ? x.json() : null)).catch(() => null); if (r) this.auds = { ...this.auds, [t]: r }; },
+    async loadAud(t) {
+      const q = JSON.stringify(this.flt); this.audBusy = true;
+      const r = await fetch('/api/v1/direct-mail/inhouse/audience?touch=' + t + (this.filterCount ? '&filters=' + encodeURIComponent(q) : '')).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      if (q !== JSON.stringify(this.flt)) return; // the filters changed while this was loading
+      this.audBusy = false;
+      if (r) this.auds = { ...this.auds, [t]: r }; else this.notice = 'The list could not be checked. Try again.';
+    },
+    async loadExtras() {
+      const J = u => fetch('/api/v1/direct-mail/inhouse/' + u).then(r => (r.ok ? r.json() : null)).catch(() => null);
+      const [l, c, f] = await Promise.all([J('lists'), J('coverage'), J('followup')]);
+      this.lists = (l && l.lists) || []; if (c) this.coverage = c; if (f) { this.follow = f.followup; this.team = f.team || []; this.followLoaded = true; }
+    },
+    async refreshRuns() {
+      const J = u => fetch('/api/v1/direct-mail/inhouse/' + u).then(r => (r.ok ? r.json() : null)).catch(() => null);
+      const [s, r, t] = await Promise.all([J('status'), J('runs'), J('tracking')]); if (s) this.status = s; if (r) this.runs = r.runs || []; if (t) this.tracking = t;
+      this.loadAud(this.touch); this.loadExtras();
+    },
+    async send(url, method, body) { const r = await fetch('/api/v1/direct-mail/inhouse/' + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; },
+    async act(fn, ok) { this.busy = true; this.notice = ''; try { await fn(); this.notice = ok; } catch (e) { this.notice = 'Not saved: ' + e.message; } this.busy = false; },
+    resetFilters() { this.flt = EMPTY(); this.listId = ''; },
+    openList() { const l = this.lists.find(x => x.id === this.listId); if (!l) { this.resetFilters(); return; } const f = EMPTY(); Object.keys(f).forEach(k => { if (l.filters && l.filters[k] != null) f[k] = l.filters[k]; }); this.touch = l.touch; this.flt = f; this.notice = ''; },
+    saveList() {
+      const cur = this.lists.find(x => x.id === this.listId), name = window.prompt('Name for this list', cur ? cur.name : ''); if (!name || !name.trim()) return;
+      const dup = this.lists.find(x => x.name.toLowerCase() === name.trim().toLowerCase()); if (dup && (!cur || dup.id !== cur.id) && !window.confirm('Replace the saved list "' + dup.name + '"?')) return;
+      this.act(async () => { const j = await this.send('lists', 'POST', { name, touch: this.touch, filters: this.flt }); this.lists = (await this.send('lists', 'GET')).lists; this.listId = j.list.id; }, 'List saved.');
+    },
+    deleteList() { const l = this.lists.find(x => x.id === this.listId); if (!l || !window.confirm('Delete the saved list "' + l.name + '"? The properties are not affected.')) return; this.act(async () => { await this.send('lists/' + l.id, 'DELETE'); this.lists = this.lists.filter(x => x.id !== l.id); this.listId = ''; }, 'List deleted.'); },
+    setFollow(change) { this.act(async () => { try { this.follow = (await this.send('followup', 'PUT', change)).followup; } catch (e) { this.follow = { ...this.follow }; throw e; } }, 'Follow-up saved.'); },
+    heat(n, max) { const k = Math.min(1, n / (max || 1)); return 'rgb(' + Math.round(38 + 190 * k) + ',' + Math.round(92 + 60 * k) + ',' + Math.round(150 - 100 * k) + ')'; },
+    rate(a, b) { return b ? ((a / b) * 100).toFixed(1) + '%' : ''; },
     go(p) { this.$emit('navigate', p); },
     money(n) { n = Number(n) || 0; return n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : '$' + Math.round(n).toLocaleString('en-US'); },
-    toProduction() { this.$refs.production && this.$refs.production.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+    toProduction(step) { if (step && this.$refs.mailing) this.$refs.mailing.openStep(step, this.touch); this.$refs.production && this.$refs.production.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
     sumT(k) { return ((this.tracking && this.tracking.touches) || []).reduce((a, t) => a + (Number(t[k]) || 0), 0); },
     pillarName(k) { return PILLARS[k] || k; },
     touchName(t) { const x = this.touches.find(y => y.touch === t); return x ? x.name : 'Letter ' + t; },
@@ -170,6 +252,16 @@ export default {
 .dm-elig { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(233, 196, 106, .45); } .dm-elig strong { font-size: 32px; color: #f3d27c; } .dm-elig span { font-size: 12.5px; color: #dbe5f5; } .dm-elig small { display: block; color: var(--cx-sub); }
 .dm-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; } .dm-rows li { display: flex; gap: 7px; align-items: center; font-size: 12.5px; color: #dbe5f5; }
 .dm-rows em { margin-left: auto; font-style: normal; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: rgba(110, 170, 240, .15); color: #cfe2ff; font-size: 11.5px; } .dm-rows small { color: var(--cx-sub); } .dm-rows.big li { font-size: 13.5px; }
+.dm-saved { display: flex; gap: 6px; } .dm-saved select { flex: 1; min-width: 0; }
+.dm-aud details { border-top: 1px solid var(--cx-line); padding: 7px 0; } .dm-aud summary { cursor: pointer; font-size: 12.5px; font-weight: 700; color: #fff; } .dm-aud details > small { display: block; margin-top: 5px; font-size: 11px; line-height: 1.4; }
+.dm-ck { display: flex; gap: 7px; align-items: center; padding: 3px 0; font-size: 12.5px; color: #dbe5f5; cursor: pointer; } .dm-ck em { margin-left: auto; font-style: normal; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: rgba(110, 170, 240, .15); color: #cfe2ff; font-size: 11.5px; } .dm-ck input { accent-color: #d6a446; }
+.dm-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .dm-two label, .dm-fl { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; font-size: 11.5px; color: var(--cx-sub); } .dm-two input { min-width: 0; width: 100%; }
+.dm-msg { margin: 0; font-size: 12.5px; color: #f3d27c; } .dm-h5 { margin: 10px 0 4px; font-size: 12.5px; color: #fff; }
+.dm-map { display: block; width: 100%; max-height: 230px; } .dm-map path { fill: rgba(70, 130, 200, .16); stroke: #4f86c6; stroke-width: 1; } .dm-map circle { stroke: #fff; stroke-width: .6; }
+.dm-legend { display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 11px; color: var(--cx-sub); } .dm-legend i { width: 110px; height: 7px; border-radius: 99px; background: linear-gradient(90deg, rgb(38, 92, 150), rgb(228, 152, 50)); }
+.dm-zips { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 4px; margin: 8px 0; } .dm-zips span { display: flex; justify-content: space-between; padding: 5px 7px; border-radius: 6px; font-size: 11.5px; color: #fff; } .dm-bysig { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--cx-line); }
+.dm-sw { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--cx-line); cursor: pointer; } .dm-sw b { display: block; font-size: 12.5px; color: #fff; } .dm-sw small { font-size: 11px; color: var(--cx-sub); }
+.dm-switch { position: relative; flex: none; width: 38px; height: 20px; } .dm-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; } .dm-switch i { position: absolute; inset: 0; border-radius: 99px; background: #4a5f7d; transition: background .2s; } .dm-switch i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .2s; } .dm-switch input:checked + i { background: #23a35a; } .dm-switch input:checked + i::after { left: 20px; } .dm-switch input:focus-visible + i { outline: 2px solid #f3d27c; outline-offset: 2px; }
 .dm-mid, .dm-right { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .dm-letters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 10px; }
 .dm-letter { display: flex; flex-direction: column; gap: 3px; } .dm-letter small { font-size: 11px; color: var(--cx-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -178,7 +270,7 @@ export default {
 .dm-sheet i { display: block; height: 5px; border-radius: 3px; background: #dfe6f1; } .dm-sheet i.s { width: 60%; } .dm-sheet .hh-icon { position: absolute; right: 10px; bottom: 10px; color: #0c1a33; }
 .dm-ai .dm-emblem { width: 40px; height: 40px; } .dm-ai .cx-list li { font-size: 12.5px; } .dm-ai .cx-btn { margin-top: 10px; }
 .dm-bottom { display: grid; grid-template-columns: 1fr 1.3fr 1fr 1fr; gap: 12px; }
-.dm-resp { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.dm-resp { display: grid; grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); gap: 8px; }
 .dm-resp > div { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 12px 6px; border-radius: 12px; border: 1px solid var(--cx-line); } .dm-resp b { font-size: 12px; color: #fff; } .dm-resp strong { font-size: 22px; color: #fff; }
 .dm-resp .g { color: #5fe59b; border-color: rgba(47, 212, 122, .5); } .dm-resp .b { color: #8cc0ff; border-color: rgba(70, 150, 240, .5); } .dm-resp .p { color: #c3a8ff; border-color: rgba(150, 110, 240, .5); } .dm-resp .r { color: #ff8a85; border-color: rgba(239, 83, 80, .5); }
 .dm-prod { padding-bottom: 6px; }
