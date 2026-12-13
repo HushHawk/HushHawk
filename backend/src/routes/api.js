@@ -15,6 +15,7 @@ import { ESign, Ocr, CalendarSync, Zoom, integrationCapabilities } from '../serv
 import { LeadImportService } from '../services/leadImportService.js';
 import { StorageService } from '../services/storageService.js';
 import { DirectMailTrackerService } from '../services/directMailTrackerService.js';
+import { closingSteps, stepKeyOf, isFixedStep, stepNeedsBuyer } from '../services/closingSteps.js';
 import * as InHouseMail from '../services/inHouseMailService.js';
 import { SmrtPhoneService } from '../services/smrtPhoneService.js';
 import { DealFunnelService } from '../services/dealFunnelService.js';
@@ -207,6 +208,42 @@ apiRouter.put('/properties/:id', async (req, res) => {
     } catch (err) {
         if (err.code === '23505') return res.status(409).json({ error: 'Another property in this county already has that parcel.' });
         res.status(err.status || 500).json({ error: err.message });
+    }
+});
+
+// Building, site and sale facts the county roll does not carry (or that a visit corrected). An empty value clears the field.
+const PROPERTY_FACTS = {
+    bedrooms: [0, 100], bathrooms: [0, 100], living_area_sqft: [1, 1e7], lot_sqft: [1, 1e10], year_built: [1600, 2200], last_sale_price: [0, 1e10], loan_balance: [0, 1e10],
+    condition: 80, construction: 80, parking: 80, zoning: 40, flood_zone: 40, last_sale_date: 'date', listed_on: 'date',
+    repair_level: ['None', 'Light', 'Moderate', 'Heavy', 'Full Rehab']
+};
+apiRouter.patch('/properties/:id/facts', async (req, res) => {
+    try {
+        if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(400).json({ error: 'Invalid property.' });
+        const set = {}, clear = [];
+        for (const [key, rule] of Object.entries(PROPERTY_FACTS)) {
+            if (!req.body || !(key in req.body)) continue;
+            const raw = String(req.body[key] ?? '').trim(), label = key.replace(/_/g, ' ');
+            if (!raw) { clear.push(key); continue; }
+            if (rule === 'date') {
+                if (!/^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/.test(raw) || new Date(raw.length === 7 ? `${raw}-01` : raw) > new Date()) return res.status(400).json({ error: `Enter a past date for ${label}.` });
+                set[key] = raw;
+            } else if (typeof rule === 'number') set[key] = raw.slice(0, rule);
+            else if (typeof rule[0] === 'string') { if (!rule.includes(raw)) return res.status(400).json({ error: `Choose a ${label} from the list.` }); set[key] = raw; }
+            else {
+                const n = Number(raw.replace(/[$,]/g, ''));
+                if (!Number.isFinite(n) || n < rule[0] || n > rule[1]) return res.status(400).json({ error: `Enter a valid number for ${label}.` });
+                set[key] = n;
+            }
+        }
+        if (!Object.keys(set).length && !clear.length) return res.status(400).json({ error: 'Nothing to save.' });
+        const { rows: [row] } = await pool.query(
+            `UPDATE core.properties SET metadata = (coalesce(metadata, '{}'::jsonb) || $2::jsonb) - $3::text[], updated_at = now() WHERE property_id = $1 RETURNING metadata`, [req.params.id, JSON.stringify(set), clear]);
+        if (!row) return res.status(404).json({ error: 'Property not found' });
+        await audit(pool, { actor: actorName(req), action: 'PROPERTY_FACTS_UPDATED', entityType: 'PROPERTY', entityId: req.params.id, diff: { set, cleared: clear } });
+        res.json({ metadata: row.metadata });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
     }
 });
 
@@ -1506,6 +1543,9 @@ apiRouter.get('/seller-leads', async (req, res) => {
                 address: prop?.address_line1 || (typeof meta.address === 'string' && !meta.address.includes('@') ? meta.address : ''),
                 city: prop?.city || meta.city || '',
                 zip: prop?.postal_code || meta.zip || '',
+                county: prop?.county_name || meta.county || '',
+                propertyId: l.property_id || null,
+                signals: [...new Set((l.events || []).map(e => e.pillar_code))],
                 phone: l.person?.primary_phone || '',
                 email: l.person?.primary_email || '',
                 source: sourceName,
@@ -3135,7 +3175,7 @@ apiRouter.get('/contracts', async (req, res) => {
     try {
         const pgContracts = await pool.query(`
             SELECT 
-                id, code, address, city, state, zip, 
+                id, code, address, city, state, zip, county,
                 CASE WHEN milestone_index >= 10 THEN 'Assignment' ELSE 'PSA' END as type,
                 seller, 
                 COALESCE(buyer, '—') as buyer,
@@ -3161,26 +3201,26 @@ apiRouter.get('/contracts', async (req, res) => {
                 to_jsonb(d) ->> 'inspection_date' as "inspectionDate",
                 to_jsonb(d) ->> 'assigned_to' as "assignedTo",
                 COALESCE(to_jsonb(d) -> 'offers', '[]'::jsonb) as offers,
-                history
+                history,
+                EXISTS (SELECT 1 FROM crm.cash_buyers b WHERE b.pof_verified AND lower(trim(b.full_name)) = lower(trim(d.buyer))) as "buyerPof",
+                prop.property_id as "propertyId",
+                ARRAY(SELECT DISTINCT e.pillar_code FROM core.pillar_events e WHERE e.property_id = prop.property_id AND e.verification_status <> 'REJECTED') as signals,
+                (SELECT coalesce(s.source_name, l.first_source_code) FROM core.leads l LEFT JOIN ref.lead_sources s ON s.source_code = l.first_source_code
+                  WHERE l.status <> 'QUEUED_FOR_SKIP_TRACE' AND (l.property_id = prop.property_id OR l.person_id = d.person_id OR lower(trim(l.metadata->>'address')) = lower(trim(d.address)))
+                  ORDER BY l.created_at LIMIT 1) as "leadSource"
             FROM crm.deal_funnel d
+            LEFT JOIN LATERAL (
+                SELECT pr.property_id FROM core.properties pr
+                 WHERE pr.property_id = d.property_id OR (d.property_id IS NULL AND lower(trim(pr.address_line1)) = lower(trim(d.address))) LIMIT 1
+            ) prop ON TRUE
             WHERE milestone_index >= 4
             ORDER BY milestone_index DESC, created_at DESC
         `);
 
-        // A milestone ticked by hand stands until the deal itself moves to another stage.
-        const ticked = history => (Array.isArray(history) ? history : []).reduce((map, h) => (h.toMilestone ? {} : h.action === 'MILESTONE_TOGGLE' ? { ...map, [h.milestoneIndex]: h.completed } : map), {});
-        let contracts = pgContracts.rows.map(({ history, ...c }) => ({
-            ...c,
-            buyPrice: Number(c.buyPrice) || 0,
-            fee: Number(c.fee) || 0,
-            milestones: [
-                { name: 'Purchase & Sale Executed', detail: 'Signed & verified', completed: true },
-                { name: 'Seller EMD Verified', detail: 'EMD verified', completed: c.milestoneIndex >= 6 },
-                { name: 'Title Commitment & Municipal Lien Search', detail: 'Title cleared', completed: c.milestoneIndex >= 7 },
-                { name: 'Assignment of Contract Executed', detail: 'Assigned to cash buyer', completed: c.milestoneIndex >= 10 },
-                { name: 'Buyer EMD Received & Closing Funded', detail: 'Closed & fee disbursed', completed: c.milestoneIndex >= 11 }
-            ].map((m, i) => ({ ...m, completed: ticked(history)[i] ?? m.completed }))
-        }));
+        const contracts = pgContracts.rows.map(({ history, buyerPof, ...c }) => {
+            const deal = { ...c, buyPrice: Number(c.buyPrice) || 0, fee: Number(c.fee) || 0 };
+            return { ...deal, ...closingSteps({ ...deal, buyerPof }, history) };
+        });
 
         res.json({ total: contracts.length, contracts });
     } catch (err) {
@@ -3286,11 +3326,18 @@ apiRouter.post('/offers', async (req, res) => {
 apiRouter.patch('/contracts/:id/milestone', async (req, res) => {
     try {
         const { milestoneIndex, completed } = req.body || {};
+        const stepKey = stepKeyOf(req.body || {});
+        if (!stepKey) return res.status(400).json({ error: 'Choose a closing step.' });
+        if (isFixedStep(stepKey)) return res.status(400).json({ error: stepKey === 'closing_date' ? 'Set the closing date on the contract to complete this step.' : 'The signed purchase contract is always complete.' });
+        if (completed && stepNeedsBuyer(stepKey)) {
+            const { rows: [found] } = await pool.query('SELECT buyer FROM crm.deal_funnel WHERE id = $1', [req.params.id]);
+            if (found && (!found.buyer || found.buyer === '—')) return res.status(400).json({ error: 'Choose the buyer in Dispositions first.' });
+        }
         const { rows: [deal] } = await pool.query(
             `UPDATE crm.deal_funnel SET history = coalesce(history, '[]'::jsonb) || $2::jsonb, updated_at = now() WHERE id = $1 RETURNING id`,
-            [req.params.id, JSON.stringify([{ action: 'MILESTONE_TOGGLE', milestoneIndex, completed: Boolean(completed), actor: actorName(req), at: new Date().toISOString() }])]);
+            [req.params.id, JSON.stringify([{ action: 'MILESTONE_TOGGLE', stepKey, completed: Boolean(completed), actor: actorName(req), at: new Date().toISOString() }])]);
         if (!deal) return res.status(404).json({ error: 'Contract not found' });
-        res.json({ id: deal.id, milestoneIndex, completed: Boolean(completed), success: true });
+        res.json({ id: deal.id, stepKey, milestoneIndex, completed: Boolean(completed), success: true });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -3958,7 +4005,8 @@ apiRouter.get('/direct-mail/inhouse/status', async (req, res) => {
         const templates = await InHouseMail.listTemplates();
         res.json({ touches: Object.entries(InHouseMail.TOUCHES).map(([n, name]) => ({
             touch: Number(n), name,
-            letter: templates.find(x => x.touch === Number(n) && x.kind === 'LETTER') || null,
+            letter: templates.find(x => x.touch === Number(n) && x.kind === 'LETTER' && x.variant === 'A') || null,
+            letterB: templates.find(x => x.touch === Number(n) && x.variant === 'B') || null,
             envelope: templates.find(x => x.touch === Number(n) && x.kind === 'ENVELOPE') || null
         })), maxPiecesPerRun: InHouseMail.MAX_PIECES_PER_RUN });
     } catch (err) { mailFail(res, err); }
@@ -3998,10 +4046,40 @@ apiRouter.post('/direct-mail/inhouse/templates/upload-url', async (req, res) => 
 
 apiRouter.post('/direct-mail/inhouse/templates', async (req, res) => {
     try {
-        const { touch, kind, objectKey, filename, size } = req.body || {};
-        const row = await InHouseMail.registerTemplate({ touch, kind, objectKey, filename, size, actor: actorName(req) });
-        res.status(201).json({ template: { templateId: row.template_id, touch: row.touch, kind: row.kind, filename: row.filename, pages: row.pages } });
+        const { touch, kind, variant, objectKey, filename, size } = req.body || {};
+        const row = await InHouseMail.registerTemplate({ touch, kind, variant, objectKey, filename, size, actor: actorName(req) });
+        res.status(201).json({ template: { templateId: row.template_id, touch: row.touch, kind: row.kind, variant: row.variant, filename: row.filename, pages: row.pages } });
     } catch (err) { mailFail(res, err); }
+});
+
+apiRouter.delete('/direct-mail/inhouse/letter-b/:touch', async (req, res) => {
+    try { res.json(await InHouseMail.removeLetterB(req.params.touch, actorName(req))); } catch (err) { mailFail(res, err); }
+});
+
+// Target list builder: saved lists, where the mail went, and what happens when somebody answers.
+apiRouter.get('/direct-mail/inhouse/lists', async (req, res) => {
+    try { res.json({ lists: await InHouseMail.listSavedLists() }); } catch (err) { mailFail(res, err); }
+});
+apiRouter.post('/direct-mail/inhouse/lists', async (req, res) => {
+    try { res.status(201).json({ list: await InHouseMail.saveList({ ...(req.body || {}), actor: actorName(req) }) }); } catch (err) { mailFail(res, err); }
+});
+apiRouter.delete('/direct-mail/inhouse/lists/:id', async (req, res) => {
+    try {
+        if (!mailUuid.test(req.params.id)) return res.status(400).json({ error: 'Invalid list.' });
+        res.json(await InHouseMail.deleteList(req.params.id, actorName(req)));
+    } catch (err) { mailFail(res, err); }
+});
+apiRouter.get('/direct-mail/inhouse/coverage', async (req, res) => {
+    try { res.json(await InHouseMail.coverage()); } catch (err) { mailFail(res, err); }
+});
+apiRouter.get('/direct-mail/inhouse/followup', async (req, res) => {
+    try {
+        const { rows } = await pool.query("SELECT full_name FROM core.users WHERE upper(status) = 'ACTIVE' ORDER BY full_name");
+        res.json({ followup: await InHouseMail.getFollowup(), team: rows.map(r => r.full_name) });
+    } catch (err) { mailFail(res, err); }
+});
+apiRouter.put('/direct-mail/inhouse/followup', async (req, res) => {
+    try { res.json({ followup: await InHouseMail.saveFollowup(req.body || {}, actorName(req)) }); } catch (err) { mailFail(res, err); }
 });
 
 apiRouter.put('/direct-mail/inhouse/templates/:id/placement', async (req, res) => {
@@ -4015,14 +4093,16 @@ apiRouter.get('/direct-mail/inhouse/preview', async (req, res) => {
     try {
         const kind = String(req.query.kind || 'LETTER').toUpperCase();
         if (![1, 2, 3].includes(Number(req.query.touch)) || !['LETTER', 'ENVELOPE'].includes(kind)) return res.status(400).json({ error: 'Choose a touch (1-3) and letter or envelope.' });
-        const pdf = await InHouseMail.buildPreview({ touch: req.query.touch, kind });
+        const pdf = await InHouseMail.buildPreview({ touch: req.query.touch, kind, variant: req.query.variant });
         res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="preview.pdf"', 'Cache-Control': 'no-store' }).send(Buffer.from(pdf));
     } catch (err) { mailFail(res, err); }
 });
 
+const mailFilters = value => { if (!value) return {}; if (typeof value === 'object') return value; try { return JSON.parse(String(value).slice(0, 4000)); } catch { return {}; } };
+
 apiRouter.get('/direct-mail/inhouse/audience', async (req, res) => {
     try {
-        const audience = await InHouseMail.buildAudience({ touch: req.query.touch, pillars: pillarList(req.query.pillars), gapDays: req.query.gapDays ?? 14, includePossible: req.query.includePossible === '1' });
+        const audience = await InHouseMail.buildAudience({ touch: req.query.touch, pillars: pillarList(req.query.pillars), gapDays: req.query.gapDays ?? 14, includePossible: req.query.includePossible === '1', filters: mailFilters(req.query.filters) });
         const { eligible, ...summary } = audience;
         res.json({ ...summary, sample: eligible.slice(0, 50).map(e => ({ propertyId: e.propertyId, crownKey: e.crownKey, pillar: e.pillar, pillarName: e.pillarName, ownerName: e.ownerName, mailing: e.mailing.lines.join(', '), propertyAddress: e.propertyAddress })) });
     } catch (err) { mailFail(res, err); }
@@ -4031,7 +4111,7 @@ apiRouter.get('/direct-mail/inhouse/audience', async (req, res) => {
 apiRouter.post('/direct-mail/inhouse/runs', async (req, res) => {
     try {
         const b = req.body || {};
-        const run = await InHouseMail.createRun({ touch: b.touch, pillars: pillarList(b.pillars), gapDays: b.gapDays ?? 14, includePossible: Boolean(b.includePossible), limit: b.limit, label: b.label, actor: actorName(req) });
+        const run = await InHouseMail.createRun({ touch: b.touch, pillars: pillarList(b.pillars), gapDays: b.gapDays ?? 14, includePossible: Boolean(b.includePossible), limit: b.limit, label: b.label, filters: mailFilters(b.filters), abTest: b.abTest === true, actor: actorName(req) });
         res.status(201).json({ run });
     } catch (err) { mailFail(res, err); }
 });
@@ -4052,7 +4132,7 @@ apiRouter.get('/direct-mail/inhouse/runs/:id/download/:what', async (req, res) =
         const send = (type, name, body) => res.set({ 'Content-Type': type, 'Content-Disposition': `${inline && type === 'application/pdf' ? 'inline' : 'attachment'}; filename="${name}"`, 'Cache-Control': 'no-store' }).send(Buffer.from(body));
         if (what === 'mailing_list.csv') return send('text/csv; charset=utf-8', `${base}_mailing_list.csv`, InHouseMail.buildMailingListCsv(pieces));
         const templates = await InHouseMail.loadRunTemplates(run);
-        if (what === 'letters.pdf') return send('application/pdf', `${base}_letters.pdf`, await InHouseMail.buildLettersPdf(pieces, templates.letter));
+        if (what === 'letters.pdf') return send('application/pdf', `${base}_letters.pdf`, await InHouseMail.buildLettersPdf(pieces, templates.letter, templates.letterB));
         if (what === 'envelopes.pdf') return send('application/pdf', `${base}_envelopes.pdf`, await InHouseMail.buildEnvelopesPdf(pieces, templates.envelope));
         await audit(pool, { actor: actorName(req), action: 'MAIL_RUN_PACKAGE_DOWNLOADED', entityType: 'MAIL_RUN', entityId: id, diff: { pieces: pieces.length } });
         return send('application/zip', `${base}.zip`, await InHouseMail.buildPackage({ run, pieces, ...templates }));
@@ -4330,6 +4410,7 @@ apiRouter.get('/communications', async (req, res) => {
                     links: Array.isArray(m.links) ? m.links : [],
                     attachments: Array.isArray(m.attachments) ? m.attachments : [],
                     time: deskTimeFormat.format(new Date(m.sent_at)),
+                    at: m.sent_at,
                     outgoing: m.sender_type !== 'lead'
                 });
             }
@@ -5204,9 +5285,9 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
             pool.query(`SELECT e.pillar_code, coalesce(e.event_date::timestamptz, e.created_at) AS at, p.address_line1, p.city
                         FROM core.pillar_events e JOIN core.properties p USING (property_id)
                         WHERE e.verification_status <> 'REJECTED' ORDER BY coalesce(e.event_date::timestamptz, e.created_at) DESC LIMIT 200`),
-            pool.query(`SELECT p.property_id, p.address_line1, p.city, array_agg(DISTINCT e.pillar_code) AS pillars, max(coalesce(e.event_date::timestamptz, e.created_at)) AS latest
-                        FROM core.pillar_events e JOIN core.properties p USING (property_id)
-                        WHERE e.verification_status IN ('CONFIRMED', 'POSSIBLE') GROUP BY p.property_id, p.address_line1, p.city
+            pool.query(`SELECT p.property_id, p.address_line1, p.city, c.county_name, array_agg(DISTINCT e.pillar_code) AS pillars, max(coalesce(e.event_date::timestamptz, e.created_at)) AS latest
+                        FROM core.pillar_events e JOIN core.properties p USING (property_id) LEFT JOIN ref.counties c ON c.county_id = p.county_id
+                        WHERE e.verification_status IN ('CONFIRMED', 'POSSIBLE') GROUP BY p.property_id, p.address_line1, p.city, c.county_name
                         ORDER BY count(DISTINCT e.pillar_code) DESC, max(coalesce(e.event_date::timestamptz, e.created_at)) DESC LIMIT 50`)
         ]);
         const D = deals.rows; const now = Date.now();
@@ -5261,7 +5342,7 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
                 highPriority: radar.rows.filter(r => r.pillars.length >= 2).length, multipleSignals: radar.rows.filter(r => r.pillars.length >= 2).length,
                 newMatches: radar.rows.filter(r => r.latest && now - new Date(r.latest).getTime() <= 30 * 86400000).length, total: radar.rows.length,
                 // Signal score: 60 + 12 for each distinct recorded signal, capped at 99. It only reflects recorded signals.
-                rows: radar.rows.slice(0, 12).map(r => ({ id: r.property_id, address: r.address_line1 || '—', city: r.city || '', signals: r.pillars.map(pillarName), score: Math.min(99, 60 + 12 * r.pillars.length) }))
+                rows: radar.rows.slice(0, 12).map(r => ({ id: r.property_id, address: r.address_line1 || '—', city: r.city || '', county: r.county_name || '', signals: r.pillars.map(pillarName), score: Math.min(99, 60 + 12 * r.pillars.length) }))
             }
         });
     } catch (err) {
@@ -5610,6 +5691,15 @@ function integrationStatuses(pgOnline, s3Config) {
     ];
 }
 
+/** What the documents and photos on file add up to. Left out (not zero) when it cannot be counted. */
+async function storageUsed() {
+    const { rows: [u] } = await pool.query(
+        `SELECT coalesce(sum(b), 0)::float AS "usedBytes", count(*)::int AS "fileCount" FROM (
+            SELECT file_size_bytes::bigint AS b FROM core.vault_files UNION ALL SELECT file_size_bytes FROM core.property_photos UNION ALL SELECT file_size_bytes FROM core.property_documents) f`
+    ).catch(() => ({ rows: [{}] }));
+    return u;
+}
+
 apiRouter.get('/settings', async (req, res) => {
     try {
         const stored = await loadStoredSettings();
@@ -5622,7 +5712,7 @@ apiRouter.get('/settings', async (req, res) => {
                 s3Bucket: s3Config.bucket, s3Region: s3Config.region, s3Encryption: s3Config.encryption, s3Status: s3Config.status
             },
             podio: { appId: process.env.PODIO_APP_ID || null, configured: configured('PODIO_CLIENT_ID', 'PODIO_APP_TOKEN') },
-            storage: s3Config,
+            storage: { ...s3Config, ...(await storageUsed()) },
             integrations: integrationStatuses(pg.status === 'ONLINE', s3Config)
         });
     } catch (err) {
@@ -5974,7 +6064,9 @@ apiRouter.get('/analytics', async (req, res) => {
             const { rows: [steps] } = await pool.query(
                 `SELECT (SELECT count(*) FROM core.leads WHERE lead_kind IN ('SELLER','NEEDS_REVIEW') AND status IN ('QUALIFIED','OFFER','CONTRACT','CLOSED'))::int AS qualified,
                         (SELECT count(*) FROM core.leads WHERE lead_kind IN ('SELLER','NEEDS_REVIEW') AND status IN ('OFFER','CONTRACT','CLOSED'))::int AS offers,
-                        (SELECT count(*) FROM crm.deal_funnel WHERE milestone_index >= 9)::int AS assigned`);
+                        (SELECT count(*) FROM crm.deal_funnel WHERE milestone_index >= 9)::int AS assigned,
+                        ((SELECT count(*) FROM core.direct_mail_pieces WHERE mailed_at IS NOT NULL)
+                         + (SELECT count(DISTINCT coalesce(person_id, lead_id, interaction_id)) FROM core.interactions WHERE direction = 'OUTBOUND' AND method IN ('CALL','TEXT','EMAIL')))::int AS reached`);
             funnelCounts = steps;
         } catch (dbErr) {
             return res.status(500).json({ error: dbErr.message });
@@ -6005,6 +6097,7 @@ apiRouter.get('/analytics', async (req, res) => {
                 { label: 'Assigned to Cash Buyers', value: funnelCounts.assigned },
                 { label: 'Closed & Escrow Wire Disbursed', value: totalClosed }
             ],
+            reached: funnelCounts.reached ?? null,
             leaderboard: [],
             submarkets
         });

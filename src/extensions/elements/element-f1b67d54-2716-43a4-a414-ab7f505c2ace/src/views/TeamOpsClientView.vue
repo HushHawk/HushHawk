@@ -5,6 +5,7 @@
       <div><h1>Team &amp; Operations</h1><p>Workflow · accountability · performance · deal flow</p></div>
       <div class="to-sub">Company Operations Command Center</div>
       <div class="cx-title-actions">
+        <label class="to-range"><HhIcon name="calendar" /><select v-model="range" class="cx-input" title="Jobs completed and scorecards count work in this period. Open work always shows in full."><option v-for="r in ranges" :key="r.k" :value="r.k">{{ r.l }}</option></select></label><template v-if="range === 'custom'"><input v-model="from" type="date" class="cx-input sm" aria-label="From" /><input v-model="to" type="date" class="cx-input sm" aria-label="To" /></template>
         <div class="cx-tabs flat"><button :class="{ on: view === 'exec' }" @click="view = 'exec'">Executive View</button><button :class="{ on: view === 'mine' }" :disabled="!me" :title="me ? '' : 'Sign-in name not found'" @click="view = 'mine'">My Performance</button></div>
         <button class="cx-btn" @click="go('/team?classic=1')"><HhIcon name="userPlus" /> Manage Team</button>
         <button class="cx-btn gold" @click="go('/tasks')"><HhIcon name="clipboard" /> Open Tasks</button>
@@ -72,18 +73,26 @@ const D = 864e5, sod = t => { const x = new Date(t); x.setHours(0, 0, 0, 0); ret
 export default {
   name: 'TeamOpsClientView',
   emits: ['navigate'],
-  data: () => ({ members: [], tasks: [], deals: [], funnel: [], loaded: false, view: 'exec', me: '', fStage: '', fOwner: '', fDept: '', page: 1, per: 6, sel: null, dealId: '' }),
+  data: () => ({ members: [], tasks: [], deals: [], funnel: [], loaded: false, view: 'exec', range: 'all', from: '', to: '', me: '', fStage: '', fOwner: '', fDept: '', page: 1, per: 6, sel: null, dealId: '' }),
   computed: {
+    live() { return this.deals.filter(d => Number(d.milestoneIndex) < 11); },
     mine() { const me = this.me.toLowerCase(); return this.view === 'mine' && me ? this.tasks.filter(t => (t.assignee || '').toLowerCase() === me) : this.tasks; },
+    ranges: () => [{ k: 'all', l: 'All time' }, { k: 'week', l: 'This week' }, { k: 'month', l: 'This month' }, { k: '30', l: 'Last 30 days' }, { k: 'quarter', l: 'This quarter' }, { k: 'year', l: 'This year' }, { k: 'custom', l: 'Custom dates' }],
+    span() {
+      const n = new Date(), t = sod(n), y = n.getFullYear(), m = n.getMonth();
+      if (this.range === 'custom') return [this.from ? sod(this.from + 'T00:00:00') : 0, this.to ? sod(this.to + 'T00:00:00') + D : Infinity];
+      return [{ all: 0, week: t - n.getDay() * D, month: new Date(y, m, 1).getTime(), 30: t - 29 * D, quarter: new Date(y, Math.floor(m / 3) * 3, 1).getTime(), year: new Date(y, 0, 1).getTime() }[this.range], Infinity];
+    },
+    doneIn() { return this.mine.filter(t => t.done && this.inSpan(t.completedAt || t.created_at)); },
     open() { return this.mine.filter(t => !t.done); },
     overdue() { const n = sod(Date.now()); return this.open.filter(t => t.due != null && t.due < n); },
     onTime() { return this.open.length ? Math.round(((this.open.length - this.overdue.length) / this.open.length) * 100) : 100; },
     capacity() { const act = this.members.filter(m => m.status === 'Active').length || 1; return Math.min(100, Math.round((this.open.length / (act * 10)) * 100)); },
     kpis() {
-      const done = this.mine.filter(t => t.done).length;
-      return [{ l: 'Operational Health', v: this.onTime + '%', i: 'activity', s: 'work on time' }, { l: 'Active Deals', v: this.deals.length, i: 'layers' }, { l: 'Jobs Completed', v: done, i: 'checkCircle', c: 'g' }, { l: 'Overdue Work', v: this.overdue.length, i: 'alert', c: this.overdue.length ? 'r' : '' },
+      const done = this.doneIn.length;
+      return [{ l: 'Operational Health', v: this.onTime + '%', i: 'activity', s: 'work on time' }, { l: 'Active Deals', v: this.live.length, i: 'layers' }, { l: 'Jobs Completed', v: done, i: 'checkCircle', c: 'g', s: this.range === 'all' ? '' : this.ranges.find(r => r.k === this.range).l.toLowerCase() }, { l: 'Overdue Work', v: this.overdue.length, i: 'alert', c: this.overdue.length ? 'r' : '' },
         { l: 'SLA Adherence', v: this.open.length ? Math.round(((this.open.length - this.overdue.length) / this.open.length) * 100) + '%' : '—', i: 'target', s: '(Goal: ≥ 95%)', c: this.open.length && (this.open.length - this.overdue.length) / this.open.length < 0.95 ? 'r' : 'g' },
-        { l: 'Revenue Impact', v: this.money(this.deals.reduce((a, d) => a + (Number(d.fee) || 0), 0)), i: 'coins', s: 'assignment fees in active deals' }, { l: 'Team Capacity', v: this.capacity + '%', i: 'users', s: this.members.length + ' members' }];
+        { l: 'Revenue Impact', v: this.money(this.live.reduce((a, d) => a + (Number(d.fee) || 0), 0)), i: 'coins', s: 'assignment fees in active deals' }, { l: 'Team Capacity', v: this.capacity + '%', i: 'users', s: this.members.length + ' members' }];
     },
     stages() {
       const f = i => (this.funnel[i] ? this.funnel[i].value : 0), pct = (a, b) => (b ? ' (' + Math.round((a / b) * 100) + '%)' : '');
@@ -93,7 +102,7 @@ export default {
     owners() { return [...new Set([...this.members.map(m => m.name), ...this.tasks.map(t => t.assignee).filter(Boolean)])]; },
     jobs() {
       const n = sod(Date.now()), next = ['Acquisitions', 'Acquisitions', 'Contracts', 'Contracts', 'Dispositions', 'Dispositions', 'Dispositions', 'Closing', 'Closing', 'Closing', 'Closing', 'Complete'];
-      const dl = this.deals.map(d => { const due = d.closingDate ? sod(d.closingDate) : null; const ms = d.milestones || [], left = ms.find(m => !m.completed); return { id: d.id, code: d.code, title: d.address, stage: 'Contracts', dept: 'Contracts', stageCls: 'blue', owner: d.assignedTo || d.titleAgency || '', next: next[d.milestoneIndex] || 'Dispositions', due, deal: d, pct: ms.length ? Math.round((ms.filter(m => m.completed).length / ms.length) * 100) : 0, blocker: left ? 'Waiting on: ' + left.name : '' }; });
+      const dl = this.live.map(d => { const due = d.closingDate ? sod(d.closingDate) : null; const ms = d.milestones || [], left = ms.find(m => !m.completed); return { id: d.id, code: d.code, title: d.address, stage: 'Contracts', dept: 'Contracts', stageCls: 'blue', owner: d.assignedTo || d.titleAgency || '', next: next[d.milestoneIndex] || 'Dispositions', due, deal: d, pct: ms.length ? Math.round((ms.filter(m => m.completed).length / ms.length) * 100) : 0, blocker: left ? 'Waiting on: ' + left.name : '' }; });
       const tk = this.open.map(t => ({ id: t.id, code: 'TK-' + String(t.id).slice(-4).toUpperCase(), title: t.title, stage: t.category || 'Task', stageCls: /lead|acq/i.test(t.category) ? 'green' : /dispo/i.test(t.category) ? 'purple' : 'yellow', owner: t.assignee, next: t.status === 'IN_PROGRESS' ? 'Finish' : 'Start', due: t.due, dept: this.deptOf(t.category), pct: { PENDING: 0, IN_PROGRESS: 50, WAITING: 50, REVIEW: 80 }[t.status] || 0, blocker: t.status === 'WAITING' ? 'Waiting on someone' : t.status === 'REVIEW' ? 'In review' : (t.description || '').slice(0, 60) }));
       return [...(this.view === 'mine' ? [] : dl), ...tk].filter(j => (!this.fOwner || j.owner === this.fOwner) && (!this.fStage || j.stage === this.fStage) && (!this.fDept || j.dept === this.fDept)).map(j => ({ ...j, dueLabel: j.due == null ? '—' : new Date(j.due).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), sla: j.due == null ? 'On time' : j.due < n ? 'Overdue' : j.due < n + 2 * D ? 'Due soon' : 'On time' }))
         .sort((a, b) => ({ Overdue: 0, 'Due soon': 1, 'On time': 2 }[a.sla] - { Overdue: 0, 'Due soon': 1, 'On time': 2 }[b.sla]));
@@ -101,7 +110,7 @@ export default {
     stageList() { return [...new Set(['Contracts', ...this.open.map(t => t.category || 'Task')])]; },
     scorecards() {
       const f = i => (this.funnel[i] ? this.funnel[i].value : 0), pc = (a, b) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0);
-      const data = this.mine.filter(t => /data|research|verify|title|deed/i.test(t.category + ' ' + t.title)), dataDone = data.filter(t => t.done).length;
+      const data = [...this.open, ...this.doneIn].filter(t => /data|research|verify|title|deed/i.test(t.category + ' ' + t.title)), dataDone = data.filter(t => t.done).length;
       return [{ l: 'Marketing', i: 'megaphone', a: 'Qualified / leads', v: f(1) + ' / ' + f(0), p: pc(f(1), f(0)), s: 'Lead → qualified seller' },
         { l: 'Acquisitions', i: 'handshake', a: 'Contracts / offers', v: f(3) + ' / ' + f(2), p: pc(f(3), f(2)), s: 'Offer → signed contract' },
         { l: 'Dispositions', i: 'layers', a: 'Assigned / contracts', v: f(4) + ' / ' + f(3), p: pc(f(4), f(3)), s: 'Contract → buyer assigned' },
@@ -114,14 +123,14 @@ export default {
     deptLoad() { const m = {}; this.jobs.forEach(j => { const k = j.dept || 'General'; m[k] = (m[k] || 0) + 1; }); const max = Math.max(1, ...Object.values(m)); return Object.entries(m).map(([who, open]) => ({ who, open, pct: Math.round((open / max) * 100) })).sort((a, b) => b.open - a.open); },
     workload() { const m = {}; this.open.forEach(t => { const w = t.assignee || 'Unassigned'; m[w] = (m[w] || 0) + 1; }); const max = Math.max(1, ...Object.values(m)); return Object.entries(m).map(([who, open]) => ({ who, open, pct: Math.round((open / max) * 100) })); },
     bottlenecks() {
-      return [{ l: 'Overdue tasks', n: this.overdue.length, hi: true }, { l: 'Deals with no closing date', n: this.deals.filter(d => !d.closingDate).length, hi: true }, { l: 'Deals with no buyer yet', n: this.deals.filter(d => !d.buyer || d.buyer === '—').length },
-        { l: 'Deals with no title agency', n: this.deals.filter(d => !d.titleAgency).length }, { l: 'Unassigned tasks', n: this.open.filter(t => !t.assignee).length }];
+      return [{ l: 'Overdue tasks', n: this.overdue.length, hi: true }, { l: 'Deals with no closing date', n: this.live.filter(d => !d.closingDate).length, hi: true }, { l: 'Deals with no buyer yet', n: this.live.filter(d => !d.buyer || d.buyer === '—').length },
+        { l: 'Deals with no title agency', n: this.live.filter(d => !d.titleAgency).length }, { l: 'Unassigned tasks', n: this.open.filter(t => !t.assignee).length }];
     },
     recs() {
       const r = [];
       if (this.overdue.length) r.push('Clear ' + this.overdue.length + ' overdue task' + (this.overdue.length > 1 ? 's' : '') + ' first – start with "' + this.overdue[0].title + '".');
-      const nb = this.deals.filter(d => !d.buyer || d.buyer === '—'); if (nb.length) r.push('Match a cash buyer to ' + nb[0].address + ' in Dispositions.');
-      const nc = this.deals.filter(d => !d.closingDate); if (nc.length) r.push('Set a closing date and title agency on ' + nc.length + ' deal' + (nc.length > 1 ? 's' : '') + ' so the timeline can be tracked.');
+      const nb = this.live.filter(d => !d.buyer || d.buyer === '—'); if (nb.length) r.push('Match a cash buyer to ' + nb[0].address + ' in Dispositions.');
+      const nc = this.live.filter(d => !d.closingDate); if (nc.length) r.push('Set a closing date and title agency on ' + nc.length + ' deal' + (nc.length > 1 ? 's' : '') + ' so the timeline can be tracked.');
       if (!r.length) r.push('Everything is on track. Keep feeding new leads into qualification.');
       return r;
     }
@@ -131,10 +140,11 @@ export default {
     const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
     const [m, t, c, a] = await Promise.all([J('/api/v1/team'), J('/api/v1/tasks'), J('/api/v1/contracts'), J('/api/v1/analytics')]);
     this.members = (m && m.members) || []; this.tasks = ((t && t.tasks) || []).map(x => ({ ...x, due: taskDueDay(x) })); this.deals = (c && c.contracts) || []; this.funnel = (a && a.funnel) || [];
-    this.dealId = this.deals[0] ? this.deals[0].id : ''; this.loaded = true;
+    this.dealId = ((this.live[0] || this.deals[0]) || {}).id || ''; this.loaded = true;
     try { const s = JSON.parse(sessionStorage.getItem('hushhawk_session') || localStorage.getItem('hushhawk_session') || 'null'); const u = s && (s.user || s); this.me = (u && u.name) || ''; } catch (e) { /* ignore */ }
   },
   methods: {
+    inSpan(v) { if (this.range === 'all') return true; const t = new Date(v || NaN).getTime(); return t >= this.span[0] && t < this.span[1]; },
     deptOf(c) { c = String(c || ''); return /market|mail|campaign/i.test(c) ? 'Marketing' : /lead|acq|offer|follow/i.test(c) ? 'Acquisitions' : /contract|title|escrow/i.test(c) ? 'Contracts' : /dispo|buyer/i.test(c) ? 'Dispositions' : /data|skip|county|research/i.test(c) ? 'Data' : /clos/i.test(c) ? 'Closing' : 'General'; },
     go(p) { this.$emit('navigate', p); },
     money(v) { v = Number(v) || 0; return v >= 1e6 ? '$' + (v / 1e6).toFixed(2) + 'M' : '$' + v.toLocaleString('en-US'); }
@@ -143,6 +153,7 @@ export default {
 </script>
 
 <style scoped>
+.to-range { display: flex; align-items: center; gap: 6px; color: var(--cx-gold); }
 .to-sub { padding-left: 18px; border-left: 1px solid rgba(233, 196, 106, .5); font-size: 17px; color: #fff; }
 .to-kpis { display: grid; grid-template-columns: 1.2fr repeat(7, 1fr); gap: 8px; }
 .to-exec { display: flex; gap: 10px; align-items: center; border-color: #e9c46a; color: var(--cx-gold); } .to-exec b { display: block; color: #fff; font-size: 15px; } .to-exec small { color: var(--cx-sub); font-size: 11.5px; }

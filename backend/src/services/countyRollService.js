@@ -26,6 +26,16 @@ export function rollConditions(row) {
     };
 }
 
+/** Building and sale facts from the roll. Empty values are left out so they never replace something entered by hand. */
+export function rollFacts(row) {
+    const month = String(row.SALE_MO1 || '').trim().padStart(2, '0');
+    const facts = {
+        living_area_sqft: Number(row.TOT_LVG_AR) || null, year_built: Number(row.ACT_YR_BLT) || null, lot_sqft: Number(row.LND_SQFOOT) || null, land_use_code: row.DOR_UC || null,
+        last_sale_date: Number(row.SALE_YR1) > 1800 ? `${row.SALE_YR1}${/^(0[1-9]|1[0-2])$/.test(month) ? `-${month}` : '-01'}` : null, last_sale_price: Number(row.SALE_PRC1) || null
+    };
+    return Object.fromEntries(Object.entries(facts).filter(([, v]) => v !== null));
+}
+
 export class CountyRollService {
     static async refreshAll({ actor = 'County roll' } = {}) {
         const { rows: props } = await pool.query(
@@ -64,8 +74,8 @@ export class CountyRollService {
             return created.source_record_id;
         });
         await pool.query(
-            `UPDATE core.properties SET assessed_value = coalesce($2, assessed_value), metadata = coalesce(metadata, '{}'::jsonb) || $3::jsonb, updated_at = now() WHERE property_id = $1`,
-            [prop.property_id, row.JV ?? null, JSON.stringify({ county_owner_of_record: row.OWN_NAME || null, owner_mailing: [row.OWN_ADDR1, row.OWN_CITY, row.OWN_STATE, row.OWN_ZIPCD].filter(Boolean).join(', ') || null, roll_checked_at: new Date().toISOString() })]);
+            `UPDATE core.properties SET assessed_value = coalesce($2, assessed_value), metadata = $4::jsonb || coalesce(metadata, '{}'::jsonb) || $3::jsonb, updated_at = now() WHERE property_id = $1`,
+            [prop.property_id, row.JV ?? null, JSON.stringify({ county_owner_of_record: row.OWN_NAME || null, owner_mailing: [row.OWN_ADDR1, row.OWN_CITY, row.OWN_STATE, row.OWN_ZIPCD].filter(Boolean).join(', ') || null, roll_checked_at: new Date().toISOString() }), JSON.stringify(rollFacts(row))]);
 
         const cond = rollConditions(row);
         for (const code of ['ABS', 'OOS']) {

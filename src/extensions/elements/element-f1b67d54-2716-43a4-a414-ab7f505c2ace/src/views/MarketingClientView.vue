@@ -45,7 +45,7 @@
         </div>
         <div class="cx-panel">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="barChart" /></span><div><h3>Website Attribution Funnel</h3><p>From campaign reach to closed deal – live counts. Website visits appear once site analytics is connected.</p></div></div>
-          <div class="mk-funnel"><div v-for="(f, i) in funnel" :key="f.label" class="mk-f" :class="'s' + i"><small>{{ f.label }}</small><b>{{ num(f.value) }}</b><em v-if="i && funnel[0].value">{{ ((f.value / funnel[0].value) * 100).toFixed(1) }}%</em></div></div>
+          <div class="mk-funnel"><div v-for="(f, i) in reachFunnel" :key="f.label" class="mk-f" :class="'s' + i" :title="f.t"><small>{{ f.label }}</small><b>{{ num(f.value) }}</b><em v-if="i && reachFunnel[0].value >= f.value && reachFunnel[0].value">{{ ((f.value / reachFunnel[0].value) * 100).toFixed(1) }}%</em></div></div>
         </div>
         <div class="mk-two-panels">
           <div class="cx-panel">
@@ -109,6 +109,7 @@ export default {
     totalLeads() { return this.channelStats.reduce((a, s) => a + (s.leads || 0), 0); },
     totalContracts() { return this.channelStats.reduce((a, s) => a + (s.contracts || 0), 0); },
     funnel() { return (this.analytics && this.analytics.funnel) || []; },
+    reachFunnel() { const r = this.analytics && this.analytics.reached; return r == null ? this.funnel : [{ label: 'Campaign Reached', value: r, t: 'Letters and postcards mailed, plus people called, texted or emailed' }, ...this.funnel]; },
     kpis() {
       const k = (this.analytics && this.analytics.kpis) || {}, q = (this.funnel[1] || {}).value || 0, rev = Number(k.totalRevenue) || 0;
       return [{ icon: 'barChart', label: 'Active Campaigns', value: this.campaigns.filter(c => c.status === 'Active').length }, { icon: 'users', label: 'Total Responses', value: this.num(this.totalLeads) },
@@ -176,10 +177,10 @@ export default {
 .mk-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .mk-mid { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .mk-src td small { display: block; color: #5b6b86; font-size: 10.5px; } .mk-total td { font-weight: 800; background: #fff6dc !important; }
-.mk-funnel { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.mk-funnel { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .mk-f { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 10px 6px; text-align: center; clip-path: polygon(0 0, 88% 0, 100% 50%, 88% 100%, 0 100%, 10% 50%); }
 .mk-f small { font-size: 10.5px; line-height: 1.2; color: #e6eefb; } .mk-f b { font-size: 20px; color: #fff; } .mk-f em { font-style: normal; font-size: 11px; color: #e6eefb; }
-.mk-f.s0, .mk-f.s1 { background: linear-gradient(180deg, #2f7fd6, #1a5aa8); } .mk-f.s2, .mk-f.s3 { background: linear-gradient(180deg, #d6a446, #a87a1c); } .mk-f.s4, .mk-f.s5 { background: linear-gradient(180deg, #23a35a, #127a3e); }
+.mk-f.s0, .mk-f.s1 { background: linear-gradient(180deg, #2f7fd6, #1a5aa8); } .mk-f.s2, .mk-f.s3 { background: linear-gradient(180deg, #d6a446, #a87a1c); } .mk-f.s4, .mk-f.s5, .mk-f.s6 { background: linear-gradient(180deg, #23a35a, #127a3e); }
 .mk-f.s0 { clip-path: polygon(0 0, 88% 0, 100% 50%, 88% 100%, 0 100%); }
 .mk-two-panels { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; }
 .mk-seq { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin-bottom: 10px; }

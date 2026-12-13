@@ -9,7 +9,7 @@ export class CrownKeyService {
     /** Property rows joined with their county code. */
     static async loadProperties(whereSql = '', params = [], db = pool) {
         const { rows } = await db.query(
-            `SELECT p.*, c.county_code
+            `SELECT p.*, c.county_code, c.county_name
              FROM core.properties p JOIN ref.counties c ON c.county_id = p.county_id
              ${whereSql}`, params);
         return rows;

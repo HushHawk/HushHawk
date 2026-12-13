@@ -1,5 +1,5 @@
 <template>
-  <div class="cx-page cal">
+  <div class="cx-page cal" ref="root" :class="{ full }">
     <div class="cx-panel cx-titlebar">
       <span class="cx-title-ico"><HhIcon name="calendar" /></span>
       <div><h1>Calendar &amp; Scheduling</h1><p>Company calendar · appointments · deadlines · closings · reminders</p></div>
@@ -28,13 +28,16 @@
             <button v-for="d in monthDays" :key="d.key" :class="{ out: !d.in, today: d.today, wk: d.inWeek, dot: d.has }" @click="pick(d.t)">{{ d.n }}</button></div>
         </div>
         <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="layers" /></span><div><h3>Calendars <small class="cx-muted">(Show/Hide)</small></h3></div></div>
+          <label class="cal-kind" :title="me ? 'Events and tasks where ' + me + ' is responsible' : 'Sign-in name not found'"><input type="checkbox" v-model="showMine" :disabled="!me" /><i class="mine"></i>My Schedule<em>{{ mineCount }}</em></label>
           <label v-for="c in kinds" :key="c.k" class="cal-kind"><input type="checkbox" v-model="shown" :value="c.k" /><i :class="c.k"></i>{{ c.l }}<em>{{ all.filter(e => e.kind === c.k).length }}</em></label></div>
         <div class="cx-panel cal-ai"><div class="cx-head"><span class="cx-ico"><HhIcon name="sparkles" /></span><div><h3>HawkAI™ Scheduling</h3></div></div>
-          <ul class="cx-list"><li><HhIcon :name="conflicts ? 'alert' : 'checkCircle'" :class="conflicts ? 'cx-down' : 'cx-up'" /> {{ conflicts ? conflicts + ' time conflict' + (conflicts > 1 ? 's' : '') + ' this week' : 'No conflicts this week' }}</li><li><HhIcon name="checkCircle" class="cx-up" /> {{ weekDeadlines }} deadline{{ weekDeadlines === 1 ? '' : 's' }} this week</li><li><HhIcon name="checkCircle" class="cx-up" /> {{ overdueItems.length }} overdue item{{ overdueItems.length === 1 ? '' : 's' }}</li></ul></div>
+          <ul class="cx-list"><li><HhIcon :name="conflicts ? 'alert' : 'checkCircle'" :class="conflicts ? 'cx-down' : 'cx-up'" /> {{ conflicts ? conflicts + ' time conflict' + (conflicts > 1 ? 's' : '') + ' this week' : 'No conflicts this week' }}</li><li><HhIcon name="checkCircle" class="cx-up" /> {{ weekDeadlines }} deadline{{ weekDeadlines === 1 ? '' : 's' }} this week</li><li><HhIcon name="checkCircle" class="cx-up" /> {{ overdueItems.length }} overdue item{{ overdueItems.length === 1 ? '' : 's' }}</li></ul>
+          <button class="cx-btn gold block" @click="recs = !recs">{{ recs ? 'Hide' : 'View' }} Recommendations ({{ advice.length }}) <HhIcon :name="recs ? 'chevronUp' : 'chevronRight'" /></button>
+          <ul v-if="recs" class="cal-advice"><li v-for="a in advice" :key="a.t"><span>{{ a.t }}</span><button v-if="a.e" class="cx-btn sm" @click="pick(a.e.t); sel = a.e">Show</button><button v-else-if="a.go" class="cx-btn sm" @click="go(a.go)">Open</button></li></ul></div>
       </div>
 
       <div class="cx-panel light cal-main">
-        <div class="cal-main-head"><button class="cx-btn sm" :disabled="mode === 'agenda' || mode === 'timeline'" @click="nav(-1)"><HhIcon name="arrowLeft" /></button><HhIcon name="calendar" :size="22" /><h2>{{ headTitle }}</h2><button class="cx-btn sm" :disabled="mode === 'agenda' || mode === 'timeline'" @click="nav(1)"><HhIcon name="arrowRight" /></button><button class="cx-btn sm blue" @click="goToday">Today</button></div>
+        <div class="cal-main-head"><button class="cx-btn sm" :disabled="mode === 'agenda' || mode === 'timeline'" @click="nav(-1)"><HhIcon name="arrowLeft" /></button><HhIcon name="calendar" :size="22" /><h2>{{ headTitle }}</h2><button class="cx-btn sm" :disabled="mode === 'agenda' || mode === 'timeline'" @click="nav(1)"><HhIcon name="arrowRight" /></button><button class="cx-btn sm blue" @click="goToday">Today</button><button class="cx-btn sm" :title="full ? 'Exit full screen' : 'Full screen'" :aria-label="full ? 'Exit full screen' : 'Full screen'" @click="toggleFull"><HhIcon :name="full ? 'minimize' : 'maximize'" /></button></div>
         <div v-if="mode === 'week' || mode === 'day'" class="cal-week" :class="{ one: mode === 'day' }">
           <div class="cal-hours"><span class="corner"></span><span class="allday">All day</span><span v-for="h in hours" :key="h">{{ hourLabel(h) }}</span></div>
           <div v-for="d in cols" :key="d.t" class="cal-day" :class="{ today: d.today }" @dblclick="openNew(d.iso)">
@@ -65,7 +68,7 @@
         <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="bell" /></span><div><h3>Upcoming Events &amp; Reminders</h3></div></div>
           <div class="cx-tabs flat cal-up-tabs"><button :class="{ on: upTab === 7 }" @click="upTab = 7">Next 7 Days</button><button :class="{ on: upTab === 30 }" @click="upTab = 30">Next 30 Days</button><button :class="{ on: upTab === 0 }" class="red" @click="upTab = 0">Overdue ({{ overdueItems.length }})</button></div>
           <ul class="cal-up"><li v-for="e in upList.slice(0, 6)" :key="e.id" @click="sel = e"><HhIcon :name="kindIcon(e.kind)" :class="e.kind" /><div><b>{{ e.title }}</b><small>{{ e.where || kindName(e.kind) }}</small></div><span>{{ dayLabel(e.t) }}<small>{{ e.time }}</small></span></li><li v-if="!upList.length" class="cx-muted">Nothing here.</li></ul>
-          <button v-if="upList.length > 6" class="cx-btn sm block" @click="mode = 'agenda'">View All Upcoming Events ({{ upList.length }}) <HhIcon name="arrowRight" /></button></div>
+          <button class="cx-btn sm block" @click="mode = 'agenda'">View All Upcoming Events ({{ upcoming30.length }}) <HhIcon name="arrowRight" /></button></div>
         <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="calendar" /></span><div><h3>Selected Event Details</h3></div></div>
           <div v-if="!sel" class="cx-empty">Click an event to see its details.</div>
           <template v-else>
@@ -97,13 +100,13 @@
 import { taskDueDay } from './taskDue.js';
 const D = 864e5;
 const sod = t => { const x = new Date(t); x.setHours(0, 0, 0, 0); return x.getTime(); };
-const KINDS = [{ k: 'appt', l: 'Appointments', i: 'users' }, { k: 'meeting', l: 'Team Meetings', i: 'messages' }, { k: 'inspection', l: 'Inspections', i: 'search' }, { k: 'deadline', l: 'Contract Deadlines', i: 'alert' }, { k: 'closing', l: 'Closings', i: 'flag' }, { k: 'task', l: 'Follow-Ups & Tasks', i: 'checkSquare' }, { k: 'company', l: 'Company Events', i: 'building' }];
+const KINDS = [{ k: 'appt', l: 'Property Appointments', i: 'users' }, { k: 'meeting', l: 'Team Meetings', i: 'messages' }, { k: 'inspection', l: 'Inspections', i: 'search' }, { k: 'deadline', l: 'Contract Deadlines', i: 'alert' }, { k: 'closing', l: 'Closings', i: 'flag' }, { k: 'task', l: 'Follow-Ups & Tasks', i: 'checkSquare' }, { k: 'company', l: 'Company Events', i: 'building' }];
 const kindOf = t => { t = String(t || '').toLowerCase(); return /company|holiday|office|all.hands/.test(t) ? 'company' : /inspect|walk/.test(t) ? 'inspection' : /deadline|emd|expire/.test(t) ? 'deadline' : /clos/.test(t) ? 'closing' : /team|meeting|standup|review/.test(t) ? 'meeting' : KINDS.some(k => k.k === t) ? t : 'appt'; };
 const parseTime = s => { const m = String(s || '').trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i); if (!m) return null; let h = +m[1]; const mm = +(m[2] || 0), ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; return h * 60 + mm; };
 export default {
   name: 'CalendarClientView',
   emits: ['navigate'],
-  data: () => ({ D, events: [], tasks: [], contracts: [], me: '', focus: 0, weekStart: 0, month: 0, mode: 'week', scope: 'company', shown: KINDS.map(k => k.k), upTab: 7, sel: null, form: null, notice: '', busy: false, sync: {}, ext: [], px: 0.9 }),
+  data: () => ({ D, events: [], tasks: [], contracts: [], me: '', focus: 0, weekStart: 0, month: 0, mode: 'week', scope: 'company', shown: KINDS.map(k => k.k), upTab: 7, sel: null, form: null, notice: '', busy: false, sync: {}, ext: [], px: 0.9, showMine: true, recs: false, full: false }),
   computed: {
     kinds() { return KINDS; },
     syncButtons() {
@@ -123,7 +126,27 @@ export default {
     },
     visible() {
       const me = (this.me || '').toLowerCase(), ok = e => { switch (this.scope) { case 'mine': return !!me && (e.who || '').toLowerCase() === me; case 'closing': return e.kind === 'closing'; case 'deadline': return e.kind === 'deadline'; case 'property': return !!e.where; default: return true; } };
-      return this.all.filter(e => this.shown.includes(e.kind) && ok(e));
+      return this.all.filter(e => this.shown.includes(e.kind) && ok(e) && (this.showMine || this.scope === 'mine' || !this.isMine(e)));
+    },
+    mineCount() { return this.all.filter(this.isMine).length; },
+    // Plain rules over what is really on the calendar. Nothing is moved unless somebody moves it.
+    advice() {
+      const n = sod(Date.now()), out = [], soon = this.all.filter(e => e.t >= n && e.t < n + 14 * D), days = {};
+      soon.filter(e => e.min != null).forEach(e => { (days[e.t] = days[e.t] || []).push(e); });
+      Object.values(days).forEach(list => {
+        list.sort((a, b) => a.min - b.min);
+        for (let i = 1; i < list.length; i++) {
+          const a = list[i - 1], b = list[i], gap = b.min - (a.min + a.dur);
+          if (gap < 0) out.push({ t: '"' + b.title + '" overlaps "' + a.title + '" on ' + this.dayLabel(b.t) + '. Move one of them.', e: b });
+          else if (gap < 30 && a.where && b.where && a.where !== b.where) out.push({ t: 'Only ' + gap + ' minutes to get from ' + a.where + ' to ' + b.where + ' on ' + this.dayLabel(b.t) + '.', e: b });
+        }
+        if (list.length >= 5) { const free = [1, 2, 3].map(k => list[0].t + k * D).find(t => { const w = new Date(t).getDay(); return w && w < 6 && !days[t]; }); out.push({ t: this.dayLabel(list[0].t) + ' has ' + list.length + ' timed events.' + (free ? ' ' + this.dayLabel(free) + ' is open.' : ''), e: list[0] }); }
+      });
+      soon.filter(e => e.kind === 'closing' && !e.who).forEach(e => out.push({ t: e.title + ' is on ' + this.dayLabel(e.t) + ' with no title agency on file.', go: '/contracts' }));
+      const alone = soon.filter(e => e.src === 'event' && !e.who); if (alone.length) out.push({ t: alone.length + ' upcoming event' + (alone.length > 1 ? 's have' : ' has') + ' nobody responsible. Start with "' + alone[0].title + '".', e: alone[0] });
+      if (this.overdueItems.length) out.push({ t: this.overdueItems.length + ' task' + (this.overdueItems.length > 1 ? 's are' : ' is') + ' past due. Reschedule or complete ' + (this.overdueItems.length > 1 ? 'them.' : 'it.'), go: '/tasks' });
+      const noDate = this.contracts.filter(c => !c.closingDate && Number(c.milestoneIndex) < 11); if (noDate.length) out.push({ t: noDate.length + ' contract' + (noDate.length > 1 ? 's have' : ' has') + ' no closing date, so ' + (noDate.length > 1 ? 'they are' : 'it is') + ' missing from this calendar.', go: '/contracts' });
+      return out.length ? out.slice(0, 8) : [{ t: 'Nothing to change in the next two weeks.' }];
     },
     cols() { return this.mode === 'day' ? this.weekDays.filter(d => d.t === this.focus) : this.weekDays; },
     monthGrid() {
@@ -157,6 +180,7 @@ export default {
   },
   created() { this.weekStart = this.startOfWeek(Date.now()); this.month = sod(Date.now()); this.focus = sod(Date.now()); try { const s = JSON.parse(sessionStorage.getItem('hushhawk_session') || localStorage.getItem('hushhawk_session') || 'null'); const u = s && (s.user || s); this.me = (u && u.name) || ''; } catch (e) { /* ignore */ } },
   async mounted() {
+    document.addEventListener('fullscreenchange', this.onFull);
     await this.load();
     const qs = new URLSearchParams(window.location.search), q = qs.get('new');
     if (q) { this.openNew(qs.get('date') || undefined); if (KINDS.some(k => k.k === q)) this.form.type = q; ['title', 'address', 'notes'].forEach(k => { if (qs.get(k)) this.form[k] = qs.get(k).slice(0, 300); }); }
@@ -164,7 +188,11 @@ export default {
     if (qs.get('sync_error')) this.notice = 'Calendar not connected: ' + qs.get('sync_error');
     this.loadSync();
   },
+  beforeUnmount() { document.removeEventListener('fullscreenchange', this.onFull); },
   methods: {
+    isMine(e) { return Boolean(this.me) && (e.who || '').toLowerCase() === this.me.toLowerCase(); },
+    onFull() { this.full = Boolean(document.fullscreenElement); },
+    async toggleFull() { try { if (document.fullscreenElement) await document.exitFullscreen(); else await this.$refs.root.requestFullscreen(); } catch (e) { this.notice = 'This browser did not allow full screen.'; } },
     async load() {
       const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
       const [e, t, c] = await Promise.all([J('/api/v1/calendar'), J('/api/v1/tasks'), J('/api/v1/contracts')]);
@@ -240,6 +268,8 @@ export default {
 </script>
 
 <style scoped>
+.cal.full { overflow: auto; padding: 14px; background: #061226; } .cal-kind i.mine { background: #12305e; }
+.cal-ai .cx-btn.block { margin-top: 8px; } .cal-advice { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; } .cal-advice li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; line-height: 1.4; } .cal-advice span { min-width: 0; overflow-wrap: anywhere; } .cal-advice button { flex: none; }
 .cal-sub { padding-left: 18px; border-left: 1px solid rgba(233, 196, 106, .5); font-size: 17px; color: #fff; }
 .cal-kpis { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
 .cal-kpi { display: flex; align-items: center; gap: 10px; padding: 10px 12px; color: var(--cx-gold); } .cal-kpi span { display: block; font-size: 12px; font-weight: 700; color: #fff; white-space: nowrap; } .cal-kpi strong { font-size: 24px; font-weight: 800; color: #fff; line-height: 1.1; }

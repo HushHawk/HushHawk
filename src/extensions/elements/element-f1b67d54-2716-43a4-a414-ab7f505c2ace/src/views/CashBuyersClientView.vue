@@ -28,9 +28,10 @@
           <label><HhIcon name="mapPin" /><select v-model="f.loc"><option value="">Location: All</option><option v-for="l in locations" :key="l">{{ l }}</option></select></label>
           <label><HhIcon name="home" /><select v-model="f.type"><option value="">Property Type: All</option><option v-for="t in types" :key="t">{{ t }}</option></select></label>
           <label><HhIcon name="coins" /><input v-model.number="f.price" type="number" placeholder="Fits price ($)" /></label>
+          <label title="Read from the buyer's property types and notes"><HhIcon name="target" /><select v-model="f.strat"><option value="">Strategy: All</option><option v-for="s in strategies" :key="s.k" :value="s.k">{{ s.k }} ({{ s.n }})</option></select></label>
           <label><HhIcon name="activity" /><select v-model="f.act"><option value="">Buying Activity: All</option><option value="closed">Closed with us</option><option value="chosen">Chosen on a deal</option><option value="none">No deals yet</option></select></label>
           <label><HhIcon name="shield" /><select v-model="f.pof"><option value="">Proof of Funds: All</option><option value="1">Verified</option><option value="0">Not verified</option></select></label>
-          <button class="cx-btn sm" @click="f = { loc: '', type: '', price: '', pof: '', act: '' }; q = ''"><HhIcon name="refresh" /> Reset</button>
+          <button class="cx-btn sm" @click="f = { loc: '', type: '', price: '', pof: '', act: '', strat: '' }; q = ''"><HhIcon name="refresh" /> Reset</button>
         </div>
 
         <div class="cx-panel light cb-table">
@@ -84,10 +85,12 @@
 
 <script>
 import { dial } from '../dial.js';
+const STRATEGIES = [['Fix & Flip', /flip|rehab|reno|fixer/i], ['Buy & Hold', /hold|rental|landlord|cash ?flow|section ?8/i], ['BRRRR', /brrr/i], ['Wholesale', /wholesal|assign/i], ['Land / Builder', /\bland\b|\blots?\b|vacant|builder|develop|teardown/i], ['Multifamily', /multi|duplex|triplex|quad|apartment/i], ['Short-Term Rental', /airbnb|short[- ]term|str\b/i]];
+const strategiesOf = b => { const t = [b.types, b.notes].join(' '); return STRATEGIES.filter(([, re]) => re.test(t)).map(([k]) => k); };
 export default {
   name: 'CashBuyersClientView',
   emits: ['navigate'],
-  data: () => ({ buyers: [], deals: [], blasts: [], loaded: false, q: '', tab: 'dir', f: { loc: '', type: '', price: '', pof: '', act: '' }, page: 1, per: 8, picked: [], dealId: '', notice: '', busy: false }),
+  data: () => ({ buyers: [], deals: [], blasts: [], loaded: false, q: '', tab: 'dir', f: { loc: '', type: '', price: '', pof: '', act: '', strat: '' }, page: 1, per: 8, picked: [], dealId: '', notice: '', busy: false }),
   computed: {
     tabs() { return [{ key: 'dir', label: `Buyer Directory (${this.buyers.length})`, icon: 'users' }, { key: 'crit', label: 'Buyer Criteria', icon: 'filter' }, { key: 'match', label: this.deal ? `Deal Matches (${this.matches.length})` : 'Deal Matches', icon: 'target' }, { key: 'hist', label: 'Purchase History', icon: 'database', go: '/dispositions' }, { key: 'map', label: 'Buyer Map', icon: 'mapPin', go: '/county-data' }, { key: 'act', label: 'Activity & Follow-Up', icon: 'calendar', go: '/follow-ups' }]; },
     verified() { return this.buyers.filter(b => b.pofVerified); },
@@ -102,11 +105,12 @@ export default {
     },
     vip() { return this.buyers.filter(b => b.pofVerified && this.hist(b).closed > 0); },
     locations() { return [...new Set(this.buyers.map(b => b.location).filter(Boolean))]; },
+    strategies() { return [...STRATEGIES.map(([k]) => ({ k, n: this.buyers.filter(b => strategiesOf(b).includes(k)).length })), { k: 'Not stated', n: this.buyers.filter(b => !strategiesOf(b).length).length }].filter(s => s.n); },
     types() { return [...new Set(this.buyers.map(b => b.types).filter(Boolean))]; },
     filtered() {
       const q = this.q.trim().toLowerCase(), f = this.f;
       return (this.tab === 'match' ? this.matches : this.buyers).filter(b => (!q || [b.name, b.company, b.email, b.phone, b.location, b.types, b.notes, (b.zips || []).join(' ')].join(' ').toLowerCase().includes(q))
-        && (!f.loc || b.location === f.loc) && (!f.type || b.types === f.type) && (f.pof === '' || String(+!!b.pofVerified) === f.pof)
+        && (!f.loc || b.location === f.loc) && (!f.type || b.types === f.type) && (!f.strat || (f.strat === 'Not stated' ? !strategiesOf(b).length : strategiesOf(b).includes(f.strat))) && (f.pof === '' || String(+!!b.pofVerified) === f.pof)
         && (!f.act || (f.act === 'closed' ? this.hist(b).closed > 0 : f.act === 'chosen' ? this.hist(b).chosen > 0 : !this.hist(b).chosen))
         && (!f.price || ((!b.min || b.min <= f.price) && (!b.max || b.max >= f.price))));
     },
@@ -182,7 +186,7 @@ export default {
 .cb-kpi.gold { border-color: rgba(233, 196, 106, .55); } .cb-kpi.gold .hh-icon { color: var(--cx-gold); }
 .cb-kpi.blue { border-color: rgba(110, 170, 240, .55); } .cb-kpi.blue .hh-icon { color: #8cc0ff; }
 .cb-tabs { margin: 0; }
-.cb-filters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; gap: 8px; }
+.cb-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 8px; }
 .cb-filters label { display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(130, 170, 230, .3); background: rgba(6, 18, 40, .9); color: var(--cx-gold); }
 .cb-filters select, .cb-filters input { flex: 1; min-width: 0; height: 36px; border: 0; background: transparent; color: #eef3fb; font: 500 12.5px 'Inter', sans-serif; outline: none; } .cb-filters option { color: #111; }
 .cb-table { padding: 0; overflow: hidden; }

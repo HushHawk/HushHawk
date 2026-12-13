@@ -38,8 +38,8 @@
         </div>
         <div class="cx-table-wrap">
           <table class="cx-table light cm-table">
-            <colgroup><col style="width:34px"><col style="width:23%"><col style="width:20%"><col><col style="width:64px"><col style="width:42px"><col style="width:104px"></colgroup>
-            <thead><tr><th></th><th>Contact</th><th>Property</th><th>Last message</th><th>Last Activity</th><th title="Assigned to">Owner</th><th>Status</th></tr></thead>
+            <colgroup><col style="width:34px"><col style="width:20%"><col style="width:18%"><col><col style="width:92px"><col style="width:64px"><col style="width:66px"><col style="width:124px"></colgroup>
+            <thead><tr><th></th><th>Contact</th><th>Property</th><th>Last message</th><th>Last</th><th title="Assigned to">Owner</th><th title="How long the contact has been waiting for our reply, or how fast we last replied. Over 24 hours is red.">SLA</th><th>Status</th></tr></thead>
             <tbody>
               <tr v-for="t in pageRows" :key="t.id" :class="{ on: sel && sel.id === t.id, unread: t.unread }" @click="pick(t)">
                 <td><span class="cm-chan" :class="chanClass(t)" :title="t.type"><HhIcon :name="chanIcon(t)" /></span></td>
@@ -48,9 +48,10 @@
                 <td><b class="cm-subj">{{ subject(t) }}</b><small>{{ preview(t) }}</small></td>
                 <td>{{ t.time || '—' }}</td>
                 <td><span v-if="lead(t) && lead(t).assignee" class="cm-av" :title="lead(t).assignee">{{ initials(lead(t).assignee) }}</span><span v-else class="cx-muted">—</span></td>
+                <td><b v-if="sla(t)" class="cm-sla" :class="sla(t).cls" :title="sla(t).title">{{ sla(t).text }}</b><span v-else class="cx-muted">—</span></td>
                 <td><span class="cx-chip" :class="statusOf(t).cls">{{ statusOf(t).label }}</span></td>
               </tr>
-              <tr v-if="!pageRows.length"><td colspan="7" class="cx-muted">{{ loaded ? 'No conversations match these filters.' : 'Loading conversations…' }}</td></tr>
+              <tr v-if="!pageRows.length"><td colspan="8" class="cx-muted">{{ loaded ? 'No conversations match these filters.' : 'Loading conversations…' }}</td></tr>
             </tbody>
           </table>
         </div>
@@ -264,6 +265,16 @@ export default {
     },
     initials(n) { const s = String(n || '?').replace(/@.*/, '').replace(/[^A-Za-z ]/g, ' ').trim().split(/\s+/); return ((s[0] || '?')[0] + ((s[1] || '')[0] || '')).toUpperCase(); },
     lastAt(t) { const m = (t.messages || [])[(t.messages || []).length - 1]; const d = new Date((m && (m.at || m.timestamp || m.date)) || t.updatedAt || t.lastAt || 0).getTime(); return Number.isNaN(d) ? 0 : d; },
+    sla(t) {
+      const at = m => new Date(m.at || m.timestamp || m.date || NaN).getTime(), theirs = m => m.sender === 'contact' || m.outgoing === false;
+      const ms = (t.messages || []).filter(m => at(m)), last = ms[ms.length - 1]; if (!last || this.statusOf(t).label === 'Completed') return null;
+      // The wait starts at the first message we have not answered, not the latest one.
+      let i = ms.length - 1; const waiting = theirs(last);
+      if (!waiting) { while (i >= 0 && !theirs(ms[i])) i--; if (i < 0) return null; }
+      const answered = waiting ? Date.now() : at(ms[i + 1]); while (i > 0 && theirs(ms[i - 1])) i--;
+      const min = Math.max(0, Math.round((answered - at(ms[i])) / 6e4)), text = min < 60 ? min + 'm' : min < 2880 ? Math.floor(min / 60) + 'h' + (min < 600 && min % 60 ? ' ' + (min % 60) + 'm' : '') : Math.floor(min / 1440) + 'd';
+      return { text, cls: min > 1440 ? 'late' : min > 240 ? 'slow' : 'ok', title: waiting ? 'Waiting for our reply for ' + text : 'We replied in ' + text };
+    },
     isHigh(t) { const a = this.lastAt(t); return this.statusOf(t).label === 'Awaiting reply' && !!a && Date.now() - a > 864e5; },
     isVm(m) { return m.kind === 'Call' && /voicemail|voice mail/i.test(m.text); },
     ownerOf(t) { const st = this.local[t.id]; return (st && st.owner) || (this.lead(t) && this.lead(t).assignee) || ''; },
@@ -358,6 +369,7 @@ export default {
 </script>
 
 <style scoped>
+.cm-sla { font-size: 12px; white-space: nowrap; } .cm-sla.ok { color: #137a40; } .cm-sla.slow { color: #8a5a00; } .cm-sla.late { color: #b3261e; }
 .cm-ch { display: flex; gap: 16px; padding-left: 18px; border-left: 1px solid rgba(233, 196, 106, .5); font-size: 16px; color: #fff; font-weight: 600; }
 .cm-ch span { display: flex; gap: 6px; align-items: center; } .cm-ch .hh-icon { color: #2fd47a; } .cm-ch .off { color: var(--cx-sub); } .cm-ch .off .hh-icon { color: #f0a03c; }
 .cm-kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
