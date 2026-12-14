@@ -300,12 +300,18 @@ export function createFrontRouter({ serverRendering = false } = {}) {
         if (!isFirstNavigation && !serverRendering) await onPageUnload();
         isFirstNavigation = false;
         wwLib.globalVariables._navigationId++;
+        // The new page is built before the address bar changes, so tell it where it is going.
+        if (!serverRendering) window.__hhRoutePath = to.path;
         return;
     });
 
     //Init page
     frontRouter.afterEach((to, from, failure) => {
         wwLib.$store.dispatch('front/showPageLoadProgress', false);
+        if (!serverRendering) {
+            window.__hhRoutePath = null;
+            if (!failure) window.dispatchEvent(new CustomEvent('hushhawk-route', { detail: { path: to.path } }));
+        }
         let fromPath = from.path;
         let toPath = to.path;
         if (!fromPath.endsWith('/')) fromPath = fromPath + '/';
