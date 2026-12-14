@@ -1,5 +1,5 @@
 <template>
-  <img v-if="name === 'emblem'" class="hh-icon hh-icon-emblem" src="/icons/brand/hushhawk-emblem.svg" alt="" :style="{ width: px, height: px }" />
+  <img v-if="name === 'emblem'" class="hh-icon hh-icon-emblem" src="/images/brand/hushhawk-mark.png" alt="" :style="{ width: px, height: px }" />
   <svg v-else class="hh-icon" :width="px" :height="px" viewBox="0 0 24 24" fill="none" stroke="currentColor"
        :stroke-width="stroke" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="body"></svg>
 </template>

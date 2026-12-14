@@ -9,7 +9,7 @@
   <!-- Left Navigation Sidebar -->
   <aside class="sidebar">
     <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu"><HhIcon name="x" /></button>
-    <a href="/home" class="brand hh-brand" @click="handleNav('/home', $event)"><img class="hh-brand-logo" src="/images/hushhawk-nexus-logo.png" alt="HushHawk Nexus Properties"></a>
+    <a href="/home" class="brand hh-brand" @click="handleNav('/home', $event)"><img class="hh-brand-logo" src="/images/brand/hushhawk-logo.png" alt="HushHawk Nexus Properties"></a>
 
     <HushHawkGroupedNav active-path="/home" @navigate="(p, e) => handleNav(p, e)" />
 
@@ -32,7 +32,7 @@
       </button>
     </div>
 
-    <div class="sidebar-foil" aria-hidden="true"><img src="/icons/brand/hushhawk-emblem.svg" alt=""></div>
+    <div class="sidebar-foil" aria-hidden="true"><img src="/images/brand/hushhawk-mark.png" alt=""></div>
 
   </aside>
 

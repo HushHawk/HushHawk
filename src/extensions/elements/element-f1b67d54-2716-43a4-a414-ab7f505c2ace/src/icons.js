@@ -3,7 +3,7 @@
  * 100% SVG, Zero Emojis.
  */
 export const icons = {
-  logo: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36" fill="none"><rect width="36" height="36" rx="8" fill="#0A1128"/><rect x="1" y="1" width="34" height="34" rx="7" stroke="url(#hhGoldGrad)" stroke-width="1.2" stroke-opacity="0.8"/><defs><linearGradient id="hhGoldGrad" x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FDE68A"/><stop offset="35%" stop-color="#D4AF37"/><stop offset="70%" stop-color="#B45309"/><stop offset="100%" stop-color="#F59E0B"/></linearGradient><linearGradient id="hhCrownGrad" x1="10" y1="5" x2="26" y2="14" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFFBEB"/><stop offset="60%" stop-color="#F59E0B"/><stop offset="100%" stop-color="#D97706"/></linearGradient></defs><path d="M12 9.5L14 13.5L18 7.5L22 13.5L24 9.5L25 15.5H11L12 9.5Z" fill="url(#hhCrownGrad)"/><circle cx="18" cy="11.5" r="1.2" fill="#0A1128"/><path d="M6 14.5C10 16 14 19 16.5 22L13 23C9 20 6.5 17 6 14.5Z" fill="url(#hhGoldGrad)"/><path d="M7.5 19C10.5 20.5 14 23 15.5 25L13.5 26C10 23.5 8 21 7.5 19Z" fill="url(#hhGoldGrad)" fill-opacity="0.9"/><path d="M30 14.5C26 16 22 19 19.5 22L23 23C27 20 29.5 17 30 14.5Z" fill="url(#hhGoldGrad)"/><path d="M28.5 19C25.5 20.5 22 23 20.5 25L22.5 26C26 23.5 28 21 28.5 19Z" fill="url(#hhGoldGrad)" fill-opacity="0.9"/><path d="M18 14L15.5 19.5L18 29L20.5 19.5L18 14Z" fill="url(#hhGoldGrad)"/><path d="M18 15.5L16.8 19L18 22L19.2 19L18 15.5Z" fill="#FFFBEB"/><circle cx="18" cy="18.5" r="1" fill="#0A1128"/><path d="M17.5 19.5H18.5L18.8 22H17.2L17.5 19.5Z" fill="#0A1128"/><path d="M16 29L18 31.5L20 29H16Z" fill="url(#hhGoldGrad)"/></svg>`,
+  logo: `<img src="/images/brand/hushhawk-mark.png" alt="" width="36" height="36" style="object-fit:contain;display:block">`,
   house: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`,
   users: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
   handshake: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="m11 17 2 2a1 1 0 0 0 1.4 0l4.3-4.3a1 1 0 0 0 0-1.4l-2-2"/><path d="m18 10 3.3-3.3a1 1 0 0 0 0-1.4l-2.6-2.6a1 1 0 0 0-1.4 0L14 6"/><path d="m2 14 6 6"/><path d="M7 8l5-5a1 1 0 0 1 1.4 0l2.6 2.6a1 1 0 0 1 0 1.4L11 12"/><path d="M3 21l8-8"/></svg>`,
@@ -81,21 +81,7 @@ export const icons = {
     <circle cx="28" cy="28" r="25" stroke="rgba(212, 175, 55, 0.18)" stroke-width="2"/>
     <circle cx="28" cy="28" r="25" stroke="url(#hhOrbTrackGrad)" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="115 45" class="hh-spin-orbit"/>
     <circle cx="28" cy="28" r="21" stroke="rgba(245, 158, 11, 0.35)" stroke-width="1.2" stroke-dasharray="3 4" class="hh-spin-dash"/>
-    <g class="hh-spin-emblem" transform="translate(10, 10)">
-      <rect width="36" height="36" rx="8" fill="#0A1128"/>
-      <rect x="1" y="1" width="34" height="34" rx="7" stroke="url(#hhGSpinOrb)" stroke-width="1.2" stroke-opacity="0.85"/>
-      <path d="M12 9.5L14 13.5L18 7.5L22 13.5L24 9.5L25 15.5H11L12 9.5Z" fill="url(#hhCSpinOrb)"/>
-      <circle cx="18" cy="11.5" r="1.2" fill="#0A1128"/>
-      <path d="M6 14.5C10 16 14 19 16.5 22L13 23C9 20 6.5 17 6 14.5Z" fill="url(#hhGSpinOrb)"/>
-      <path d="M7.5 19C10.5 20.5 14 23 15.5 25L13.5 26C10 23.5 8 21 7.5 19Z" fill="url(#hhGSpinOrb)" fill-opacity="0.9"/>
-      <path d="M30 14.5C26 16 22 19 19.5 22L23 23C27 20 29.5 17 30 14.5Z" fill="url(#hhGSpinOrb)"/>
-      <path d="M28.5 19C25.5 20.5 22 23 20.5 25L22.5 26C26 23.5 28 21 28.5 19Z" fill="url(#hhGSpinOrb)" fill-opacity="0.9"/>
-      <path d="M18 14L15.5 19.5L18 29L20.5 19.5L18 14Z" fill="url(#hhGSpinOrb)"/>
-      <path d="M18 15.5L16.8 19L18 22L19.2 19L18 15.5Z" fill="#FFFBEB"/>
-      <circle cx="18" cy="18.5" r="1" fill="#0A1128"/>
-      <path d="M17.5 19.5H18.5L18.8 22H17.2L17.5 19.5Z" fill="#0A1128"/>
-      <path d="M16 29L18 31.5L20 29H16Z" fill="url(#hhGSpinOrb)"/>
-    </g>
+    <image class="hh-spin-emblem" href="/images/brand/hushhawk-mark.png" x="11" y="11" width="34" height="34"/>
   </svg>`,
 
   logoSpinning: `<svg class="hh-svg-rotating" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36" fill="none">
@@ -111,20 +97,6 @@ export const icons = {
         .hh-rotating-shield { transform-origin: 18px 18px; animation: hhEmblemRotate 1.5s linear infinite; filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.5)); }
       </style>
     </defs>
-    <g class="hh-rotating-shield">
-      <rect width="36" height="36" rx="8" fill="#0A1128"/>
-      <rect x="1" y="1" width="34" height="34" rx="7" stroke="url(#hhGDirectSpin)" stroke-width="1.2" stroke-opacity="0.85"/>
-      <path d="M12 9.5L14 13.5L18 7.5L22 13.5L24 9.5L25 15.5H11L12 9.5Z" fill="url(#hhCDirectSpin)"/>
-      <circle cx="18" cy="11.5" r="1.2" fill="#0A1128"/>
-      <path d="M6 14.5C10 16 14 19 16.5 22L13 23C9 20 6.5 17 6 14.5Z" fill="url(#hhGDirectSpin)"/>
-      <path d="M7.5 19C10.5 20.5 14 23 15.5 25L13.5 26C10 23.5 8 21 7.5 19Z" fill="url(#hhGDirectSpin)" fill-opacity="0.9"/>
-      <path d="M30 14.5C26 16 22 19 19.5 22L23 23C27 20 29.5 17 30 14.5Z" fill="url(#hhGDirectSpin)"/>
-      <path d="M28.5 19C25.5 20.5 22 23 20.5 25L22.5 26C26 23.5 28 21 28.5 19Z" fill="url(#hhGDirectSpin)" fill-opacity="0.9"/>
-      <path d="M18 14L15.5 19.5L18 29L20.5 19.5L18 14Z" fill="url(#hhGDirectSpin)"/>
-      <path d="M18 15.5L16.8 19L18 22L19.2 19L18 15.5Z" fill="#FFFBEB"/>
-      <circle cx="18" cy="18.5" r="1" fill="#0A1128"/>
-      <path d="M17.5 19.5H18.5L18.8 22H17.2L17.5 19.5Z" fill="#0A1128"/>
-      <path d="M16 29L18 31.5L20 29H16Z" fill="url(#hhGDirectSpin)"/>
-    </g>
+    <image class="hh-rotating-shield" href="/images/brand/hushhawk-mark.png" x="1" y="1" width="34" height="34"/>
   </svg>`
 };

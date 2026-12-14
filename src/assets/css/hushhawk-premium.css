@@ -59,8 +59,8 @@ html .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold .sidebar.sidebar n
 }
 }
 
-/* ───────── Tablet and phone: one column, menu as a drawer ───────── */
-@media (max-width: 900px) {
+/* ───────── Small laptop windows, tablet and phone: one column. The menu becomes a drawer below 860px. ───────── */
+@media (max-width: 1200px) {
   html .hushhawk-gold:not(.hushhawk-auth-wrapper) .cx-page { padding-left: 12px !important; padding-right: 12px !important; padding-bottom: 96px !important; }
   html .hushhawk-gold:not(.hushhawk-auth-wrapper) .workspace-content { padding: 0 !important; }
   html .hushhawk-gold:not(.hushhawk-auth-wrapper) :is(.workspace, .dashboard-body) { padding-bottom: 0 !important; }
@@ -212,10 +212,14 @@ html .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold .sidebar.sidebar n
   html .hushhawk-gold .cx-page .cal-week:not(.one) { min-width: 720px; }
 }
 
-/* Desktop Home: its menu floats 10px from the edges, so it is that much shorter. */
+/* Home uses the same menu and top bar size as every other page. */
 @layer ww-style-reset {
 @media (min-width: 861px) {
-  html .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold.dashboard-gold .sidebar.sidebar { height: calc(100vh - 20px) !important; height: calc(100dvh - 20px) !important; max-height: calc(100dvh - 20px) !important; }
+  html .hushhawk-gold.hushhawk-gold.hushhawk-gold.dashboard-gold.hushhawk-command-center { --dashboard-nav: 220px !important; --dashboard-masthead: 58px !important; }
+  html .hushhawk-gold.hushhawk-gold.hushhawk-gold.dashboard-gold .dashboard-body { grid-template-columns: 220px minmax(0, 1fr) !important; gap: 0 !important; padding: 0 !important; }
+  html .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold.dashboard-gold .sidebar.sidebar {
+    top: 0 !important; width: 220px !important; min-width: 220px !important; max-width: 220px !important; border-radius: 0 !important; border-width: 0 1px 0 0 !important; box-shadow: none !important;
+  }
 }
 }
 @media (min-width: 901px) and (max-width: 1600px) {
@@ -243,16 +247,62 @@ html .hushhawk-gold .cx-page .cb-step .cx-chip.green { background: #e7f8ee; colo
 html .hushhawk-gold .cx-page .cb-step .cx-muted { color: #5b6b86; }
 
 /* Filter rows: two per line on a tablet (phones show one). */
-@media (min-width: 641px) and (max-width: 900px) {
+@media (min-width: 641px) and (max-width: 1200px) {
   html .hushhawk-gold .cx-page :is(.fu-filters, .ct-filters, .cn-filters) { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 }
 html .hushhawk-gold .cx-page.hawkai h3 small.cx-muted { color: #5b6b86; }
 html .hushhawk-gold .cx-page .ct-top h2, html .hushhawk-gold .cx-page .ct-table td b { overflow-wrap: anywhere; }
 
 /* ───────── Desktop: every page starts and ends at the same distance from the menu and the window ───────── */
+@media (min-width: 861px) {
+  /* The same clear space under the top bar on every page. */
+  html .hushhawk-gold:not(.hushhawk-auth-wrapper) .workspace-content:has(.cx-page) { padding-top: 0 !important; }
+  html .hushhawk-gold:not(.hushhawk-auth-wrapper) .cx-page { padding-top: 18px !important; }
+}
+/* Properties keeps its list beside the property until the window is tablet size. */
+@media (min-width: 901px) and (max-width: 1200px) {
+  html .hushhawk-gold.hushhawk-gold.hushhawk-gold .cx-page .pc-grid { grid-template-columns: 210px minmax(0, 1fr) !important; }
+  html .hushhawk-gold.hushhawk-gold.hushhawk-gold .cx-page .pc-grid > * { grid-column: 2 !important; }
+  html .hushhawk-gold.hushhawk-gold.hushhawk-gold .cx-page .pc-grid > .pc-dir { grid-column: 1 !important; grid-row: 1 / span 3 !important; }
+}
 @media (min-width: 901px) {
   .section-base:has(> .hushhawk-gold:not(.hushhawk-auth-wrapper) .cx-page), .ww-section-element:has(.hushhawk-gold:not(.hushhawk-auth-wrapper) .cx-page) { padding: 0 !important; }
   html .hushhawk-gold:not(.hushhawk-auth-wrapper) :is(.workspace, .workspace-content, .dashboard-body):has(.cx-page) { padding-left: 0 !important; padding-right: 0 !important; }
   html .hushhawk-gold:not(.hushhawk-auth-wrapper) .cx-page { padding-left: 14px !important; padding-right: 14px !important; }
   html .hushhawk-gold:not(.hushhawk-auth-wrapper) .workspace:has(.cx-page) > .topbar { margin-left: 0 !important; margin-right: 0 !important; }
+}
+
+/* Number tiles on narrow windows: enough room that a word is never cut. */
+@media (min-width: 641px) and (max-width: 1000px) {
+  html .hushhawk-gold .cx-page .cn-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  html .hushhawk-gold .cx-page .st-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  html .hushhawk-gold .cx-page .st-kpi strong { font-size: 17px; }
+  html .hushhawk-gold .cx-page .to-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  html .hushhawk-gold:not(.hushhawk-auth-wrapper) .topbar { min-width: 0; max-width: 100%; }
+}
+@media (min-width: 901px) and (max-width: 1200px) {
+  html .hushhawk-gold .cx-page .pc-dir-head h3 { font-size: 13px; letter-spacing: -.02em; }
+}
+/* Dashboard tiles wrap to two rows here: no divider before the first tile of a row. */
+@media (min-width: 641px) and (max-width: 1400px) {
+  html .hushhawk-gold .cx-page .cd-kpis { row-gap: 10px; }
+  html .hushhawk-gold .cx-page .cd-kpis > .cd-kpi:nth-child(4n+1) { border-left-color: transparent; }
+}
+html .hushhawk-gold .cx-page .hk-ask select, html .hushhawk-gold .cx-page .hk-main select { max-width: 100%; min-width: 0; }
+@media (min-width: 1201px) and (max-width: 1300px) {
+  html .hushhawk-gold .cx-page .hk-main { grid-template-columns: minmax(210px, 1fr) minmax(0, 1.9fr) minmax(260px, 1.3fr); }
+  html .hushhawk-gold .cx-page .hk-main .cx-head { flex-wrap: wrap; }
+}
+
+/* Logo */
+.identity-logo img { width: 100% !important; height: 100% !important; object-fit: contain; display: block; }
+/* Icons in the profile menu keep their small size. */
+html .hushhawk-gold .btn-menu-logout svg { width: 15px !important; height: 15px !important; flex: none !important; }
+html .hushhawk-gold .btn-menu-logout { justify-content: center; white-space: nowrap; }
+@media (min-width: 641px) and (max-width: 1200px) {
+  html .hushhawk-gold.hushhawk-gold.hushhawk-gold .cx-page .hk-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  html .hushhawk-gold.hushhawk-gold.hushhawk-gold .cx-page .hk-kpis .cx-kpi { padding: 10px 12px; }
+}
+@media (min-width: 641px) and (max-width: 1000px) {
+  html .hushhawk-gold.hushhawk-gold.hushhawk-gold .cx-page .hk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 }

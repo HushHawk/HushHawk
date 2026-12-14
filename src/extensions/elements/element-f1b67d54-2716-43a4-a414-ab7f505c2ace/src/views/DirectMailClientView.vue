@@ -68,7 +68,7 @@
         <div class="cx-panel">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>3-Letter Campaign Sequence</h3><p>The letters and envelopes uploaded for each touch.</p></div></div>
           <div class="dm-letters"><div v-for="t in touches" :key="t.touch" class="dm-letter" :class="{ ready: t.letter }">
-            <div class="dm-sheet"><img src="/images/hushhawk-nexus-logo.png" alt="" /><b>{{ t.name }}</b><i></i><i></i><i class="s"></i><HhIcon name="scan" :size="20" /></div>
+            <div class="dm-sheet"><img src="/images/brand/hushhawk-logo.png" alt="" /><b>{{ t.name }}</b><i></i><i></i><i class="s"></i><HhIcon name="scan" :size="20" /></div>
             <small>{{ t.letter ? t.letter.filename : 'No letter uploaded' }}</small><small>{{ t.envelope ? 'Envelope ready' : 'No envelope yet' }}{{ t.letterB ? ' · version B ready' : '' }}</small></div></div>
           <div class="dm-ltools"><button class="cx-btn sm" @click="toProduction()"><HhIcon name="edit" /> Edit Letter</button><button class="cx-btn sm" @click="toProduction()"><HhIcon name="sliders" /> Customize &amp; Merge Fields</button><button class="cx-btn sm" @click="go('/hawkai')"><HhIcon name="sparkles" /> HawkAI Rewrite</button><button class="cx-btn sm" title="Upload a second version of a letter and split the run between the two" @click="toProduction(2)"><HhIcon name="layers" /> A/B Test</button><button class="cx-btn sm" @click="toProduction(2)"><HhIcon name="eye" /> Full Preview</button><button class="cx-btn sm" @click="toProduction()"><HhIcon name="download" /> Download PDF</button></div>
         </div>
@@ -85,7 +85,7 @@
           <ul v-if="pillars.length" class="dm-rows dm-bysig"><li v-for="p in pillars" :key="p.pillar_code + p.touch"><HhIcon name="layers" class="cx-muted" />{{ p.pillarName }} <small>(letter {{ p.touch }})</small><em>{{ p.pieces }}</em></li></ul>
         </div>
         <div class="cx-panel dm-ai">
-          <div class="cx-head"><img src="/icons/brand/hushhawk-emblem.svg" alt="" class="dm-emblem" /><div><h3>HawkAI™ Mail Intelligence</h3></div></div>
+          <div class="cx-head"><img src="/images/brand/hushhawk-mark.png" alt="" class="dm-emblem" /><div><h3>HawkAI™ Mail Intelligence</h3></div></div>
           <ul class="cx-list"><li><HhIcon name="check" class="cx-up" /> Picks only properties with a recorded signal</li><li><HhIcon name="check" class="cx-up" /> Skips owners already in your pipeline</li><li><HhIcon name="check" class="cx-up" /> Checks owner and mailing address first</li><li><HhIcon name="check" class="cx-up" /> Spaces letters {{ aud ? aud.gapDays : 14 }} days apart</li></ul>
           <button class="cx-btn gold sm block" @click="go('/hawkai')"><HhIcon name="sparkles" /> Optimize Campaign with HawkAI</button>
         </div>

@@ -38,7 +38,7 @@
         </div>
         <div class="cx-table-wrap">
           <table class="cx-table light cm-table">
-            <colgroup><col style="width:34px"><col style="width:20%"><col style="width:18%"><col><col style="width:118px"><col style="width:58px"><col style="width:66px"><col style="width:124px"></colgroup>
+            <colgroup><col style="width:34px"><col style="width:20%"><col style="width:18%"><col><col style="width:134px"><col style="width:58px"><col style="width:66px"><col style="width:124px"></colgroup>
             <thead><tr><th></th><th>Contact</th><th>Property</th><th>Last message</th><th>Last</th><th title="Assigned to">Owner</th><th title="How long the contact has been waiting for our reply, or how fast we last replied. Over 24 hours is red.">SLA</th><th>Status</th></tr></thead>
             <tbody>
               <tr v-for="t in pageRows" :key="t.id" :class="{ on: sel && sel.id === t.id, unread: t.unread }" @click="pick(t)">

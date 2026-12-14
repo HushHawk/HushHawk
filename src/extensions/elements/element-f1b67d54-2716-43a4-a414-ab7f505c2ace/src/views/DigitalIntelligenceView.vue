@@ -29,7 +29,7 @@
         <div v-for="g in platformGroups" :key="g.name" class="di-pgroup">
           <div class="di-pgroup-head" @click="g.open = !g.open"><span><HhIcon :name="g.icon" /> {{ g.name }} ({{ g.items.length }})</span><span><HhIcon :name="g.open ? 'chevronDown' : 'chevronRight'" /></span></div>
           <div v-if="g.open" class="di-picons">
-            <span v-for="p in g.items" :key="p.name" class="di-picon" :class="{ live: p.live }" :style="{ '--b': BRAND[p.name] || '#2a4f86' }" :title="p.name + (p.live ? ' — connected' : ' — not connected')"><HhIcon v-if="p.abbr.length > 2" :name="p.abbr" /><template v-else>{{ p.abbr }}</template></span>
+            <span v-for="p in g.items" :key="p.name" class="di-picon" :class="{ live: p.live }" :style="{ background: BRAND[p.name] || '#2a4f86' }" :title="p.name + (p.live ? ' — connected' : ' — not connected yet')"><img v-if="LOGO[p.name]" :src="'/icons/platforms/' + LOGO[p.name]" :alt="p.name" :class="{ full: FULL_LOGO.includes(p.name), tall: p.name === 'BBB' }" /><HhIcon v-else :name="p.abbr" /></span>
           </div>
         </div>
         <p class="cx-muted di-legend"><span class="cx-dot green"></span> connected &nbsp; <span class="cx-dot gray"></span> not connected yet</p>
@@ -54,7 +54,7 @@
       <!-- AI + sources -->
       <div class="di-right">
         <div class="cx-panel">
-          <div class="cx-head"><img class="di-hawk" src="/icons/brand/hushhawk-emblem.svg" alt=""><div><h3>HawkAI™ Lead Intelligence</h3></div></div>
+          <div class="cx-head"><img class="di-hawk" src="/images/brand/hushhawk-mark.png" alt=""><div><h3>HawkAI™ Lead Intelligence</h3></div></div>
           <ul class="cx-list di-checks"><li v-for="c in aiChecks" :key="c"><span class="cx-up"><HhIcon name="check" /></span>{{ c }}</li></ul>
           <button class="cx-btn gold block" @click="go('/hawkai')"><HhIcon name="sparkles" /> Analyze Selected Lead</button>
         </div>
@@ -102,12 +102,15 @@
 
 <script>
 const P = (name, abbr) => ({ name, abbr, live: false });
-const BRAND = { Facebook: '#1877f2', Instagram: '#d62976', YouTube: '#ff0000', TikTok: '#111111', LinkedIn: '#0a66c2', X: '#000000', Snapchat: '#e6c200', Pinterest: '#e60023', Reddit: '#ff4500', Nextdoor: '#00b246', Quora: '#b92b27', Threads: '#101010', Google: '#4285f4', 'Google Business': '#1a73e8', Bing: '#008373', 'Apple Maps': '#555555', Yelp: '#d32323', BBB: '#005a78', Trustpilot: '#00b67a', Medium: '#000000', BiggerPockets: '#2d7dd2', 'Facebook Groups': '#1877f2', Discord: '#5865f2', Telegram: '#229ed9', Meetup: '#ed1c40', Eventbrite: '#f05537', WhatsApp: '#25d366', Messenger: '#0084ff', Substack: '#ff6719', Email: '#c9a227', SMS: '#2a6fc9', 'Website Chat': '#3b82f6' };
+const BRAND = { Facebook: '#1877f2', Instagram: 'linear-gradient(45deg, #feda75, #fa7e1e 25%, #d62976 50%, #962fbf 75%, #4f5bd5)', YouTube: '#ff0000', TikTok: '#111111', LinkedIn: '#0a66c2', X: '#000000', Snapchat: '#fffc00', Pinterest: '#e60023', Reddit: '#ff4500', Nextdoor: '#00b246', Quora: '#b92b27', Threads: '#101010', Google: '#ffffff', 'Google Business': '#1a73e8', Bing: '#008373', 'Apple Maps': '#ffffff', Yelp: '#d32323', BBB: '#ffffff', Trustpilot: '#00b67a', Medium: '#000000', BiggerPockets: '#ffffff', 'Facebook Groups': '#1877f2', Discord: '#5865f2', Telegram: '#229ed9', Meetup: '#ed1c40', Eventbrite: '#f05537', WhatsApp: '#25d366', Messenger: '#0084ff', Substack: '#ff6719', Email: '#c9a227', SMS: '#2a6fc9', 'Website Chat': '#3b82f6' };
+// Official brand marks, stored in public/icons/platforms. Email, SMS and Website Chat are our own channels and keep plain icons.
+const LOGO = { 'Facebook': 'facebook.svg', 'Instagram': 'instagram.svg', 'YouTube': 'youtube.svg', 'TikTok': 'tiktok.svg', 'LinkedIn': 'linkedin.svg', 'X': 'x.svg', 'Snapchat': 'snapchat.svg', 'Pinterest': 'pinterest.svg', 'Reddit': 'reddit.svg', 'Nextdoor': 'nextdoor.png', 'Quora': 'quora.svg', 'Threads': 'threads.svg', 'Google': 'google.svg', 'Google Business': 'google-business.svg', 'Bing': 'bing.svg', 'Apple Maps': 'apple-maps.svg', 'Yelp': 'yelp.svg', 'BBB': 'bbb.svg', 'Trustpilot': 'trustpilot.svg', 'Medium': 'medium.svg', 'BiggerPockets': 'biggerpockets.png', 'Facebook Groups': 'facebook.svg', 'Discord': 'discord.svg', 'Telegram': 'telegram.svg', 'Meetup': 'meetup.svg', 'Eventbrite': 'eventbrite.svg', 'WhatsApp': 'whatsapp.svg', 'Messenger': 'messenger.svg', 'Substack': 'substack.svg' };
+const FULL_LOGO = ['Apple Maps', 'Nextdoor'];
 export default {
   name: 'DigitalIntelligenceView',
   data() {
     return {
-      BRAND,
+      BRAND, LOGO, FULL_LOGO,
       loaded: false, leads: [], metrics: [], section: 'Overview', sourceFilter: '',
       navTiles: [
         { name: 'Overview', icon: 'home' }, { name: 'Platform Center', icon: 'library', sub: '(32 Channels)' }, { name: 'HawkListen™', icon: 'radar', sub: '(Social Listening)' },
@@ -185,11 +188,13 @@ export default {
 .di-pgroup { margin-bottom: 8px; }
 .di-pgroup-head { display: flex; justify-content: space-between; padding: 6px 10px; border-radius: 7px; background: linear-gradient(180deg, #f8d66c, #dfa835); color: #18130a; font-weight: 800; font-size: 13px; cursor: pointer; }
 .di-picons { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 2px 2px; }
-.di-picon { position: relative; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; background: linear-gradient(160deg, color-mix(in srgb, var(--b) 88%, #fff), var(--b)); color: #fff; font-weight: 800; font-size: 13px; letter-spacing: -.02em; border: 1px solid rgba(255, 255, 255, .18); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 2px 6px rgba(0, 0, 0, .35); filter: saturate(.55) brightness(.85); opacity: .8; }
+.di-picon { position: relative; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; color: #fff; border: 1px solid rgba(255, 255, 255, .18); box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
+.di-picon img { width: 22px; height: 22px; object-fit: contain; display: block; } .di-picon img.full { width: 100%; height: 100%; border-radius: 9px; } .di-picon img.tall { height: 32px; }
+.di-picon::after { content: ''; position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: #8b9bb5; border: 2px solid #0b1d3d; }
 .di-picon .hh-icon { width: 18px; height: 18px; }
 .di-otable { table-layout: fixed; width: 100%; } .di-otable td, .di-otable th { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .di-otable .cx-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.di-picon.live { filter: none; opacity: 1; box-shadow: 0 0 0 2px #2fd47a, 0 2px 8px rgba(47, 212, 122, .35); }
-.di-picon.live::after { content: ''; position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: #2fd47a; border: 2px solid #0b1d3d; }
+.di-picon.live { box-shadow: 0 0 0 2px #2fd47a, 0 2px 8px rgba(47, 212, 122, .35); }
+.di-picon.live::after { background: #2fd47a; }
 .di-legend { margin: 6px 0 0; display: flex; align-items: center; gap: 5px; }
 .cx-panel.light { background: #f7f9fd; border-color: #c9d5e8; color: #13213a; }
 .cx-panel.light .cx-head h3 { color: #0c1a33; } .cx-panel.light .cx-empty { color: #4a5a75; border-color: #b9c7dd; } .cx-panel.light .cx-list li { color: #13213a; }

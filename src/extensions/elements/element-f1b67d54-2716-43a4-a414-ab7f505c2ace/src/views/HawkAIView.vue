@@ -2,7 +2,7 @@
   <div class="cx-page hawkai">
     <!-- Title bar -->
     <div class="cx-panel hk-title">
-      <div class="hk-eagle" aria-hidden="true"><img src="/icons/brand/hushhawk-emblem.svg" alt=""></div>
+      <div class="hk-eagle" aria-hidden="true"><img src="/images/brand/hushhawk-mark.png" alt=""></div>
       <div class="hk-title-text">
         <h1>HawkAI™ Intelligence Center</h1>
         <p>The AI Command Center for Your Real Estate Business</p>
@@ -46,7 +46,7 @@
           <div v-if="!messages.length" class="hk-msg hk-q"><span class="hk-avatar"><HhIcon name="user" /></span><div class="hk-bubble">What should our company focus on today?</div></div>
           <div v-for="(m, i) in messages" :key="i" class="hk-msg" :class="m.role === 'user' ? 'hk-q' : 'hk-a'">
             <span class="hk-avatar" v-if="m.role === 'user'"><HhIcon name="user" /></span>
-            <img v-else class="hk-avatar img" src="/icons/brand/hushhawk-emblem.svg" alt="">
+            <img v-else class="hk-avatar img" src="/images/brand/hushhawk-mark.png" alt="">
             <div class="hk-bubble">
               <b v-if="m.role !== 'user'" class="hk-rec">HawkAI™ Recommendation</b>
               <div class="hk-text">{{ m.text }}</div>
@@ -55,7 +55,7 @@
               </div>
             </div>
           </div>
-          <div v-if="thinking" class="hk-msg hk-a"><img class="hk-avatar img" src="/icons/brand/hushhawk-emblem.svg" alt=""><div class="hk-bubble"><span class="hk-typing"><i></i><i></i><i></i></span></div></div>
+          <div v-if="thinking" class="hk-msg hk-a"><img class="hk-avatar img" src="/images/brand/hushhawk-mark.png" alt=""><div class="hk-bubble"><span class="hk-typing"><i></i><i></i><i></i></span></div></div>
         </div>
         <form class="hk-input" @submit.prevent="ask(question)">
           <input v-model="question" class="cx-input" placeholder="Ask about leads, properties, tasks, mail, county data…" :disabled="thinking" />
@@ -289,6 +289,7 @@ export default {
 .hk-plan.off { background: #fff3d6; color: #7a5a12; }
 .hk-kb li { justify-content: space-between; } .hk-kb li span:nth-child(2) { flex: 1; } .hk-kb-ico { color: #33445e; }
 .hk-kb .cx-btn { background: #e9eef7; color: #4a5a75; border-color: #c9d5e8; }
-@media (max-width: 1100px) { .hk-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hk-ask-actions { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .hk-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1400px) { .hk-ask-actions { grid-template-columns: 1fr; } }
 .hk-src { margin-left: 10px; display: inline-flex; gap: 8px; align-items: center; } .hk-src label { display: inline-flex; gap: 3px; align-items: center; }
 </style>

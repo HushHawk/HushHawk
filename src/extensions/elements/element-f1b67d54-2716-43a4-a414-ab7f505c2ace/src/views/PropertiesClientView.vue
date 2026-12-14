@@ -506,6 +506,7 @@ export default {
 @media (max-width: 1800px) { .pc-grid { grid-template-columns: 230px minmax(0, 1.2fr) minmax(0, 1fr); } .pc-owner { grid-column: 2 / span 2; display: grid; grid-template-columns: repeat(3, 1fr); } .pc-owner .pc-drawer { grid-column: span 3; } .pc-bottom { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1700px) { .pc-two { grid-template-columns: 1fr; } } @media (max-width: 1500px) { .pc-tabbody { grid-template-columns: 1fr; } }
 @media (max-width: 1500px) { .pc-grid { grid-template-columns: 220px minmax(0, 1fr); } .pc-dir { grid-row: span 3; } .pc-records, .pc-owner { grid-column: 2; } .pc-two { grid-template-columns: 1.3fr 1fr; } .pc-records { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; } .pc-records > .pc-two { grid-column: 1 / -1; } .pc-bottom { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 1100px) { .pc-grid { grid-template-columns: 1fr; } .pc-dir { position: static; } .pc-owner { grid-column: auto; grid-template-columns: 1fr; } .pc-bottom, .pc-media, .pc-tabbody, .pc-two { grid-template-columns: 1fr; } }
+@media (max-width: 1180px) { .pc-owner, .pc-media, .pc-tabbody, .pc-two, .pc-records { grid-template-columns: minmax(0, 1fr); } .pc-owner .pc-drawer { grid-column: auto; } .pc-bottom { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pc-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .pc-grid, .pc-bottom { grid-template-columns: minmax(0, 1fr); } .pc-grid > * { grid-column: auto; grid-row: auto; } .pc-dir { position: static; } }
 .pc-textnote { margin: 6px 0 0; font-size: 12px; }
 </style>

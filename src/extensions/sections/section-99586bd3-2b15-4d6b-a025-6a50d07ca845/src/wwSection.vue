@@ -3,7 +3,7 @@
     <div class="signin-layout">
       <section class="signin-visual" aria-label="HushHawk real estate intelligence">
         <div class="signin-brand">
-          <img src="/icons/brand/hushhawk-emblem.svg" alt="" width="48" height="48" />
+          <img src="/images/brand/hushhawk-mark.png" alt="" width="48" height="48" />
           <span><strong>HushHawk</strong><small>Real estate intelligence</small></span>
         </div>
         <div class="signin-caption">
@@ -57,7 +57,7 @@
     </div>
   </main>
   <div v-else-if="isAuthRoute || isRedirecting" class="signin-forwarding hushhawk-auth-forwarding hushhawk-gold" role="status">
-    <img src="/icons/brand/hushhawk-emblem.svg" alt="" width="48" height="48" />
+    <img src="/images/brand/hushhawk-mark.png" alt="" width="48" height="48" />
     <span>Opening your workspace…</span>
   </div>
   <wwLayout v-else path="wwObjects" class="section-base"></wwLayout>
