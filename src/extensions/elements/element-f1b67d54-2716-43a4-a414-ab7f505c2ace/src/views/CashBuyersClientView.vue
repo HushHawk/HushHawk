@@ -84,6 +84,7 @@
 </template>
 
 <script>
+import { onLive } from '../live.js';
 import { dial } from '../dial.js';
 const STRATEGIES = [['Fix & Flip', /flip|rehab|reno|fixer/i], ['Buy & Hold', /hold|rental|landlord|cash ?flow|section ?8/i], ['BRRRR', /brrr/i], ['Wholesale', /wholesal|assign/i], ['Land / Builder', /\bland\b|\blots?\b|vacant|builder|develop|teardown/i], ['Multifamily', /multi|duplex|triplex|quad|apartment/i], ['Short-Term Rental', /airbnb|short[- ]term|str\b/i]];
 const strategiesOf = b => { const t = [b.types, b.notes].join(' '); return STRATEGIES.filter(([, re]) => re.test(t)).map(([k]) => k); };
@@ -122,12 +123,14 @@ export default {
     lastSent() { const a = this.deal && this.deal.address, l = this.blasts.filter(i => !a || (i.notes || '').includes(a)); return l.length ? l[0].occurred_at : null; }
   },
   watch: { q() { this.page = 1; }, tab() { this.page = 1; }, dealId() { if (this.tab === 'match') this.page = 1; }, f: { deep: true, handler() { this.page = 1; } } },
-  async mounted() { await this.load(); },
+  async mounted() { await this.load(); this.stopLive = onLive(() => this.load()); },
+  beforeUnmount() { if (this.stopLive) this.stopLive(); },
   methods: {
     dialPhone(phone) { if (phone) dial(phone); },
     async load() {
       const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
       const [b, d, i] = await Promise.all([J('/api/v1/cash-buyers'), J('/api/v1/deal-funnel'), J('/api/v1/interactions')]);
+      if (!b && this.loaded) return;
       this.buyers = (b && b.buyers) || [];
       this.deals = ((d && d.milestones) || []).flatMap(m => m.deals || []).filter(x => x.milestoneIndex >= 4);
       this.blasts = ((i && i.interactions) || []).filter(x => /^Deal blast for /.test(x.notes || ''));

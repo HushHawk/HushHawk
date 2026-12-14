@@ -75,6 +75,7 @@
 </template>
 
 <script>
+import { onLive } from '../live.js';
 import { dial } from '../dial.js';
 const CATS = [
   { key: 'all', label: 'All Contacts', short: 'All', icon: 'users', test: () => true },
@@ -101,15 +102,18 @@ export default {
     threadCount() { const s = this.sel; if (!s) return 0; const p = (s.phone || '').replace(/\D/g, '').slice(-10), e = (s.email || '').toLowerCase(); return this.threads.filter(t => (p && (t.phone || '').replace(/\D/g, '').slice(-10) === p) || (e && (t.email || '').toLowerCase() === e)).length; }
   },
   watch: { q() { this.page = 1; }, status() { this.page = 1; }, filtered(v) { if (!this.sel || !v.includes(this.sel)) this.sel = v[0] || null; }, sel() { this.syncDeals(); } },
-  async mounted() { await this.load(); },
+  async mounted() { await this.load(); this.stopLive = onLive(() => this.load()); },
+  beforeUnmount() { if (this.stopLive) this.stopLive(); },
   methods: {
     dialPhone(phone) { if (phone) dial(phone); },
     async load() {
       const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
       const [c, d, t] = await Promise.all([J('/api/v1/contacts'), J('/api/v1/deal-funnel'), J('/api/v1/communications')]);
+      if (!c && this.loaded) return;
+      const openId = this.sel && this.sel.id;
       this.contacts = (c && c.contacts) || []; this.threads = (t && t.threads) || [];
       this.allDeals = ((d && d.milestones) || []).flatMap(m => m.deals || []);
-      this.loaded = true; this.sel = this.filtered[0] || null; this.syncDeals();
+      this.loaded = true; this.sel = (openId && this.contacts.find(x => x.id === openId)) || this.filtered[0] || null; this.syncDeals();
     },
     syncDeals() { const n = (this.sel && this.sel.name || '').toLowerCase(); this.deals = n ? (this.allDeals || []).filter(x => [x.seller, x.buyer].some(v => (v || '').toLowerCase() === n)) : []; },
     go(p) { this.$emit('navigate', p); },

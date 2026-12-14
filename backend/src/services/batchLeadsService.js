@@ -9,7 +9,7 @@ import { normalizeParcelMatch } from '../../../packages/crownkey/index.js';
 import { CrmService } from './crmService.js';
 import { CrownKeyService } from './crownkeyService.js';
 import { EventService, HttpError } from './eventService.js';
-import { PodioService } from './podioService.js';
+import { PodioSyncService } from './podioSyncService.js';
 import { ParcelLookupService } from './parcelLookupService.js';
 import { AutomationService } from './automationService.js';
 
@@ -165,17 +165,12 @@ export class BatchLeadsService {
 
         let podioItemId = null; let podioError = null;
         if (out.isNew && process.env.PODIO_CLIENT_ID && process.env.PODIO_APP_TOKEN) {
-            try {
-                const appId = process.env.PODIO_APP_ID;
-                const auth = await PodioService.authenticateApp(appId, process.env.PODIO_APP_TOKEN);
-                const res = await PodioService.createItem(auth.access_token, appId, {
-                    'seller-name': fullName, 'property-address': address, 'phone-number': phones[0]?.formatted || '', email: emails[0] || '',
-                    'lead-source': 'BatchLeads', 'crownkey-reference': crownKey, notes: lists.length ? `BatchLeads lists: ${lists.join(', ')}` : 'BatchLeads push'
-                });
-                podioItemId = res?.item_id || null;
-            } catch (error) {
-                podioError = error.message;
-            }
+            const item = await PodioSyncService.createLeadInPodio({
+                fullName, firstName, lastName, phone: phones[0]?.raw || '', email: emails[0] || '', address: [address, city, `${state || 'FL'} ${zip}`.trim()].filter(Boolean).join(', '),
+                source: 'BATCHLEADS', leadId: out.leadId, notes: ['BatchLeads', lists.length ? `lists: ${lists.join(', ')}` : '', crownKey].filter(Boolean).join(' · ')
+            });
+            podioItemId = item?.item_id || null;
+            if (!podioItemId) podioError = 'Podio did not accept the lead. It is saved in HushHawk.';
         }
         return { success: true, crownKey, leadId: out.leadId, propertyId: out.propertyId, isNewLead: out.isNew, source: 'BATCHLEADS', events, podioItemId, podioError };
     }

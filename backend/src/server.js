@@ -123,6 +123,13 @@ function startScheduler() {
             console.log(`[Scheduler:lead-link] ${JSON.stringify({ ...linked, notFound: linked.notFound?.length })}`);
         });
     }
+    // Once a day the whole Podio message history is checked, so nothing that was missed stays missing.
+    if (podioEvery && process.env.PODIO_CLIENT_ID && process.env.PODIO_APP_TOKEN) {
+        schedule('podio-history', 24 * 60 * 60_000, async () => {
+            const count = await PodioSyncService.syncCommunications(100, { full: true });
+            console.log(`[Scheduler:podio-history] ${count} messages checked`);
+        });
+    }
     // The county roll changes slowly; check the registered properties twice a day.
     schedule('county-roll', 12 * 60 * 60_000, async () => {
         const result = await CountyRollService.refreshAll();

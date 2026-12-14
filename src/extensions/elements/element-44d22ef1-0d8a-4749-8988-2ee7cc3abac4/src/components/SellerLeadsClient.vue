@@ -90,6 +90,7 @@
 </template>
 
 <script>
+import { onLive } from '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/live.js';
 import { apiSend } from '@/_front/helpers/apiSend.js';
 import { dial } from '../dial.js';
 const COLS = [
@@ -153,7 +154,8 @@ export default {
     }
   },
   watch: { q() { this.page = 1; } },
-  async mounted() { await this.load(); },
+  async mounted() { await this.load(); this.stopLive = onLive(() => this.load()); },
+  beforeUnmount() { if (this.stopLive) this.stopLive(); },
   methods: {
     // Today shows the time, anything older shows its date too.
     whenOf(at, time) { const d = at ? new Date(at) : null; if (!d || Number.isNaN(d.getTime())) return time || ''; return d.toDateString() === new Date().toDateString() ? time || '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + (time ? ', ' + time : ''); },
@@ -161,11 +163,14 @@ export default {
     async load() {
       const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
       const [l, f, c] = await Promise.all([J('/api/v1/seller-leads'), J('/api/v1/follow-ups'), J('/api/v1/communications')]);
+      if (!l && this.loaded) return;
+      const openId = this.sel && this.sel.id;
       this.leads = (l && l.leads) || []; this.followUps = (f && f.followUps) || []; this.threads = (c && c.threads) || [];
       this.loaded = true;
       // A link from another page can open one lead (?lead=).
       const id = new URLSearchParams(window.location.search).get('lead'), hit = id && !this.sel && this.sellers.find(l => String(l.id) === id);
       if (hit) { this.sel = hit; this.page = Math.floor(this.filtered.indexOf(hit) / 6) + 1; this.$nextTick(() => this.$el.querySelector('.sl-main')?.scrollIntoView({ block: 'start' })); }
+      if (openId) this.sel = this.leads.find(x => x.id === openId) || null;
       if (!this.sel && this.sellers.length) this.sel = this.sellers[0];
     },
     go(path) { this.$emit('navigate', path); },

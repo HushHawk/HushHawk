@@ -1601,12 +1601,8 @@ apiRouter.post('/leads', async (req, res) => {
             });
             let podio = { pushed: false };
             if (configured('PODIO_CLIENT_ID', 'PODIO_APP_TOKEN')) {
-                try {
-                    await PodioSyncService.createLeadInPodio({ fullName: b.name, phone: b.phone, email: b.email, address: b.address, source: b.source || sourceCode, notes: 'Created in HushHawk' });
-                    podio = { pushed: true };
-                } catch (pErr) {
-                    podio = { pushed: false, error: pErr.message };
-                }
+                const item = await PodioSyncService.createLeadInPodio({ fullName: b.name, phone: b.phone, email: b.email, address: b.address, source: sourceCode, notes: 'Created in HushHawk', leadId: lead.lead_id });
+                podio = item?.item_id ? { pushed: true, itemId: item.item_id } : { pushed: false, error: 'Podio did not accept the lead. It is saved in HushHawk.' };
             }
             return res.status(201).json({ success: true, id: lead.lead_id, lead_id: lead.lead_id, crownKey: 'Property pending', status: 'New', source_code: sourceCode, podio });
         }
@@ -1800,21 +1796,10 @@ apiRouter.post('/webhooks/podio', async (req, res) => {
                 return res.status(200).json({ ok: true, type: 'OFFER', item_id: externalItemId });
             }
             if (appIdStr === A.FEEDS.id) {
-                const typeText = textOf(field('Type'));
-                const mode = textOf(field('Mode')).toUpperCase();
-                const body = field('Text Message') || field('Call Prompt') || field('Email Body') || field('Email Subject') || '';
-                const method = typeText.toUpperCase().includes('CALL') ? 'CALL' : typeText.toUpperCase().includes('EMAIL') ? 'EMAIL' : 'TEXT';
-                const phone = String(field('From Phone') || '').replace(/\D/g, '').slice(-10);
-                const { rows: [person] } = phone.length === 10 ? await pool.query(
-                    `SELECT pe.person_id, l.lead_id, l.property_id FROM core.people pe
-                     LEFT JOIN LATERAL (SELECT lead_id, property_id FROM core.leads WHERE person_id = pe.person_id ORDER BY created_at DESC LIMIT 1) l ON TRUE
-                     WHERE right(regexp_replace(coalesce(pe.primary_phone,''), '\\D', '', 'g'), 10) = $1 LIMIT 1`, [phone]) : { rows: [] };
-                await pool.query(
-                    `INSERT INTO core.interactions (lead_id, person_id, property_id, method, direction, actor_id, result, notes, occurred_at)
-                     VALUES ($1,$2,$3,$4,$5,'Podio Feeds','RECEIVED',$6,coalesce($7::timestamptz, now()))`,
-                    [person?.lead_id || null, person?.person_id || null, person?.property_id || null, method, mode.includes('OUT') ? 'OUTBOUND' : 'INBOUND',
-                     `[Podio Feeds #${externalItemId}] ${String(body).replace(/<[^>]+>/g, ' ').trim().slice(0, 500)}`, item.created_on || null]);
-                return res.status(200).json({ ok: true, type: 'COMMUNICATION', item_id: externalItemId, matched: Boolean(person) });
+                const auth = await PodioService.authenticateApp(PodioSyncService.LEADS_APP_ID, PodioSyncService.APP_TOKEN);
+                await PodioSyncService.ensureMessagePlatforms();
+                const saved = await PodioSyncService.ingestFeedItem(item, auth.access_token);
+                return res.status(200).json({ ok: true, type: 'COMMUNICATION', item_id: externalItemId, matched: saved.matched, threadId: saved.threadId });
             }
             return res.status(200).json({ ok: true, notice: `Podio app ${appIdStr} is not mapped to a HushHawk workspace.` });
         }
@@ -2049,6 +2034,7 @@ apiRouter.post('/integrations/podio/sync', async (req, res) => {
             PodioSyncService.syncProperties(),
             PodioSyncService.syncLeads()
         ]);
+        await HealthService.recordSync('podio', true).catch(() => {});
         res.json({
             success: true,
             ok: true,
@@ -4470,6 +4456,10 @@ apiRouter.put('/communications/state/:threadId', async (req, res) => {
         const { rows: [thread] } = await pool.query('SELECT id FROM core.conversation_desk_threads WHERE id = $1', [id]);
         if (!thread) return res.status(404).json({ ok: false, error: 'Conversation not found.' });
         const body = req.body || {}, patch = {};
+        if (body.read === true) {
+            await pool.query('UPDATE core.conversation_desk_threads SET unread_count = 0 WHERE id = $1 AND unread_count > 0', [id]);
+            if (Object.keys(body).length === 1) return res.json({ ok: true, read: true });
+        }
         if ('owner' in body) patch.owner = String(body.owner || '').trim().slice(0, 120);
         if ('snoozeUntil' in body) patch.snoozeUntil = Number(body.snoozeUntil) > 0 ? Number(body.snoozeUntil) : 0;
         if ('done' in body) patch.done = Number(body.done) > 0 ? Number(body.done) : 0;
@@ -4521,23 +4511,26 @@ apiRouter.post('/communications/messages', async (req, res, next) => {
             return res.status(503).json({ error: carrier?.provider === 'meta' && carrier.error ? `${carrier.error} Your draft was kept.` : 'The delivery provider could not accept this message. Your draft was kept.' });
         }
 
-        const id = `msg-${crypto.randomUUID()}`;
+        // Sent through Podio: keep Podio's item number, so the copy that comes back is the same message and not a second one.
+        const feedItem = carrier.itemId || null;
+        const id = feedItem ? `msg-podio-${feedItem}` : `msg-${crypto.randomUUID()}`;
         const now = new Date();
         let historySaved = false;
         try {
             await pool.query(
                 `WITH saved AS (
                     INSERT INTO core.conversation_desk_messages (id, thread_id, sender_type, sender_name, content, sent_at)
-                    VALUES ($1, $2, 'agent', $3, $4, $5) RETURNING id
+                    VALUES ($1, $2, 'agent', $3, $4, $5)
+                    ON CONFLICT (id) DO UPDATE SET sender_name = EXCLUDED.sender_name RETURNING id
                  ), updated AS (
                     UPDATE core.conversation_desk_threads
                     SET last_message_preview = $4, last_message_at = $5, updated_at = $5
                     WHERE id = $2 AND (last_message_at IS NULL OR last_message_at <= $5)
                  )
-                 INSERT INTO core.interactions (property_id, method, direction, actor_id, result, notes, occurred_at)
-                 SELECT $6, $7, 'OUTBOUND', $8, 'ACCEPTED', $9, $5 FROM saved`,
+                 INSERT INTO core.interactions (property_id, method, direction, actor_id, result, notes, occurred_at, interaction_id)
+                 SELECT $6, $7, 'OUTBOUND', $8, 'ACCEPTED', $9, $5, $10::uuid FROM saved ON CONFLICT (interaction_id) DO NOTHING`,
                 [id, threadId, session.user.name, message, now, thread.property_id,
-                    thread.platform_id === 'whatsapp' ? 'WHATSAPP' : META_PLATFORMS[thread.platform_id] ? 'DM' : isEmail ? 'EMAIL' : 'TEXT', session.user.id, `Accepted by ${carrier.provider}`]
+                    thread.platform_id === 'whatsapp' ? 'WHATSAPP' : META_PLATFORMS[thread.platform_id] ? 'DM' : isEmail ? 'EMAIL' : 'TEXT', session.user.id, `Accepted by ${carrier.provider}`, feedItem ? PodioSyncService.feedInteractionId(feedItem) : crypto.randomUUID()]
             );
             historySaved = true;
         } catch (error) {
@@ -5268,9 +5261,27 @@ const PILLAR_NAMES = { FC: 'Foreclosure', PFC: 'Pre-Foreclosure', TAX: 'Tax Deli
     INH: 'Inherited Property', VAC: 'Vacant', ML: 'Municipal Lien', EVI: 'Eviction', DIV: 'Divorce', ABS: 'Absentee Owner', OOS: 'Out-of-State Owner' };
 const pillarName = c => PILLAR_NAMES[c] || c;
 
+// A short fingerprint of the live data. Open pages ask for it every few seconds and reload only when it changes.
+apiRouter.get('/live', async (req, res) => {
+    try {
+        const { rows: [r] } = await pool.query(
+            `SELECT (SELECT count(*) || ':' || coalesce(max(sent_at)::text, '') FROM core.conversation_desk_messages) AS messages,
+                    (SELECT coalesce(sum(unread_count), 0)::text FROM core.conversation_desk_threads) AS unread,
+                    (SELECT count(*) || ':' || coalesce(max(updated_at)::text, '') FROM core.leads) AS leads,
+                    (SELECT count(*) || ':' || coalesce(max(updated_at)::text, '') FROM crm.deal_funnel) AS deals,
+                    (SELECT count(*) FROM core.properties) || ':' || (SELECT count(*) FROM crm.seller_contacts) || ':' || (SELECT count(*) FROM crm.cash_buyers) || ':' || (SELECT count(*) FROM core.tasks WHERE coalesce(is_completed, false) = false) AS records`);
+        const { rows: [sync] } = await pool.query(`SELECT value FROM ops.kv_store WHERE key = 'sync:podio'`);
+        res.set('Cache-Control', 'no-store');
+        res.json({ stamp: crypto.createHash('md5').update(JSON.stringify(r)).digest('hex'), podio: { configured: configured('PODIO_CLIENT_ID', 'PODIO_APP_TOKEN'), lastSyncAt: sync?.value?.at || null, ok: sync ? sync.value.ok !== false : null } });
+    } catch (err) {
+        console.error('[Live]', err.message);
+        res.status(500).json({ error: 'Live status is not available.' });
+    }
+});
+
 apiRouter.get('/dashboard/overview', async (req, res) => {
     try {
-        const [props, deals, leads, followUps, threads, events, radar] = await Promise.all([
+        const [props, deals, leads, followUps, threads, events, radar, recent] = await Promise.all([
             pool.query(`SELECT count(*)::int AS total, coalesce(sum(assessed_value), 0) AS value FROM core.properties`),
             pool.query(`SELECT id, code, address, city, state, milestone_index, closing_date, created_at, coalesce(days_in_stage, 0) AS days_in_stage, buyer, title_agency, inspection_date, history
                         FROM crm.deal_funnel ORDER BY milestone_index DESC, created_at DESC`),
@@ -5289,7 +5300,10 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
             pool.query(`SELECT p.property_id, p.address_line1, p.city, c.county_name, array_agg(DISTINCT e.pillar_code) AS pillars, max(coalesce(e.event_date::timestamptz, e.created_at)) AS latest
                         FROM core.pillar_events e JOIN core.properties p USING (property_id) LEFT JOIN ref.counties c ON c.county_id = p.county_id
                         WHERE e.verification_status IN ('CONFIRMED', 'POSSIBLE') GROUP BY p.property_id, p.address_line1, p.city, c.county_name
-                        ORDER BY count(DISTINCT e.pillar_code) DESC, max(coalesce(e.event_date::timestamptz, e.created_at)) DESC LIMIT 50`)
+                        ORDER BY count(DISTINCT e.pillar_code) DESC, max(coalesce(e.event_date::timestamptz, e.created_at)) DESC LIMIT 50`),
+            pool.query(`SELECT m.id, m.thread_id, m.sender_type, m.sent_at, left(m.content, 400) AS content, t.contact_name, t.contact_email, t.contact_phone, t.platform_id, t.unread_count,
+                               coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(m.attachments) = 'array' THEN m.attachments END), 0)::int AS files
+                        FROM core.conversation_desk_messages m JOIN core.conversation_desk_threads t ON t.id = m.thread_id ORDER BY m.sent_at DESC NULLS LAST LIMIT 12`)
         ]);
         const now = Date.now();
         // Steps ticked in Contracts count here too, so this page and Contracts always agree.
@@ -5338,6 +5352,11 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
             },
             messages: {
                 email: platform('email'), text: platform('podio'), calls: platform('smrtphone'),
+                recent: recent.rows.map(m => ({
+                    id: m.id, threadId: m.thread_id, contact: m.contact_name || m.contact_email || m.contact_phone || 'Unknown contact', incoming: m.sender_type === 'lead',
+                    kind: m.platform_id === 'email' ? 'Email' : m.platform_id === 'smrtphone' ? 'Call' : 'Text', unread: m.unread_count > 0, files: m.files, at: m.sent_at,
+                    text: String(m.content || '').replace(/<[^>]*>/g, ' ').replace(/^Subject:\s*/, '').replace(/\s+/g, ' ').trim().slice(0, 160)
+                })),
                 total: threads.rows.reduce((s, r) => s + r.threads, 0), unread: threads.rows.reduce((s, r) => s + r.unread, 0)
             },
             liveData: {
@@ -6091,7 +6110,7 @@ apiRouter.get('/analytics', async (req, res) => {
                         (SELECT count(*) FROM core.leads WHERE lead_kind IN ('SELLER','NEEDS_REVIEW') AND status IN ('OFFER','CONTRACT','CLOSED'))::int AS offers,
                         (SELECT count(*) FROM crm.deal_funnel WHERE milestone_index >= 9)::int AS assigned,
                         ((SELECT count(*) FROM core.direct_mail_pieces WHERE mailed_at IS NOT NULL)
-                         + (SELECT count(DISTINCT coalesce(person_id, lead_id, interaction_id)) FROM core.interactions WHERE direction = 'OUTBOUND' AND method IN ('CALL','TEXT','EMAIL')))::int AS reached`);
+                         + (SELECT count(DISTINCT coalesce(person_id, lead_id, interaction_id)) FROM core.interactions WHERE direction = 'OUTBOUND' AND method IN ('CALL','TEXT','EMAIL') AND actor_id IS DISTINCT FROM 'Podio Feeds'))::int AS reached`);
             funnelCounts = steps;
         } catch (dbErr) {
             return res.status(500).json({ error: dbErr.message });

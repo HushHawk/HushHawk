@@ -152,6 +152,7 @@
 </template>
 
 <script>
+import { onLive } from '../live.js';
 import { dial } from '../dial.js';
 import { taskDueDay } from './taskDue.js';
 import CommunicationsView from './CommunicationsView.vue';
@@ -237,13 +238,16 @@ export default {
     try { const s = JSON.parse(sessionStorage.getItem('hushhawk_session') || localStorage.getItem('hushhawk_session') || 'null'); const u = s && (s.user || s); this.me = (u && u.name) || ''; } catch (e) { /* ignore */ }
     fetch('/api/v1/audit/logs?limit=200').then(r => (r.ok ? r.json() : null)).then(j => { this.audits = (j && (j.logs || j.items || j.rows)) || []; }).catch(() => {});
     await Promise.all([this.load(), this.loadShared()]);
+    this.stopLive = onLive(() => Promise.all([this.load(), this.loadShared()]));
   },
+  beforeUnmount() { if (this.stopLive) this.stopLive(); },
   methods: {
     dialPhone(phone) { if (phone) dial(phone); },
     go(p) { this.$emit('navigate', p); },
     async load() {
       const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
       const [c, t, s, l] = await Promise.all([J('/api/v1/communications'), J('/api/v1/tasks'), J('/api/v1/settings'), J('/api/v1/seller-leads')]);
+      if (!c && this.loaded) return; // a missed refresh keeps what is on screen
       this.threads = (c && c.threads) || []; this.tasks = (t && t.tasks) || []; this.settings = s; this.leads = (l && l.leads) || []; this.loaded = true;
       if (this.sel) this.sel = this.threads.find(x => x.id === this.sel.id) || null;
       // Links from other pages open one conversation (?thread=) or one channel (?channel=).
@@ -258,7 +262,14 @@ export default {
     resetFilters() { this.f = { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }; this.q = ''; this.only = ''; },
     // The number tiles filter the inbox; pressing the same one again clears it.
     pickKpi(k) { if (k.go) { this.go(k.go); return; } const same = k.only && this.only === k.only; this.only = same ? '' : k.only || ''; this.f.status = k.status && this.f.status !== k.status ? k.status : ''; this.page = 1; },
-    pick(t, auto) { this.ai = null; this.aiErr = ''; this.sel = t; this.tl = 'all'; this.msgKey = ''; this.feedback = ''; this.draft = ''; if (!auto) t.unread = false; },
+    pick(t, auto) { this.ai = null; this.aiErr = ''; this.sel = t; this.tl = 'all'; this.msgKey = ''; this.feedback = ''; this.draft = ''; if (!auto) this.setRead(t); },
+    // Saved on the server, so the whole team and the dashboard see it as read.
+    setRead(t) {
+      if (!t || !t.unread) return;
+      t.unread = false;
+      fetch('/api/v1/communications/state/' + encodeURIComponent(t.id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ read: true }) })
+        .then(r => { if (!r.ok) t.unread = true; }).catch(() => { t.unread = true; });
+    },
     lead(t) { if (!t) return null; return this.leadIndex.get(String(t.email || '').toLowerCase()) || this.leadIndex.get(digits(t.phone)) || null; },
     kind(t) { return t.type === 'Calls' ? 'Call' : t.type === 'SMS' || t.type === 'Text' ? 'Text' : t.type === 'Podio' ? 'Podio' : 'Email'; },
     chanIcon(t) { return { Call: 'phone', Text: 'message', Podio: 'database', Email: 'mail' }[this.kind(t)]; },
@@ -334,7 +345,7 @@ export default {
       const at = new Date(v).getTime(); if (Number.isNaN(at)) { this.feedback = 'That date was not understood.'; this.sendErr = true; return; }
       this.saveLocal(this.sel.id, { snoozeUntil: at }, 'Snoozed until ' + new Date(at).toLocaleDateString('en-US')); this.feedback = 'Snoozed. Pick "Snoozed" in Response status to see it.'; this.sendOk = true; this.sendErr = false;
     },
-    markComplete() { this.sel.unread = false; this.saveLocal(this.sel.id, { done: Date.now(), snoozeUntil: 0 }, 'Marked complete'); this.feedback = 'Marked complete. It comes back if they write again.'; this.sendOk = true; this.sendErr = false; },
+    markComplete() { this.setRead(this.sel); this.saveLocal(this.sel.id, { done: Date.now(), snoozeUntil: 0 }, 'Marked complete'); this.feedback = 'Marked complete. It comes back if they write again.'; this.sendOk = true; this.sendErr = false; },
     async suggest() {
       this.aiBusy = true; this.aiErr = '';
       try {
@@ -344,7 +355,7 @@ export default {
         this.ai = j;
       } catch (e) { this.aiErr = e.message; this.ai = null; } finally { this.aiBusy = false; }
     },
-    markRead() { if (this.sel) { this.sel.unread = false; this.feedback = 'Marked as read on this screen.'; this.sendOk = true; this.sendErr = false; } },
+    markRead() { if (this.sel) { this.setRead(this.sel); this.feedback = 'Marked as read.'; this.sendOk = true; this.sendErr = false; } },
     async createTask(title, followUp, assignee, dept) {
       this.busy = true; this.sendErr = false; this.sendOk = false;
       try {
