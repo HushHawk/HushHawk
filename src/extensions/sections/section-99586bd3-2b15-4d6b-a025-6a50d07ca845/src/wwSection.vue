@@ -285,7 +285,12 @@ export default {
     url('/images/hushhawk-skyline-dusk.jpg') 61% center / cover;
 }
 .signin-brand { display: flex; align-items: center; gap: 12px; }
-.signin-brand img { flex: none; }
+.signin-brand img {
+  flex: none; box-sizing: border-box; width: 64px; height: 64px; padding: 7px; object-fit: contain;
+  border: 2px solid transparent; border-radius: 15px;
+  background: linear-gradient(160deg, #12294f, #081428) padding-box, linear-gradient(145deg, #ffe9a8, #d9a945 45%, #9a6a1c 70%, #f3cf78) border-box;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .45), 0 0 16px rgba(233, 190, 92, .28);
+}
 .signin-brand strong { display: block; font: 500 28px/1 Georgia, serif; }
 .signin-brand small {
   display: block;
@@ -374,4 +379,8 @@ export default {
 }
 /* The image keeps its own contrast treatment in both themes. */
 .signin-visual { color: #fff5e2; }
+@media (max-width: 560px) {
+  .signin-brand img { width: 54px; height: 54px; padding: 5px; border-radius: 13px; }
+  .signin-brand small { white-space: nowrap; letter-spacing: .08em; }
+}
 </style>
