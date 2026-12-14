@@ -70,7 +70,7 @@
           <button class="cx-btn sm" @click="picked = matches.map(b => b.id)"><HhIcon name="checkSquare" /> Select All Matches</button>
         </div>
         <div class="cb-step"><h4><i>3</i> Deal Package Preview</h4>
-          <div class="cb-pkg"><img src="/images/hushhawk-nexus-logo.png" alt="HushHawk" /><ul><li><HhIcon name="check" /> Property overview &amp; photos</li><li><HhIcon name="check" /> Financials (ARV, rehab, price)</li><li><HhIcon name="check" /> Title &amp; disclosures</li><li><HhIcon name="check" /> Offer instructions</li></ul></div>
+          <div class="cb-pkg"><img src="/images/brand/hushhawk-logo.png" alt="HushHawk" /><ul><li><HhIcon name="check" /> Property overview &amp; photos</li><li><HhIcon name="check" /> Financials (ARV, rehab, price)</li><li><HhIcon name="check" /> Title &amp; disclosures</li><li><HhIcon name="check" /> Offer instructions</li></ul></div>
           <button class="cx-btn sm block" @click="go('/document-center')"><HhIcon name="eye" /> Preview Package</button>
         </div>
         <div class="cb-step"><h4><i>4</i> Send &amp; Track</h4>

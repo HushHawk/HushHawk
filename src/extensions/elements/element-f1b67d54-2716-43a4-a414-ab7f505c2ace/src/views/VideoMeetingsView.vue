@@ -110,7 +110,7 @@
         <button class="cx-btn sm vm-full" @click="tab = 'Meeting History'; $el.scrollIntoView({ behavior: 'smooth' })">View Full Meeting History <HhIcon name="arrowRight" /></button>
       </div>
       <div class="cx-panel light">
-        <div class="cx-head"><img class="vm-hawk" src="/icons/brand/hushhawk-emblem.svg" alt=""><div><h3>HawkAI™ Meeting Intelligence</h3></div><div class="cx-head-right"><span class="cx-chip gray">Auto Summary &amp; Action Items</span></div></div>
+        <div class="cx-head"><img class="vm-hawk" src="/images/brand/hushhawk-mark.png" alt=""><div><h3>HawkAI™ Meeting Intelligence</h3></div><div class="cx-head-right"><span class="cx-chip gray">Auto Summary &amp; Action Items</span></div></div>
         <div v-if="summary" class="vm-summary"><b>{{ summary.topic }}</b><small class="cx-muted">{{ fmtDay(summary.start) }}</small><pre>{{ summary.summary }}</pre></div>
         <div v-else class="cx-empty">{{ zoomOn && aiOn ? 'Pick a recording with a transcript and press Summarize.' : 'Summaries, key decisions and action items are created from meeting recordings. Needs ' + [zoomOn ? '' : 'Zoom', aiOn ? '' : 'an AI key'].filter(Boolean).join(' and ') + ' on the server.' }}</div>
       </div>

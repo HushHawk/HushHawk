@@ -6,7 +6,7 @@
     <!-- Left Navigation Sidebar -->
     <aside class="sidebar">
       <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu"><HhIcon name="x" /></button>
-      <a href="/home" class="brand hh-brand" @click="handleNav('/home', $event)"><img class="hh-brand-logo" src="/images/hushhawk-nexus-logo.png" alt="HushHawk Nexus Properties"></a>
+      <a href="/home" class="brand hh-brand" @click="handleNav('/home', $event)"><img class="hh-brand-logo" src="/images/brand/hushhawk-logo.png" alt="HushHawk Nexus Properties"></a>
 
       <HushHawkGroupedNav :active-path="activePath" :allowed="activeUserIsAdmin ? null : authorizedNavigation.map(i => i.path)" @navigate="(p, e) => handleNav(p, e)" />
 

@@ -98,7 +98,7 @@
     </div>
 
     <div class="cx-panel da-review">
-      <img class="da-hawk" src="/icons/brand/hushhawk-emblem.svg" alt="">
+      <img class="da-hawk" src="/images/brand/hushhawk-mark.png" alt="">
       <div class="da-review-title"><h3>HawkAI™ Deal Review</h3><p>Key items to review before moving forward.</p></div>
       <ul class="da-checks"><li v-for="c in review" :key="c"><span class="cx-up"><HhIcon name="check" /></span>{{ c }}</li></ul>
       <div class="da-review-actions">

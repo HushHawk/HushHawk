@@ -118,12 +118,11 @@ function enhanceHtmlMetaAndFavicons() {
         'forgot-password': 'Reset Access Key | HushHawk Workspace'
     };
 
-    const faviconTags = `<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-        <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-        <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
-        <link rel="icon" type="image/x-icon" href="/favicon.ico" />
-        <link rel="shortcut icon" href="/favicon.ico" />
-        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />`;
+    const faviconTags = `<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=3" />
+        <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=3" />
+        <link rel="icon" type="image/x-icon" href="/favicon.ico?v=3" />
+        <link rel="shortcut icon" href="/favicon.ico?v=3" />
+        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3" />`;
 
     function processDir(dir) {
         const entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -140,7 +139,7 @@ function enhanceHtmlMetaAndFavicons() {
 
                 if (content.includes('favicon.ico?_wwcv=2')) {
                     content = content.replace(/<link rel="icon"[^>]*>/g, faviconTags);
-                } else if (!content.includes('href="/favicon.svg"')) {
+                } else if (!content.includes('/favicon-32x32.png?v=3')) {
                     content = content.replace('</head>', `    ${faviconTags}\n</head>`);
                 }
 

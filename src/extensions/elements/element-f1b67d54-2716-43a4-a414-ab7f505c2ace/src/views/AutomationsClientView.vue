@@ -17,7 +17,7 @@
     <div class="au-row1">
       <div class="cx-panel"><div class="cx-head"><span class="cx-ico"><HhIcon name="target" /></span><div><h3>Automation Pipeline <small class="cx-muted">(end-to-end deal flow)</small></h3></div></div>
         <div class="au-pipe"><span v-for="(p, i) in pipe" :key="p.t" :class="p.c"><HhIcon :name="p.i" :size="22" /><b>{{ i + 1 }} {{ p.t }}</b><small>{{ p.s }}</small></span></div></div>
-      <div class="cx-panel au-hawk"><img src="/icons/brand/hushhawk-emblem.svg" alt="" /><div><h3>HawkAI™ <em>Automation Intelligence</em></h3>
+      <div class="cx-panel au-hawk"><img src="/images/brand/hushhawk-mark.png" alt="" /><div><h3>HawkAI™ <em>Automation Intelligence</em></h3>
         <ul class="cx-list"><li><HhIcon name="checkCircle" class="cx-up" /> Watches BatchLeads &amp; Podio for new leads</li><li><HhIcon name="checkCircle" class="cx-up" /> Creates alerts and follow-up tasks</li><li><HhIcon name="checkCircle" class="cx-up" /> Logs every run for review</li></ul>
         <button class="cx-btn gold sm" :title="suggested ? 'Fill the builder with: ' + suggested.name : 'All suggested workflows already exist'" :disabled="!suggested" @click="autoCreate"><HhIcon name="sparkles" /> Auto-Create Workflow</button></div></div>
     </div>

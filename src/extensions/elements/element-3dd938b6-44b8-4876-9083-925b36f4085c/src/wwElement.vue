@@ -3,7 +3,7 @@
  <div v-if="navOpen" class="sidebar-backdrop" @click="navOpen = false"></div>
  <aside class="sidebar">
   <button v-if="navOpen" class="sidebar-close-btn" @click="navOpen = false" title="Close Menu" aria-label="Close menu"><HhIcon name="x" /></button>
-  <a href="/home" class="brand hh-brand" @click="guard"><img class="hh-brand-logo" src="/images/hushhawk-nexus-logo.png" alt="HushHawk Nexus Properties"></a>
+  <a href="/home" class="brand hh-brand" @click="guard"><img class="hh-brand-logo" src="/images/brand/hushhawk-logo.png" alt="HushHawk Nexus Properties"></a>
   <HushHawkGroupedNav active-path="/county-data" @navigate="(p, e) => guard(e, p)" />
   
   <!-- Sidebar Quick Logout Button -->
@@ -37,7 +37,7 @@
           title="Admin Session &amp; Account Options"
           :aria-expanded="isUserMenuOpen"
         >
-          <span class="identity-logo" v-html="icons.logo"></span>
+          <span class="identity-logo"><img src="/images/brand/hushhawk-mark.png" alt=""></span>
           <div class="identity-text">
             <strong>{{ activeUserName }}</strong>
             <small>{{ activeUserRole }}</small>

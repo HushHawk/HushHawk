@@ -179,7 +179,7 @@ export default {
     checklist() {
       const s = this.sel, ms = s && s.kind === 'deal' ? s.ms : -1, st = (ms >= 4 && s.steps) || {}, due = s && s.closingDate ? this.day(s.closingDate) : '—';
       const row = (item, done, active, owner) => ({ item, done, owner, due, status: done ? 'Completed' : active ? 'In Progress' : 'Pending', cls: done ? 'green' : active ? 'blue' : 'gray' });
-      return [row('Purchase Contract', ms >= 4, ms === 3, 'Acquisitions'), row('Title Opened', !!st.title_opened || !!st.title_search, ms === 4, 'Title'), row('Earnest Money Deposit', !!st.emd, ms >= 4, 'Title'),
+      return [row('Purchase Contract', ms >= 4, ms === 3, 'Acquisitions'), row('Title Opened', !!st.title_opened, ms === 4, 'Title'), row('Earnest Money Deposit', !!st.emd, ms >= 4, 'Title'),
         row('Inspection & Rehab Scope', !!(s && s.repairs) && ms >= 4, ms === 4, 'Field Team'), row('Title Search / Commitment', !!st.title_search, ms >= 5, 'Title'), { ...row('Insurance', this.insured, ms >= 4, 'Acquisitions'), tick: ms >= 4 && ms < 11 }, row('Buyer / Proof of Funds', !!st.pof, ms >= 8, 'Dispositions'),
         row('Assignment', !!st.assignment, ms === 9, 'Dispositions'), row('Closing & Funding', ms >= 11, ms === 10, 'Title')];
     },
