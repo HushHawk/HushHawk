@@ -13,37 +13,37 @@
     </div>
 
     <div class="di-nav">
-      <button v-for="n in navTiles" :key="n.name" class="di-nav-tile" :class="{ on: section === n.name }" @click="section = n.name">
+      <button v-for="n in navTiles" :key="n.name" class="di-nav-tile" :class="{ on: section === n.name }" @click="openSection(n)">
         <span><HhIcon :name="n.icon" /></span><b>{{ n.name }}</b><small v-if="n.sub">{{ n.sub }}</small>
       </button>
     </div>
 
     <div class="cx-panel cx-kpis di-kpis">
-      <div class="cx-kpi" v-for="k in kpis" :key="k.label"><span class="cx-kpi-ico"><HhIcon :name="k.icon" /></span><div><span>{{ k.label }}</span><strong>{{ k.value }}</strong></div></div>
+      <button type="button" class="cx-kpi di-kpi" v-for="k in kpis" :key="k.label" :title="'Open ' + k.label" @click="go(k.to)"><span class="cx-kpi-ico"><HhIcon :name="k.icon" /></span><div><span>{{ k.label }}</span><strong>{{ k.value }}</strong></div></button>
     </div>
 
     <div class="cx-row di-main">
       <!-- platforms -->
-      <div class="cx-panel">
+      <div class="cx-panel" data-sec="platforms">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="library" /></span><div><h3>32-Platform Command Center</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="go('/settings')">Manage Accounts</button></div></div>
         <div v-for="g in platformGroups" :key="g.name" class="di-pgroup">
           <div class="di-pgroup-head" @click="g.open = !g.open"><span><HhIcon :name="g.icon" /> {{ g.name }} ({{ g.items.length }})</span><span><HhIcon :name="g.open ? 'chevronDown' : 'chevronRight'" /></span></div>
           <div v-if="g.open" class="di-picons">
-            <span v-for="p in g.items" :key="p.name" class="di-picon" :class="{ live: p.live }" :style="{ background: BRAND[p.name] || '#2a4f86' }" :title="p.name + (p.live ? ' — connected' : ' — not connected yet')"><img v-if="LOGO[p.name]" :src="'/icons/platforms/' + LOGO[p.name]" :alt="p.name" :class="{ full: FULL_LOGO.includes(p.name), tall: p.name === 'BBB' }" /><HhIcon v-else :name="p.abbr" /></span>
+            <button v-for="p in g.items" :key="p.name" type="button" class="di-picon" :class="{ live: isLive(p) }" :style="{ background: BRAND[p.name] || '#2a4f86' }" :title="p.name + (isLive(p) ? ' — connected' : ' — not connected yet') + '. Click for details.'" :aria-label="'Open ' + p.name + ' details'" @click="openPlatform(p, g)"><img v-if="LOGO[p.name]" :src="'/icons/platforms/' + LOGO[p.name]" :alt="p.name" :class="{ full: FULL_LOGO.includes(p.name), tall: p.name === 'BBB' }" /><HhIcon v-else :name="p.abbr" /><i v-if="countFor(p)" class="di-count">{{ countFor(p) }}</i></button>
           </div>
         </div>
-        <p class="cx-muted di-legend"><span class="cx-dot green"></span> connected &nbsp; <span class="cx-dot gray"></span> not connected yet</p>
+        <p class="cx-muted di-legend"><span class="cx-dot green"></span> connected &nbsp; <span class="cx-dot gray"></span> not connected yet &nbsp; Click a platform to see its leads and messages.</p>
       </div>
 
       <!-- live opportunities -->
-      <div class="cx-panel light">
+      <div class="cx-panel light" data-sec="listen">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="alert" /></span><div><h3>Live Opportunities ({{ opportunities.length }})</h3></div><div class="cx-head-right"><select v-model="sourceFilter" class="cx-input di-select"><option value="">All Platforms</option><option v-for="s in sourceNames" :key="s">{{ s }}</option></select></div></div>
         <div v-if="filteredOpps.length" class="cx-table-wrap">
           <table class="cx-table light di-otable">
             <colgroup><col style="width:25%"><col style="width:33%"><col style="width:15%"><col style="width:10%"><col style="width:17%"></colgroup>
             <thead><tr><th>Source</th><th>Inquiry / Lead</th><th>Location</th><th>Time</th><th title="Lead score saved on the lead (0–100)">Intent Score</th></tr></thead>
             <tbody>
-              <tr v-for="o in filteredOpps.slice(0, 6)" :key="o.id"><td><span class="cx-chip gray">{{ o.source }}</span></td><td>{{ o.name || 'Seller lead' }}<br><small class="cx-muted">{{ o.address }}</small></td><td>{{ o.city || '—' }}</td><td>{{ o.age }}</td><td><span v-if="o.score != null" class="cx-chip" :class="o.score >= 80 ? 'green' : o.score >= 50 ? 'yellow' : 'gray'">{{ o.score }}</span><span v-else class="cx-chip blue" title="No score on this lead yet">{{ o.status }}</span></td></tr>
+              <tr v-for="o in filteredOpps.slice(0, 6)" :key="o.id" class="di-row" tabindex="0" title="Open this lead" @click="go('/seller-leads?lead=' + o.id)" @keydown.enter="go('/seller-leads?lead=' + o.id)"><td><span class="cx-chip gray">{{ o.source }}</span></td><td>{{ o.name || 'Seller lead' }}<br><small class="cx-muted">{{ o.address }}</small></td><td>{{ o.city || '—' }}</td><td>{{ o.age }}</td><td><span v-if="o.score != null" class="cx-chip" :class="o.score >= 80 ? 'green' : o.score >= 50 ? 'yellow' : 'gray'">{{ o.score }}</span><span v-else class="cx-chip blue" title="No score on this lead yet">{{ o.status }}</span></td></tr>
             </tbody>
           </table>
         </div>
@@ -56,12 +56,12 @@
         <div class="cx-panel">
           <div class="cx-head"><img class="di-hawk" src="/images/brand/hushhawk-mark.png" alt=""><div><h3>HawkAI™ Lead Intelligence</h3></div></div>
           <ul class="cx-list di-checks"><li v-for="c in aiChecks" :key="c"><span class="cx-up"><HhIcon name="check" /></span>{{ c }}</li></ul>
-          <button class="cx-btn gold block" @click="go('/hawkai')"><HhIcon name="sparkles" /> Analyze Selected Lead</button>
+          <button class="cx-btn gold block" @click="go('/hawkai')"><HhIcon name="sparkles" /> Analyze Leads in HawkAI</button>
         </div>
         <div class="cx-panel light">
           <div class="cx-head"><div><h3>Top Lead Sources <small class="cx-muted">(30 Days)</small></h3></div></div>
           <ul v-if="topSources.length" class="di-sources">
-            <li v-for="s in topSources" :key="s.name"><span class="di-s-name">{{ s.name }}</span><b>{{ s.count }}</b><span class="di-bar"><i :style="{ width: s.pct + '%', background: s.color }"></i></span><em>{{ s.pct }}%</em></li>
+            <li v-for="s in topSources" :key="s.name" class="di-row" :title="'Show leads from ' + s.name" @click="sourceFilter = sourceFilter === s.name ? '' : s.name; scrollTo('listen')"><span class="di-s-name">{{ s.name }}</span><b>{{ s.count }}</b><span class="di-bar"><i :style="{ width: s.pct + '%', background: s.color }"></i></span><em>{{ s.pct }}%</em></li>
           </ul>
           <div v-else class="cx-empty">No leads in the last 30 days.</div>
         </div>
@@ -69,21 +69,25 @@
     </div>
 
     <div class="cx-row di-bottom">
-      <div class="cx-panel light">
+      <div class="cx-panel light" data-sec="rank">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="signal" /></span><div><h3>HawkRank™ — SEO &amp; Search Performance</h3></div></div>
         <div class="cx-empty">Connect Google Search Console (and Google Business Profile) to see your search health, rankings and keyword positions here.</div>
+        <div class="di-links"><button class="cx-btn sm" @click="openByName('Google')"><HhIcon name="search" /> Google</button><button class="cx-btn sm" @click="openByName('Google Business')"><HhIcon name="mapPin" /> Google Business</button><a class="cx-btn sm" href="https://search.google.com/search-console" target="_blank" rel="noopener"><HhIcon name="arrowUpRight" /> Search Console</a></div>
       </div>
-      <div class="cx-panel light">
+      <div class="cx-panel light" data-sec="reach">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="play" /></span><div><h3>HawkReach™ — Content Distribution Engine</h3></div></div>
         <ul class="cx-list di-checks"><li v-for="c in reachChecks" :key="c"><span class="cx-up"><HhIcon name="check" /></span>{{ c }}</li></ul>
         <div class="di-flow"><span><HhIcon name="edit" /> Create Content</span><i><HhIcon name="arrowRight" /></i><span><HhIcon name="library" /> Auto Adapt</span><i><HhIcon name="arrowRight" /></i><span><HhIcon name="upload" /> Publish</span><i><HhIcon name="arrowRight" /></i><span><HhIcon name="barChart" /> Track Results</span></div>
         <p class="cx-muted">Publishing needs the social accounts connected under Manage Accounts.</p>
+        <button class="cx-btn gold" @click="go('/marketing')"><HhIcon name="megaphone" /> Open Marketing</button>
       </div>
-      <div class="cx-panel light">
+      <div class="cx-panel light" data-sec="competitor">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="scan" /></span><div><h3>Competitor Intelligence</h3></div></div>
-        <div class="cx-empty">Competitor ad activity and spend need an ad-intelligence data source. Add one in Settings to track competitors here.</div>
+        <p class="cx-muted">See the ads other house buyers are running now, in the free public ad libraries.</p>
+        <label class="di-q"><span>Search for</span><input v-model="adQuery" class="cx-input" /></label>
+        <div class="di-links"><a class="cx-btn sm" :href="'https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&q=' + encodeURIComponent(adQuery)" target="_blank" rel="noopener"><HhIcon name="arrowUpRight" /> Facebook ads</a><a class="cx-btn sm" href="https://adstransparency.google.com/?region=US" target="_blank" rel="noopener"><HhIcon name="arrowUpRight" /> Google ads</a></div>
       </div>
-      <div class="cx-panel light">
+      <div class="cx-panel light" data-sec="revenue">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="dollar" /></span><div><h3>Revenue &amp; Attribution</h3></div></div>
         <ul class="cx-list di-attr">
           <li><span>Leads to Appts.</span><b>{{ rate(metric('Appointments Set'), metric('Total Seller Leads')) }}</b></li>
@@ -94,6 +98,24 @@
       </div>
     </div>
 
+    <div class="cx-row di-two">
+      <div class="cx-panel light" data-sec="reputation">
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="star" /></span><div><h3>Reputation — Reviews &amp; Listings</h3></div></div>
+        <p class="cx-muted">Open a review site to save our page link, see its leads, and go to our reviews.</p>
+        <div class="di-links"><button v-for="n in ['Google Business', 'Yelp', 'BBB', 'Trustpilot', 'Facebook']" :key="n" class="cx-btn sm" @click="openByName(n)"><HhIcon :name="links[n] ? 'checkCircle' : 'star'" /> {{ n }}</button></div>
+      </div>
+      <div class="cx-panel light" data-sec="aisearch">
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="sparkles" /></span><div><h3>AI Search — Are we recommended?</h3></div></div>
+        <label class="di-q"><span>Question</span><input v-model="aiQuery" class="cx-input" /></label>
+        <div class="di-links"><a v-for="a in aiSearch" :key="a.name" class="cx-btn sm" :href="a.url + encodeURIComponent(aiQuery)" target="_blank" rel="noopener"><HhIcon name="arrowUpRight" /> {{ a.name }}</a></div>
+        <p class="cx-muted">Opens the question in a new tab so you can see whether our company is named.</p>
+      </div>
+    </div>
+
+    <PlatformDetails v-if="active" :key="active.name" :platform="active" :leads="leadsFor(active)" :live="isLive(active)" :note="noteFor(active)" :saved-link="links[active.name] || ''" @close="closePlatform" @go="go" @lead-added="loadLeads" @link-saved="u => (links = { ...links, [active.name]: u })">
+      <template #logo><span class="di-picon" :style="{ background: BRAND[active.name] || '#2a4f86' }"><img v-if="LOGO[active.name]" :src="'/icons/platforms/' + LOGO[active.name]" alt="" :class="{ full: FULL_LOGO.includes(active.name), tall: active.name === 'BBB' }" /><HhIcon v-else :name="active.abbr" /></span></template>
+    </PlatformDetails>
+
     <div class="cx-footer-bar di-strip">
       <span><HhIcon name="library" /> 32 Channels</span><i>|</i><span><HhIcon name="radar" /> HawkListen™ Monitoring</span><i>|</i><span><HhIcon name="signal" /> HawkRank™ SEO Tracking</span><i>|</i><span><HhIcon name="upload" /> HawkReach™ Content Engine</span><i>|</i><span><HhIcon name="sparkles" /> AI Recommendations</span><i>|</i><span><HhIcon name="barChart" /> Full Revenue Attribution</span>
     </div>
@@ -101,27 +123,41 @@
 </template>
 
 <script>
-const P = (name, abbr) => ({ name, abbr, live: false });
+import PlatformDetails from './PlatformDetails.vue';
+// code: the lead source a lead from this platform is saved under. desk: its inbox in Communications. Platforms without their own lead source are saved as "Other" with the platform name.
+const INFO = {
+  Facebook: { code: 'FB', desk: 'facebook', url: 'https://business.facebook.com' }, Instagram: { code: 'IG', desk: 'instagram', url: 'https://www.instagram.com' }, YouTube: { code: 'YT', desk: 'youtube', url: 'https://studio.youtube.com' },
+  TikTok: { code: 'TT', desk: 'tiktok', url: 'https://www.tiktok.com' }, LinkedIn: { code: 'LI', desk: 'linkedin', url: 'https://www.linkedin.com' }, X: { code: 'X', desk: 'x', url: 'https://x.com' }, Snapchat: { code: 'SNAP', url: 'https://www.snapchat.com' },
+  Pinterest: { code: 'PINT', url: 'https://www.pinterest.com' }, Reddit: { code: 'REDDIT', desk: 'reddit', url: 'https://www.reddit.com' }, Nextdoor: { code: 'NEXT', desk: 'nextdoor', url: 'https://nextdoor.com' }, Quora: { code: 'QUORA', url: 'https://www.quora.com' }, Threads: { code: 'THREADS', url: 'https://www.threads.net' },
+  Google: { code: 'PPC', also: ['SEO'], desk: 'google', url: 'https://ads.google.com' }, 'Google Business': { url: 'https://business.google.com' }, Bing: { url: 'https://ads.microsoft.com' }, 'Apple Maps': { url: 'https://businessconnect.apple.com' }, Yelp: { desk: 'yelp', url: 'https://biz.yelp.com' },
+  BBB: { url: 'https://www.bbb.org' }, Trustpilot: { url: 'https://business.trustpilot.com' }, Medium: { url: 'https://medium.com' }, BiggerPockets: { url: 'https://www.biggerpockets.com' }, 'Facebook Groups': { url: 'https://www.facebook.com/groups/feed' },
+  Discord: { code: 'DISCORD', url: 'https://discord.com/app' }, Telegram: { code: 'TELEGRAM', url: 'https://web.telegram.org' }, Meetup: { url: 'https://www.meetup.com' }, Eventbrite: { url: 'https://www.eventbrite.com' },
+  WhatsApp: { code: 'WHATSAPP', desk: 'whatsapp', url: 'https://web.whatsapp.com' }, Messenger: { desk: 'messenger', url: 'https://www.messenger.com' }, Substack: { url: 'https://substack.com' },
+  Email: { code: 'EML', also: ['EMAIL'], desk: 'email', own: true }, SMS: { code: 'SMS', also: ['TEXT', 'SMS_CAMPAIGN'], desk: 'sms', desks: ['sms', 'smrtphone'], own: true }, 'Website Chat': { code: 'WEB', also: ['INBOUND_WEB'], own: true }
+};
+const P = (name, abbr) => ({ name, abbr });
 const BRAND = { Facebook: '#1877f2', Instagram: 'linear-gradient(45deg, #feda75, #fa7e1e 25%, #d62976 50%, #962fbf 75%, #4f5bd5)', YouTube: '#ff0000', TikTok: '#111111', LinkedIn: '#0a66c2', X: '#000000', Snapchat: '#fffc00', Pinterest: '#e60023', Reddit: '#ff4500', Nextdoor: '#00b246', Quora: '#b92b27', Threads: '#101010', Google: '#ffffff', 'Google Business': '#1a73e8', Bing: '#008373', 'Apple Maps': '#ffffff', Yelp: '#d32323', BBB: '#ffffff', Trustpilot: '#00b67a', Medium: '#000000', BiggerPockets: '#ffffff', 'Facebook Groups': '#1877f2', Discord: '#5865f2', Telegram: '#229ed9', Meetup: '#ed1c40', Eventbrite: '#f05537', WhatsApp: '#25d366', Messenger: '#0084ff', Substack: '#ff6719', Email: '#c9a227', SMS: '#2a6fc9', 'Website Chat': '#3b82f6' };
 // Official brand marks, stored in public/icons/platforms. Email, SMS and Website Chat are our own channels and keep plain icons.
 const LOGO = { 'Facebook': 'facebook.svg', 'Instagram': 'instagram.svg', 'YouTube': 'youtube.svg', 'TikTok': 'tiktok.svg', 'LinkedIn': 'linkedin.svg', 'X': 'x.svg', 'Snapchat': 'snapchat.svg', 'Pinterest': 'pinterest.svg', 'Reddit': 'reddit.svg', 'Nextdoor': 'nextdoor.png', 'Quora': 'quora.svg', 'Threads': 'threads.svg', 'Google': 'google.svg', 'Google Business': 'google-business.svg', 'Bing': 'bing.svg', 'Apple Maps': 'apple-maps.svg', 'Yelp': 'yelp.svg', 'BBB': 'bbb.svg', 'Trustpilot': 'trustpilot.svg', 'Medium': 'medium.svg', 'BiggerPockets': 'biggerpockets.png', 'Facebook Groups': 'facebook.svg', 'Discord': 'discord.svg', 'Telegram': 'telegram.svg', 'Meetup': 'meetup.svg', 'Eventbrite': 'eventbrite.svg', 'WhatsApp': 'whatsapp.svg', 'Messenger': 'messenger.svg', 'Substack': 'substack.svg' };
 const FULL_LOGO = ['Apple Maps', 'Nextdoor'];
 export default {
   name: 'DigitalIntelligenceView',
+  components: { PlatformDetails },
   data() {
     return {
       BRAND, LOGO, FULL_LOGO,
-      loaded: false, leads: [], metrics: [], section: 'Overview', sourceFilter: '',
+      loaded: false, leads: [], metrics: [], section: 'Overview', active: null, desk: [], links: {}, adQuery: 'we buy houses Jacksonville', aiQuery: 'Which companies buy houses for cash in Jacksonville, Florida?',
+      aiSearch: [{ name: 'ChatGPT', url: 'https://chatgpt.com/?q=' }, { name: 'Perplexity', url: 'https://www.perplexity.ai/search?q=' }, { name: 'Google', url: 'https://www.google.com/search?q=' }, { name: 'Bing', url: 'https://www.bing.com/search?q=' }], sourceFilter: '',
       navTiles: [
-        { name: 'Overview', icon: 'home' }, { name: 'Platform Center', icon: 'library', sub: '(32 Channels)' }, { name: 'HawkListen™', icon: 'radar', sub: '(Social Listening)' },
-        { name: 'HawkRank™', icon: 'signal', sub: '(SEO & Search)' }, { name: 'HawkReach™', icon: 'play', sub: '(Content Engine)' }, { name: 'Campaign Center', icon: 'megaphone', sub: '(Build & Automate)' },
-        { name: 'Competitor Intel', icon: 'scan', sub: '(Market Watch)' }, { name: 'Reputation', icon: 'star', sub: '(Reviews & Listings)' }, { name: 'AI Search', icon: 'sparkles', sub: '(ChatGPT & More)' }, { name: 'Revenue', icon: 'dollar', sub: '(Attribution & ROI)' }
+        { name: 'Overview', icon: 'home', at: 'top' }, { name: 'Platform Center', icon: 'library', sub: '(32 Channels)', at: 'platforms' }, { name: 'HawkListen™', icon: 'radar', sub: '(Social Listening)', at: 'listen' },
+        { name: 'HawkRank™', icon: 'signal', sub: '(SEO & Search)', at: 'rank' }, { name: 'HawkReach™', icon: 'play', sub: '(Content Engine)', at: 'reach' }, { name: 'Campaign Center', icon: 'megaphone', sub: '(Build & Automate)', to: '/marketing' },
+        { name: 'Competitor Intel', icon: 'scan', sub: '(Market Watch)', at: 'competitor' }, { name: 'Reputation', icon: 'star', sub: '(Reviews & Listings)', at: 'reputation' }, { name: 'AI Search', icon: 'sparkles', sub: '(ChatGPT & More)', at: 'aisearch' }, { name: 'Revenue', icon: 'dollar', sub: '(Attribution & ROI)', at: 'revenue' }
       ],
       platformGroups: [
         { name: 'Social Media & Exposure', icon: 'megaphone', open: true, items: [P('Facebook', 'f'), P('Instagram', 'IG'), P('YouTube', 'play'), P('TikTok', 'music'), P('LinkedIn', 'in'), P('X', 'X'), P('Snapchat', 'ghost'), P('Pinterest', 'P'), P('Reddit', 'r'), P('Nextdoor', 'home'), P('Quora', 'Q'), P('Threads', '@')] },
         { name: 'Search, SEO & Reputation', icon: 'search', open: true, items: [P('Google', 'G'), P('Google Business', 'GB'), P('Bing', 'b'), P('Apple Maps', 'mapPin'), P('Yelp', 'y'), P('BBB', 'B'), P('Trustpilot', 'star'), P('Medium', 'M')] },
         { name: 'Investor Networks & Communities', icon: 'handshake', open: true, items: [P('BiggerPockets', 'BP'), P('Facebook Groups', 'FG'), P('Discord', 'D'), P('Telegram', 'T'), P('Meetup', 'm'), P('Eventbrite', 'e')] },
-        { name: 'Communication & Growth', icon: 'message', open: true, items: [P('WhatsApp', 'W'), P('Messenger', 'M'), P('Substack', 'S'), { name: 'Email', abbr: 'mail', live: true }, P('SMS', 'message'), P('Website Chat', 'message')] }
+        { name: 'Communication & Growth', icon: 'message', open: true, items: [P('WhatsApp', 'W'), P('Messenger', 'M'), P('Substack', 'S'), P('Email', 'mail'), P('SMS', 'message'), P('Website Chat', 'message')] }
       ],
       aiChecks: ['Analyzes inquiries across connected platforms', 'Scores lead intent & motivation', 'Matches to property & county data (CrownKey)', 'Recommends next best action', 'Creates follow-up tasks & responses'],
       reachChecks: ['Create Once, Publish Everywhere', 'Auto-format for each platform', 'Schedule & automate posting', 'Track engagement & lead conversion', 'Identify top-performing content']
@@ -130,13 +166,13 @@ export default {
   computed: {
     kpis() {
       return [
-        { label: 'Total Leads', value: this.metricRaw('Total Seller Leads') ?? '—', icon: 'users' },
-        { label: 'Confirmed Sellers', value: this.leads.filter(l => l.leadKind === 'SELLER').length || (this.loaded ? 0 : '—'), icon: 'checkCircle' },
-        { label: 'Appointments', value: this.metricRaw('Appointments Set') ?? '—', icon: 'calendar' },
-        { label: 'Contracts', value: this.metricRaw('Under Contract') ?? '—', icon: 'handshake' },
-        { label: 'Closed Deals', value: '—', icon: 'bank' },
-        { label: 'Revenue', value: this.metricRaw('Assignment Revenue') ?? '—', icon: 'wallet' },
-        { label: 'ROI', value: '—', icon: 'barChart' }
+        { label: 'Total Leads', value: this.metricRaw('Total Seller Leads') ?? '—', icon: 'users', to: '/seller-leads' },
+        { label: 'Confirmed Sellers', value: this.leads.filter(l => l.leadKind === 'SELLER').length || (this.loaded ? 0 : '—'), icon: 'checkCircle', to: '/seller-leads' },
+        { label: 'Appointments', value: this.metricRaw('Appointments Set') ?? '—', icon: 'calendar', to: '/calendar' },
+        { label: 'Contracts', value: this.metricRaw('Under Contract') ?? '—', icon: 'handshake', to: '/contracts' },
+        { label: 'Closed Deals', value: '—', icon: 'bank', to: '/contracts' },
+        { label: 'Revenue', value: this.metricRaw('Assignment Revenue') ?? '—', icon: 'wallet', to: '/analytics' },
+        { label: 'ROI', value: '—', icon: 'barChart', to: '/analytics' }
       ];
     },
     sellers() { return this.leads.filter(l => !l.leadKind || ['SELLER', 'NEEDS_REVIEW'].includes(l.leadKind)); },
@@ -158,12 +194,37 @@ export default {
     }
   },
   async mounted() {
-    const [l, m] = await Promise.allSettled([fetch('/api/v1/seller-leads').then(r => r.json()), fetch('/api/v1/dashboard/metrics').then(r => r.json())]);
-    if (l.status === 'fulfilled') this.leads = l.value.leads || [];
-    if (m.status === 'fulfilled') this.metrics = m.value.metrics || [];
+    const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const [, m, d, st] = await Promise.all([this.loadLeads(), J('/api/v1/dashboard/metrics'), J('/api/v1/lead-desk/platforms'), J('/api/v1/settings')]);
+    this.metrics = (m && m.metrics) || []; this.desk = (d && d.platforms) || []; this.links = (st && st.platformLinks) || {};
     this.loaded = true;
   },
   methods: {
+    async loadLeads() { try { const r = await fetch('/api/v1/seller-leads'); if (r.ok) this.leads = (await r.json()).leads || []; } catch (e) { /* the list stays as it was */ } },
+    openPlatform(p, g) { this.opener = document.activeElement; this.active = { ...p, ...(INFO[p.name] || {}), group: g.name }; },
+    closePlatform() { this.active = null; this.opener?.focus?.({ preventScroll: true }); },
+    openByName(n) { for (const g of this.platformGroups) { const p = g.items.find(i => i.name === n); if (p) return this.openPlatform(p, g); } },
+    deskRows(p) { const i = INFO[p.name] || {}; return this.desk.filter(d => (i.desks || [i.desk]).includes(d.platform_id)); },
+    isLive(p) { return p.name !== 'Website Chat' && this.deskRows(p).some(d => d.connection && d.connection.status === 'CONNECTED'); },
+    leadsFor(p) {
+      const i = INFO[p.name] || {}, codes = [i.code, ...(i.also || [])].filter(Boolean);
+      return this.sellers.filter(l => (l.sourceDetail ? l.sourceDetail === p.name || (codes.includes(l.lead_source) && !INFO[l.sourceDetail]) : codes.includes(l.lead_source)));
+    },
+    countFor(p) { const n = this.leadsFor(p).length; return n > 99 ? '99+' : n; },
+    noteFor(p) {
+      if (p.name === 'Email') return 'Emails reach HushHawk through Podio and show under Communications.';
+      if (p.name === 'SMS') return 'Calls and texts are handled by smrtPhone. Their history shows under Communications.';
+      if (p.name === 'Website Chat') return 'Leads from our website are counted here. There is no live chat box on the website yet.';
+      const d = this.deskRows(p)[0];
+      if (d && d.connection && d.connection.status !== 'NOT_AVAILABLE') return d.connection.note;
+      return `${p.name} does not send messages into HushHawk by itself. Add its leads below and they will be counted here.`;
+    },
+    scrollTo(key) {
+      const el = key === 'top' ? this.$el : this.$el.querySelector(`[data-sec="${key}"]`); if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: key === 'top' ? 'start' : 'center' });
+      if (key !== 'top') { el.classList.remove('di-flash'); void el.offsetWidth; el.classList.add('di-flash'); setTimeout(() => el.classList.remove('di-flash'), 1600); }
+    },
+    openSection(n) { this.section = n.name; if (n.to) this.go(n.to); else this.scrollTo(n.at); },
     go(path, e) { if (e) e.preventDefault(); if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
     metricRaw(label) { const m = this.metrics.find(x => x.label === label); return m ? m.value : null; },
     metric(label) { const v = this.metricRaw(label); const n = Number(String(v ?? '').replace(/[^0-9.]/g, '')); return Number.isFinite(n) ? n : 0; },
@@ -189,6 +250,13 @@ export default {
 .di-pgroup-head { display: flex; justify-content: space-between; padding: 6px 10px; border-radius: 7px; background: linear-gradient(180deg, #f8d66c, #dfa835); color: #18130a; font-weight: 800; font-size: 13px; cursor: pointer; }
 .di-picons { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 2px 2px; }
 .di-picon { position: relative; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; color: #fff; border: 1px solid rgba(255, 255, 255, .18); box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
+button.di-picon { padding: 0; cursor: pointer; font: inherit; } button.di-picon:hover, button.di-picon:focus-visible { transform: translateY(-2px); outline: 2px solid #f1c75b; outline-offset: 2px; }
+.di-count { position: absolute; left: -5px; bottom: -5px; min-width: 16px; height: 16px; padding: 0 3px; box-sizing: border-box; border-radius: 999px; background: #f1c75b; color: #14233d; font: 800 10px/16px Inter, Arial, sans-serif; text-align: center; }
+.di-kpi { background: none; border-width: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.di-row { cursor: pointer; } .di-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.di-q { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; } .di-q .cx-input { width: 100%; box-sizing: border-box; background: #fff; color: #13213a; }
+.di-two { grid-template-columns: repeat(2, minmax(0, 1fr)); } @media (max-width: 900px) { .di-two { grid-template-columns: minmax(0, 1fr); } }
+.di-flash { outline: 3px solid #f1c75b; outline-offset: 2px; }
 .di-picon img { width: 22px; height: 22px; object-fit: contain; display: block; } .di-picon img.full { width: 100%; height: 100%; border-radius: 9px; } .di-picon img.tall { height: 32px; }
 .di-picon::after { content: ''; position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: #8b9bb5; border: 2px solid #0b1d3d; }
 .di-picon .hh-icon { width: 18px; height: 18px; }

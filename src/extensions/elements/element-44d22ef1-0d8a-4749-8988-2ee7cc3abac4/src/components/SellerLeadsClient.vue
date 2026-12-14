@@ -62,9 +62,9 @@
         <div class="sl-ai"><b><HhIcon name="sparkles" /> HawkAI Priority Insight</b><p>{{ insight }}</p><div class="sl-prob" :title="'Estimate from stage and lead data: ' + prob.why.join(', ')"><b>{{ prob.pct }}%</b><small>Deal Probability</small></div></div>
         <div class="sl-btns">
           <a class="cx-btn green" :class="{ dis: !sel.phone }" :href="sel.phone ? 'tel:' + sel.phone : undefined" @click.prevent="dialPhone(sel.phone)"><HhIcon name="phone" /> Call</a>
-          <button class="cx-btn blue" :disabled="!sel.phone" @click="sendText"><HhIcon name="message" /> Text</button>
+          <button class="cx-btn blue" :disabled="!sel.phone" :title="sel.phone ? '' : 'No phone number on file'" @click="sendText"><HhIcon name="message" /> Text</button>
           <a class="cx-btn blue" :class="{ dis: !sel.email }" :href="sel.email ? 'mailto:' + sel.email : undefined"><HhIcon name="mail" /> Email</a>
-          <button class="cx-btn" :disabled="!sel.phone" @click="scheduleFollowUp"><HhIcon name="calendar" /> Schedule Follow-Up</button>
+          <button class="cx-btn" :disabled="!sel.phone" :title="sel.phone ? '' : 'No phone number on file'" @click="scheduleFollowUp"><HhIcon name="calendar" /> Schedule Follow-Up</button>
           <button class="cx-btn" @click="addNote"><HhIcon name="edit" /> Add Note</button>
           <button class="cx-btn gold" @click="convert"><HhIcon name="swap" /> Convert to Acquisition</button>
         </div>
@@ -111,7 +111,7 @@ export default {
     pipelineValue() { return this.sellers.reduce((s, l) => s + (Number(l.arv) || 0), 0); },
     inPeriod() { if (this.period === 'all') return this.sellers; const now = new Date(), from = this.period === 'month' ? new Date(now.getFullYear(), now.getMonth(), 1).getTime() : Date.now() - Number(this.period) * 86400000; return this.sellers.filter(l => l.date && new Date(l.date + 'T00:00:00').getTime() >= from); },
     columns() { return COLS.map(c => { const items = this.inPeriod.filter(l => c.match.includes(l.status)); return { ...c, items, value: items.reduce((s, l) => s + (Number(l.arv) || 0), 0) }; }); },
-    filtered() { const q = this.q.trim().toLowerCase(); return this.sellers.filter(l => !q || [l.name, l.address, l.phone, l.email].join(' ').toLowerCase().includes(q)); },
+    filtered() { const q = this.q.trim().toLowerCase(); return this.sellers.filter(l => !q || [l.name, l.address, l.phone, l.email, l.source, l.sourceDetail].join(' ').toLowerCase().includes(q)); },
     pages() { return Math.max(1, Math.ceil(this.filtered.length / 6)); },
     pageItems() { return this.filtered.slice((this.page - 1) * 6, this.page * 6); },
     pageButtons() { const n = this.pages, p = this.page, s = Math.max(1, Math.min(p - 2, n - 4)); return Array.from({ length: Math.min(5, n) }, (_, i) => s + i); },
@@ -163,6 +163,9 @@ export default {
       const [l, f, c] = await Promise.all([J('/api/v1/seller-leads'), J('/api/v1/follow-ups'), J('/api/v1/communications')]);
       this.leads = (l && l.leads) || []; this.followUps = (f && f.followUps) || []; this.threads = (c && c.threads) || [];
       this.loaded = true;
+      // A link from another page can open one lead (?lead=).
+      const id = new URLSearchParams(window.location.search).get('lead'), hit = id && !this.sel && this.sellers.find(l => String(l.id) === id);
+      if (hit) { this.sel = hit; this.page = Math.floor(this.filtered.indexOf(hit) / 6) + 1; this.$nextTick(() => this.$el.querySelector('.sl-main')?.scrollIntoView({ block: 'start' })); }
       if (!this.sel && this.sellers.length) this.sel = this.sellers[0];
     },
     go(path) { this.$emit('navigate', path); },

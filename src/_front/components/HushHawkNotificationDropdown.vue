@@ -110,11 +110,11 @@ export default {
 
     function handleCardClick(n) {
       markAsRead(n.id || n.notification_id);
-      if (n.action_url) {
-        emit('navigate', n.action_url);
-        if (typeof window !== 'undefined') {
-          window.location.href = n.action_url;
-        }
+      // Alerts without their own link open the page that deals with their kind.
+      const url = n.action_url || (n.icon === 'phone' ? '/communications' : n.category === 'SYSTEM' ? '/settings' : '/home');
+      emit('close');
+      if (typeof window !== 'undefined') {
+        window.location.href = url;
       }
     }
 

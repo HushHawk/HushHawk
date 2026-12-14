@@ -185,7 +185,7 @@
             <div class="pc-contact">
               <a class="cx-btn gold" :class="{ dis: !phone }" :href="phone ? 'tel:' + phone : undefined" @click.prevent="dialPhone(phone)"><HhIcon name="phone" /> Call</a>
               <a class="cx-btn" :class="{ dis: !email }" :href="email ? 'mailto:' + email : undefined"><HhIcon name="mail" /> Email</a>
-              <button class="cx-btn" :disabled="!phone || texting" @click="sendText"><HhIcon name="message" /> Text</button>
+              <button class="cx-btn" :disabled="!phone || texting" :title="phone ? '' : 'No phone number on file'" @click="sendText"><HhIcon name="message" /> Text</button>
             </div>
             <p v-if="textNote" class="cx-muted pc-textnote">{{ textNote }}</p>
           </div>

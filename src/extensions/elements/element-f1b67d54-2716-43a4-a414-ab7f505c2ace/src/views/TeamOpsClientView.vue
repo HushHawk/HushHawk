@@ -60,7 +60,7 @@
           <div class="to-bars"><b>Workload by Department</b><div v-for="w in deptLoad" :key="'d' + w.who" class="to-bar"><span>{{ w.who }}</span><i><em :style="{ width: w.pct + '%' }"></em></i><b>{{ w.open }}</b></div>
             <b>Open work by team member</b><div v-for="w in workload" :key="w.who" class="to-bar"><span>{{ w.who }}</span><i><em :style="{ width: w.pct + '%' }"></em></i><b>{{ w.open }}</b></div><small>Total team: {{ members.length }} · {{ members.filter(m => m.status === 'Active').length }} active</small></div></div></div>
       <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="alert" /></span><div><h3>Bottlenecks &amp; Exceptions</h3></div></div>
-        <table class="cx-table light"><thead><tr><th>Issue</th><th>Count</th><th>Impact</th></tr></thead><tbody><tr v-for="b in bottlenecks" :key="b.l"><td>{{ b.l }}</td><td><b>{{ b.n }}</b></td><td><span class="cx-chip" :class="b.n === 0 ? 'green' : b.hi ? 'red' : 'yellow'">{{ b.n === 0 ? 'Clear' : b.hi ? 'High' : 'Medium' }}</span></td></tr></tbody></table></div>
+        <table class="cx-table light"><thead><tr><th>Issue</th><th>Count</th><th>Impact</th></tr></thead><tbody><tr v-for="b in bottlenecks" :key="b.l" :title="'Open ' + b.l.toLowerCase()" @click="go(b.to)"><td>{{ b.l }}</td><td><b>{{ b.n }}</b></td><td><span class="cx-chip" :class="b.n === 0 ? 'green' : b.hi ? 'red' : 'yellow'">{{ b.n === 0 ? 'Clear' : b.hi ? 'High' : 'Medium' }}</span></td></tr></tbody></table></div>
       <div class="cx-panel to-ai"><div class="cx-head"><span class="cx-ico"><HhIcon name="sparkles" /></span><div><h3>HawkAI™ Recommendations</h3></div></div>
         <ul class="cx-list"><li v-for="r in recs" :key="r"><HhIcon name="checkCircle" class="cx-up" /> {{ r }}</li></ul></div>
     </div>
@@ -123,8 +123,8 @@ export default {
     deptLoad() { const m = {}; this.jobs.forEach(j => { const k = j.dept || 'General'; m[k] = (m[k] || 0) + 1; }); const max = Math.max(1, ...Object.values(m)); return Object.entries(m).map(([who, open]) => ({ who, open, pct: Math.round((open / max) * 100) })).sort((a, b) => b.open - a.open); },
     workload() { const m = {}; this.open.forEach(t => { const w = t.assignee || 'Unassigned'; m[w] = (m[w] || 0) + 1; }); const max = Math.max(1, ...Object.values(m)); return Object.entries(m).map(([who, open]) => ({ who, open, pct: Math.round((open / max) * 100) })); },
     bottlenecks() {
-      return [{ l: 'Overdue tasks', n: this.overdue.length, hi: true }, { l: 'Deals with no closing date', n: this.live.filter(d => !d.closingDate).length, hi: true }, { l: 'Deals with no buyer yet', n: this.live.filter(d => !d.buyer || d.buyer === '—').length },
-        { l: 'Deals with no title agency', n: this.live.filter(d => !d.titleAgency).length }, { l: 'Unassigned tasks', n: this.open.filter(t => !t.assignee).length }];
+      return [{ l: 'Overdue tasks', to: '/tasks', n: this.overdue.length, hi: true }, { l: 'Deals with no closing date', to: '/contracts', n: this.live.filter(d => !d.closingDate).length, hi: true }, { l: 'Deals with no buyer yet', to: '/dispositions', n: this.live.filter(d => !d.buyer || d.buyer === '—').length },
+        { l: 'Deals with no title agency', to: '/contracts', n: this.live.filter(d => !d.titleAgency).length }, { l: 'Unassigned tasks', to: '/tasks', n: this.open.filter(t => !t.assignee).length }];
     },
     recs() {
       const r = [];

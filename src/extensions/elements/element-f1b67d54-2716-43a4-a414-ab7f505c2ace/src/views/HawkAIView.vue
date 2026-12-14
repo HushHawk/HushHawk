@@ -59,7 +59,7 @@
         </div>
         <form class="hk-input" @submit.prevent="ask(question)">
           <input v-model="question" class="cx-input" placeholder="Ask about leads, properties, tasks, mail, county data…" :disabled="thinking" />
-          <button class="cx-btn gold" :disabled="thinking || !question.trim()">Ask</button>
+          <button class="cx-btn gold" :disabled="thinking || !question.trim()" :title="question.trim() ? '' : 'Type a question first'">Ask</button>
         </form>
         <div class="hk-ask-actions">
           <button class="cx-btn" @click="newConversation"><HhIcon name="plus" /> New Conversation</button>
@@ -83,7 +83,7 @@
         <div class="cx-panel">
           <div class="cx-head"><span class="cx-ico" v-html="icons.layers"></span><div><h3>Review &amp; Approve – AI Action Queue</h3></div></div>
           <div class="cx-empty">No AI actions are waiting.<br>When HawkAI prepares a mailer, calls or offer packages, they appear here for your approval first.</div>
-          <button class="cx-btn gold block" disabled style="margin-top:10px"><HhIcon name="check" /> Approve Selected Actions (0)</button>
+          <button class="cx-btn gold block" disabled title="No AI actions are waiting for approval" style="margin-top:10px"><HhIcon name="check" /> Approve Selected Actions (0)</button>
         </div>
       </div>
     </div>

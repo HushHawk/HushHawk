@@ -1,18 +1,14 @@
 <template>
-  <div class="view-container">
-    <!-- Top Metrics -->
-    <div class="metrics-grid">
-      <div v-for="(m, i) in metrics" :key="m.label" class="metric-card">
-        <div class="metric-icon-wrap" :class="{ gold: i === 3, cyan: i === 0, green: i === 1, purple: i === 2 }">
-          <span v-html="icons[m.icon]"></span>
-        </div>
-        <div class="metric-info">
-          <span class="metric-label">{{ m.label }}</span>
-          <strong class="metric-val">{{ m.value }}</strong>
-          <span class="metric-change" :class="{ positive: m.change.includes('+') }">
-            {{ m.change }}
-          </span>
-        </div>
+  <div class="cx-page view-container">
+    <div class="cx-panel fb-title">
+      <span class="cx-ico" v-html="icons.facebook"></span>
+      <div><h1>Facebook Leads</h1><p>Seller leads from your Meta ads, with their answers and motivation scores.</p></div>
+    </div>
+
+    <div class="cx-panel cx-kpis fb-kpis">
+      <div v-for="m in metrics" :key="m.label" class="cx-kpi">
+        <span class="cx-kpi-ico" v-html="icons[m.icon]"></span>
+        <div><strong>{{ m.value }}</strong><span>{{ m.label }}</span><small class="cx-muted">{{ m.change }}</small></div>
       </div>
     </div>
 
@@ -958,4 +954,18 @@ export default {
     width: 100%;
   }
 }
+
+/* Panels match the other HushHawk pages. */
+.view-container { gap: 12px; }
+.fb-title { display: flex; align-items: center; gap: 14px; }
+.fb-title .cx-ico { flex: none; width: 34px; height: 34px; color: #f1c75b; display: grid; place-items: center; }
+.fb-title .cx-ico :deep(svg) { width: 30px; height: 30px; }
+.fb-title h1 { margin: 0; font-size: 26px; font-weight: 800; color: #fff; }
+.fb-title p { margin: 2px 0 0; font-size: 14px; color: #dbe5f5; }
+.fb-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 12px; }
+.content-split { gap: 12px; }
+.main-panel { padding: 14px 16px; background: linear-gradient(180deg, rgba(13, 31, 63, .96), rgba(6, 17, 38, .98)); border-color: rgba(64, 140, 230, .45); }
+.panel-header { gap: 12px; flex-wrap: wrap; }
+.header-actions { flex-wrap: wrap; }
+@media (max-width: 860px) { .fb-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fb-kpis > :nth-child(3) { border-left-color: transparent; } }
 </style>

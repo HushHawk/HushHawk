@@ -21,7 +21,7 @@
 
     <div class="vm-tabs">
       <button v-for="t in tabs" :key="t" :class="{ on: tab === t }" @click="tab = t">{{ t }}</button>
-      <span class="vm-sync"><HhIcon name="calendar" /> Calendar Sync (Optional) <HhIcon name="chevronDown" /></span>
+      <button class="vm-sync" title="Connect Google or Outlook on the Calendar page" @click="go('/calendar')"><HhIcon name="calendar" /> Calendar Sync (Optional) <HhIcon name="arrowRight" /></button>
     </div>
 
     <div class="cx-row vm-main">
@@ -156,7 +156,7 @@ export default {
         { name: 'RingCentral®', icon: 'phone', note: 'Opens RingCentral', url: 'https://v.ringcentral.com/' },
         { name: 'Slack Huddles', icon: 'message', note: 'Opens Slack', url: 'https://app.slack.com/' },
         { name: 'Jitsi Meet', icon: 'shield', badge: 'Works now', badgeClass: 'green', note: 'Starts a private room right away, no account needed', jitsi: true },
-        { name: 'HushHawk Meeting Room™', icon: 'emblem', dark: true, badge: 'Planned', badgeClass: 'blue', note: 'Planned' }
+        { name: 'HushHawk Meeting Room™', icon: 'emblem', dark: true, badge: 'Works now', badgeClass: 'green', note: 'Starts a private HushHawk room right away (runs on Jitsi)', jitsi: true }
       ]
     };
   },
@@ -291,7 +291,7 @@ export default {
 .vm-tabs { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .vm-tabs button { flex: 1; min-width: 160px; padding: 11px 14px; border-radius: 10px; border: 1px solid rgba(64, 140, 230, .55); background: #0b1d3d; color: #fff; font: 800 15px 'Inter', Arial, sans-serif; cursor: pointer; }
 .vm-tabs button.on { background: linear-gradient(180deg, #f8d66c, #dfa835); color: #18130a; border-color: #f1c75b; }
-.vm-sync { padding: 10px 14px; border-radius: 10px; background: #f7f9fd; color: #0c1a33; font-weight: 700; font-size: 13px; }
+.vm-sync { border: 0; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; border-radius: 10px; background: #f7f9fd; color: #0c1a33; font-weight: 700; font-size: 13px; }
 .vm-main { grid-template-columns: minmax(0, 2.1fr) minmax(300px, 1fr); }
 .cx-panel.light { background: #f7f9fd; border-color: #c9d5e8; color: #13213a; }
 .cx-panel.light .cx-head h3 { color: #0c1a33; } .cx-panel.light .cx-empty { color: #4a5a75; border-color: #b9c7dd; } .cx-panel.light .cx-list li { color: #13213a; }

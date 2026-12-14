@@ -53,7 +53,7 @@
       <div class="da-midcol">
         <div class="cx-panel light">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="signal" /></span><div><h3>Exit Strategy Comparison</h3></div></div>
-          <table class="cx-table light da-exit">
+          <div class="cx-table-wrap"><table class="cx-table light da-exit">
             <colgroup><col style="width:27%"><col style="width:20%"><col style="width:33%"><col style="width:20%"></colgroup>
             <thead><tr><th>Strategy</th><th>Cash Needed</th><th>Profit / Cash Flow</th><th>Status</th></tr></thead>
             <tbody>
@@ -63,7 +63,7 @@
                 <td><span class="cx-chip" :class="r.name === strategy || (r.name === 'Buy & Hold' && strategy === 'Rental') ? 'yellow' : r.value > 0 ? 'green' : 'gray'">{{ r.name === strategy || (r.name === 'Buy & Hold' && strategy === 'Rental') ? 'Selected' : r.value > 0 ? 'Viable' : r.value == null ? 'Need inputs' : 'Not viable' }}</span></td>
               </tr>
             </tbody>
-          </table>
+          </table></div>
         </div>
         <div class="cx-panel light">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="gavel" /></span><div><h3>Selected Strategy: {{ strategy }} Calculation</h3></div></div>
@@ -102,7 +102,7 @@
       <div class="da-review-title"><h3>HawkAI™ Deal Review</h3><p>Key items to review before moving forward.</p></div>
       <ul class="da-checks"><li v-for="c in review" :key="c"><span class="cx-up"><HhIcon name="check" /></span>{{ c }}</li></ul>
       <div class="da-review-actions">
-        <button class="cx-btn" :disabled="!propertyId" @click="go('/properties')"><HhIcon name="home" /> Open Property</button>
+        <button class="cx-btn" :disabled="!propertyId" :title="propertyId ? '' : 'Choose a property at the top first'" @click="go('/properties')"><HhIcon name="home" /> Open Property</button>
         <button class="cx-btn gold" @click="go('/acquisitions')"><HhIcon name="file" /> Create Offer</button>
         <button class="cx-btn" @click="save"><HhIcon name="save" /> Save Analysis</button>
       </div>

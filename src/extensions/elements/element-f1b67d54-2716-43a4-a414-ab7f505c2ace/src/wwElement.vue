@@ -77,22 +77,22 @@
               <a href="/dispositions" @click="handleNav('/dispositions', $event)">
                 <span class="qa-icon" v-html="icons.badgeDollar"></span> Add Contract to Dispo
               </a>
-              <a href="/cash-buyers" @click="handleNav('/cash-buyers', $event)">
+              <a href="/cash-buyers" @click="quickAdd('/cash-buyers', $event)">
                 <span class="qa-icon" v-html="icons.users"></span> Add Cash Buyer
               </a>
-              <a href="/contracts" @click="handleNav('/contracts', $event)">
+              <a href="/contracts" @click="quickAdd('/contracts', $event)">
                 <span class="qa-icon" v-html="icons.file"></span> Create New Contract
               </a>
-              <a href="/follow-ups" @click="handleNav('/follow-ups', $event)">
+              <a href="/follow-ups" @click="quickAdd('/follow-ups', $event)">
                 <span class="qa-icon" v-html="icons.clock"></span> Schedule Follow-Up
               </a>
-              <a href="/tasks" @click="handleNav('/tasks', $event)">
+              <a href="/tasks" @click="quickAdd('/tasks', $event)">
                 <span class="qa-icon" v-html="icons.tasks"></span> Add Task Milestone
               </a>
-              <a href="/deal-analyzer" @click="handleNav('/deal-analyzer', $event)">
+              <a href="/deal-analyzer" @click="quickAdd('/deal-analyzer', $event)">
                 <span class="qa-icon" v-html="icons.calculator"></span> Underwrite New Deal
               </a>
-              <a href="/team" @click="handleNav('/team', $event)">
+              <a href="/team" @click="quickAdd('/team', $event)">
                 <span class="qa-icon" v-html="icons.user"></span> Invite Team Member
               </a>
             </div>
@@ -407,7 +407,7 @@ export default {
       icons,
       navigation,
       // pages rebuilt to the client's Dec 2026 layout: they carry their own title bar, so the old banner is hidden
-      clientDesignSections: ['hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks', 'calendar', 'automations', 'team', 'analytics', 'settings'],
+      clientDesignSections: ['vault', 'facebook-leads', 'hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks', 'calendar', 'automations', 'team', 'analytics', 'settings'],
       navOpen: false,
       searchQuery: '',
       isQuickAddOpen: false,
@@ -684,6 +684,12 @@ export default {
     // The page loader sets its own title after the shell mounts; set ours again once it has.
     setTimeout(() => this.updateDocumentTitle(this.selectedSection || this.activeSectionKey), 1200);
     if (typeof window !== 'undefined') {
+      // "Add New" on the Dashboard, Seller Leads and Acquisitions pages links here with ?add=1.
+      if (new URLSearchParams(window.location.search).get('add') === '1') {
+        const path = window.location.pathname.replace(/\/$/, '');
+        window.history.replaceState(window.history.state, '', path);
+        this.quickAdd(path);
+      }
       if ('scrollRestoration' in window.history) {
         window.history.scrollRestoration = 'manual';
       }
@@ -791,6 +797,19 @@ export default {
         minute: '2-digit',
         hour12: true
       });
+    },
+    // "Add New" opens the page and then its own add form, also when that page is already open.
+    quickAdd(path, e) {
+      if (path === '/team') { this.handleNav('/team?classic=1', e); return; } // people are invited on the full team page
+      this.handleNav(path, e);
+      const label = { '/cash-buyers': 'Add Buyer', '/contracts': 'New Contract', '/follow-ups': 'Add Follow-Up', '/tasks': 'New Task', '/deal-analyzer': 'Manual Deal' }[path];
+      let tries = 0;
+      const press = () => {
+        if (window.location.pathname.replace(/\/$/, '') !== path) return;
+        const btn = [...this.$el.querySelectorAll('.cx-page .cx-btn')].find(b => b.textContent.trim() === label);
+        if (btn && !btn.disabled) { if (path !== '/contracts' || !this.$el.querySelector('.cn-new')) btn.click(); } else if (tries++ < 25) setTimeout(press, 200);
+      };
+      if (label) setTimeout(press, 150);
     },
     handleNav(path, e) {
       this.isQuickAddOpen = false;

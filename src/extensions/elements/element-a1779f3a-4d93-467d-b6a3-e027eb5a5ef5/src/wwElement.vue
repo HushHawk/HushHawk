@@ -78,22 +78,22 @@
           <a href="/dispositions" @click="guard">
             <span class="qa-icon" v-html="icons.badgeDollar"></span> Add Contract to Dispo
           </a>
-          <a href="/cash-buyers" @click="guard">
+          <a href="/cash-buyers?add=1" @click="guard">
             <span class="qa-icon" v-html="icons.users"></span> Add Cash Buyer
           </a>
-          <a href="/contracts" @click="guard">
+          <a href="/contracts?add=1" @click="guard">
             <span class="qa-icon" v-html="icons.file"></span> Create New Contract
           </a>
-          <a href="/follow-ups" @click="guard">
+          <a href="/follow-ups?add=1" @click="guard">
             <span class="qa-icon" v-html="icons.clock"></span> Schedule Follow-Up
           </a>
-          <a href="/tasks" @click="guard">
+          <a href="/tasks?add=1" @click="guard">
             <span class="qa-icon" v-html="icons.tasks"></span> Add Task Milestone
           </a>
-          <a href="/deal-analyzer" @click="guard">
+          <a href="/deal-analyzer?add=1" @click="guard">
             <span class="qa-icon" v-html="icons.calculator"></span> Underwrite New Deal
           </a>
-          <a href="/team" @click="guard">
+          <a href="/team?classic=1" @click="guard">
             <span class="qa-icon" v-html="icons.user"></span> Invite Team Member
           </a>
         </div>
