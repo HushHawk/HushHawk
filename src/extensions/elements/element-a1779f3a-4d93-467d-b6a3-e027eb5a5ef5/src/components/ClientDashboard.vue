@@ -1,5 +1,13 @@
 <template>
   <div class="cx-page cdash">
+    <!-- Live line: what is arriving from Podio and when this page last changed -->
+    <div class="cx-panel cd-live">
+      <span class="cd-live-dot" :class="{ off: live && !live.ok }"></span>
+      <b>{{ live && !live.ok ? 'Reconnecting…' : 'Live' }}</b>
+      <span class="cd-live-txt">{{ liveText }}</span>
+      <span v-if="refreshNote" class="cd-live-txt" role="status">{{ refreshNote }}</span>
+      <button class="cx-btn sm" :disabled="refreshing" title="Read the newest leads and messages from Podio now" @click="refreshNow"><HhIcon name="refresh" /> {{ refreshing ? 'Refreshing…' : 'Refresh now' }}</button>
+    </div>
     <!-- KPI strip -->
     <div class="cx-panel cx-kpis cd-kpis">
       <a v-for="k in kpis" :key="k.label" class="cx-kpi cd-kpi" :href="k.path" @click="go(k.path, $event)">
@@ -140,18 +148,53 @@
         <button class="cx-btn block cd-open" @click="go('/county-data')"><HhIcon name="barChart" /> View All Matches ({{ d.radar.total }}) <HhIcon name="arrowRight" /></button>
       </div>
     </div>
+    <!-- newest activity from Podio -->
+    <div class="cd-row-feed">
+      <div class="cx-panel">
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="messages" /></span><div><h3>Latest Messages</h3><p>Emails, texts and calls as they arrive from Podio.</p></div></div>
+        <div v-if="recentMsgs.length" class="cd-feedlist">
+          <button v-for="m in recentMsgs" :key="m.id" :class="{ fresh: m.unread }" @click="go('/communications?thread=' + encodeURIComponent(m.threadId))">
+            <HhIcon :name="{ Email: 'mail', Text: 'message', Call: 'phone' }[m.kind] || 'mail'" />
+            <span><b>{{ m.contact }}</b><small>{{ m.incoming ? 'Received' : 'Sent' }} · {{ m.text || m.kind }}</small></span>
+            <em>{{ ago(m.at) }}<i v-if="m.files">{{ m.files }} file{{ m.files === 1 ? '' : 's' }}</i></em>
+          </button>
+        </div>
+        <div v-else class="cx-empty">{{ loaded ? 'No messages yet.' : 'Loading…' }}</div>
+      </div>
+      <div class="cx-panel">
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="users" /></span><div><h3>Newest Leads</h3><p>The latest seller leads and where each one stands.</p></div></div>
+        <div v-if="newestLeads.length" class="cd-feedlist">
+          <button v-for="l in newestLeads" :key="l.id" @click="go('/seller-leads?lead=' + encodeURIComponent(l.id))">
+            <HhIcon :name="srcIcon(l.source)" />
+            <span><b>{{ l.owner }}</b><small>{{ shortSrc(l.source) }}<template v-if="l.lead && l.lead !== '—'"> · {{ l.lead }}</template></small></span>
+            <em>{{ ago(l.createdAt) }}<i>{{ stageName(l.status) }}</i></em>
+          </button>
+        </div>
+        <div v-else class="cx-empty">{{ loaded ? 'No seller leads yet.' : 'Loading…' }}</div>
+      </div>
+    </div>
     <p v-if="error" class="cx-muted">{{ error }}</p>
   </div>
 </template>
 
 <script>
+import { onLive } from '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/live.js';
 import { dial } from '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/dial.js';
 const EMPTY = { kpis: {}, work: { counts: {}, rows: [] }, deals: { counts: {}, rows: [] }, messages: { email: {}, text: {}, calls: {}, total: 0 }, liveData: { total: 0, byPillar: [], feed: [] }, radar: { rows: [], total: 0 } };
 export default {
   name: 'ClientDashboard',
   emits: ['navigate'],
-  data() { return { d: EMPTY, loaded: false, error: '', workTab: 'act', liveFilter: '', msgTab: '', leads: {}, rSort: 'score', rSignal: '', rCounty: '' }; },
+  data() { return { d: EMPTY, loaded: false, error: '', workTab: 'act', liveFilter: '', msgTab: '', leads: {}, rSort: 'score', rSignal: '', rCounty: '', live: null, refreshing: false, refreshNote: '', changedAt: 0, now: Date.now() }; },
   computed: {
+    recentMsgs() { return ((this.d.messages || {}).recent || []).slice(0, 8); },
+    newestLeads() { return (this.d.work.rows || []).slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 8); },
+    liveText() {
+      if (!this.live) return 'Connecting…';
+      const p = this.live.podio || {}, parts = [];
+      if (this.changedAt) parts.push('Updated ' + this.ago(this.changedAt));
+      if (p.lastSyncAt) parts.push((p.ok === false ? 'Podio sync failed ' : 'Podio checked ') + this.ago(p.lastSyncAt));
+      return parts.join(' · ');
+    },
     kpis() {
       const k = this.d.kpis || {}; const v = x => (x === undefined || x === null ? '—' : x);
       return [
@@ -190,8 +233,12 @@ export default {
       return rows.slice().sort(by);
     }
   },
-  mounted() { this.load(); this.timer = setInterval(() => this.load(true), 120000); },
-  beforeUnmount() { clearInterval(this.timer); },
+  mounted() {
+    this.load();
+    this.stopLive = onLive(() => this.load(true), s => { this.live = { ...(this.live || {}), ...s }; });
+    this.timer = setInterval(() => { this.now = Date.now(); }, 10000);
+  },
+  beforeUnmount() { clearInterval(this.timer); if (this.stopLive) this.stopLive(); },
   methods: {
     // One request for the whole dashboard; it gives up after 20 s and tries once more, so a busy page never leaves it stuck on Loading.
     async load(quiet) {
@@ -202,12 +249,27 @@ export default {
           const r = await fetch('/api/v1/dashboard/overview', { signal: ctrl.signal });
           const j = await r.json();
           if (!r.ok) throw new Error(j.error || 'The dashboard could not be loaded.');
-          this.d = { ...EMPTY, ...j }; this.error = ''; clearTimeout(stop); break;
+          this.d = { ...EMPTY, ...j }; this.error = ''; this.changedAt = this.now = Date.now(); clearTimeout(stop); break;
         } catch (e) { clearTimeout(stop); if (attempt === 1 && !quiet) this.error = e.name === 'AbortError' ? 'The dashboard took too long to load. It will try again shortly.' : e.message; }
       }
       this.loaded = true;
     },
     async loadLeads() { try { const r = await fetch('/api/v1/seller-leads'); if (!r.ok) return; const j = await r.json(); const m = {}; (j.leads || []).forEach(l => { m[l.id] = l; }); this.leads = m; } catch (e) { /* the Assigned column just stays blank */ } },
+    // Reads Podio right away instead of waiting for the next change.
+    async refreshNow() {
+      this.refreshing = true; this.refreshNote = '';
+      try {
+        const post = u => fetch('/api/v1/integrations/podio/' + u, { method: 'POST' }).then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Podio could not be read.'); });
+        await Promise.all([post('sync'), post('sync-communications')]);
+      } catch (e) { this.refreshNote = e.message; }
+      await this.load(true); this.refreshing = false;
+    },
+    ago(v) {
+      const at = new Date(v).getTime(); if (!v || Number.isNaN(at)) return '';
+      const s = Math.max(0, Math.round((this.now - at) / 1000));
+      return s < 45 ? 'just now' : s < 3600 ? Math.max(1, Math.round(s / 60)) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : s < 7 * 86400 ? Math.round(s / 86400) + ' d ago' : this.date(at);
+    },
+    stageName(s) { return String(s || 'New').toLowerCase().replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()); },
     go(path, e) { if (e) e.preventDefault(); this.$emit('navigate', path, e); },
     assignee(w) { const l = this.leads[w.id]; return (l && l.assignee) || ''; },
     initials(n) { n = String(n || '').trim(); if (!n) return '—'; const p = n.split(/\s+/); return ((p[0] || '')[0] + ((p[1] || '')[0] || '')).toUpperCase(); },
@@ -235,6 +297,16 @@ export default {
 
 <style scoped>
 .cdash { padding: 0 4px 16px; }
+.cd-live { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 14px; font-size: 13.5px; color: #fff; } .cd-live .cx-btn { margin-left: auto; }
+.cd-live-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #2fd47a; box-shadow: 0 0 0 4px rgba(47, 212, 122, .2); } .cd-live-dot.off { background: #f0a03c; box-shadow: 0 0 0 4px rgba(240, 160, 60, .2); }
+.cd-live-txt { color: #c6d3e8; }
+.cd-row-feed { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; } @media (max-width: 900px) { .cd-row-feed { grid-template-columns: minmax(0, 1fr); } }
+.cd-feedlist { display: flex; flex-direction: column; gap: 6px; max-height: 330px; overflow: auto; }
+.cd-feedlist button { display: flex; gap: 10px; align-items: center; width: 100%; min-width: 0; text-align: left; padding: 8px 10px; border-radius: 9px; border: 1px solid rgba(64, 140, 230, .45); background: rgba(8, 22, 46, .9); color: #fff; cursor: pointer; }
+.cd-feedlist button:hover, .cd-feedlist button:focus-visible { border-color: #f1c75b; } .cd-feedlist button.fresh { border-left: 3px solid #f1c75b; }
+.cd-feedlist .hh-icon { flex: none; color: #f1c75b; font-size: 17px; } .cd-feedlist span { flex: 1; min-width: 0; }
+.cd-feedlist b, .cd-feedlist small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .cd-feedlist b { font-size: 13.5px; } .cd-feedlist small { font-size: 12px; color: #c6d3e8; }
+.cd-feedlist em { flex: none; font-style: normal; font-size: 12px; color: #9fb4d4; text-align: right; } .cd-feedlist em i { display: block; font-style: normal; color: #f6dc95; }
 .cd-kpis { grid-template-columns: repeat(8, minmax(0, 1fr)); }
 .cd-kpi { text-decoration: none; color: inherit; }
 .cd-row1 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

@@ -47,6 +47,13 @@ function podioSourceCode(text = '') {
     return PODIO_SOURCE_ALIASES.find(([re]) => re.test(t))?.[1] || 'OTHER';
 }
 
+/** Option numbers of the Source field in the Podio Leads app; anything without its own option is filed as Other. */
+const PODIO_SOURCE_OPTIONS = { COLD: 1, SMS: 2, WEB: 3, FB: 4, REF: 6, PPC: 8, SEO: 8, EML: 10 };
+export function podioSourceOption(source = '') {
+    const t = String(source).trim();
+    return PODIO_SOURCE_OPTIONS[t.toUpperCase()] || PODIO_SOURCE_OPTIONS[podioSourceCode(t)] || 7;
+}
+
 function chunkArray(arr, size) {
     const chunks = [];
     for (let i = 0; i < arr.length; i += size) {
@@ -224,7 +231,7 @@ export class PodioSyncService {
             } else fMap[f.label] = f.values?.[0]?.value;
         });
 
-        const leadUuid = toDeterministicUuid(`podio-lead-${it.item_id}`);
+        const ownUuid = toDeterministicUuid(`podio-lead-${it.item_id}`);
         const personUuid = toDeterministicUuid(`podio-person-${it.item_id}`);
         const rawName = firstOf(fMap, 'Full Name', 'First Name') || it.title || '';
         const email = firstOf(fMap, 'Email ID(s)');
@@ -239,8 +246,16 @@ export class PodioSyncService {
 
         try {
             await withTransaction(async client => {
+                // A lead that was added in HushHawk and sent to Podio comes back here; it is the same lead, not a new one.
+                const leadUuid = await this.knownLead(client, it.item_id, firstOf(fMap, 'Notes')) || ownUuid;
                 let personId = null;
-                if (name) {
+                if (leadUuid !== ownUuid) {
+                    const { rows: [mine] } = await client.query(
+                        `UPDATE core.people p SET primary_phone = coalesce(p.primary_phone, $2), primary_email = coalesce(p.primary_email, $3), updated_at = now()
+                         FROM core.leads l WHERE l.lead_id = $1 AND p.person_id = l.person_id RETURNING p.person_id`, [leadUuid, phone || null, email ? email.toLowerCase() : null]);
+                    personId = mine?.person_id || null;
+                }
+                if (name && !personId) {
                     const parts = name.split(/\s+/);
                     await client.query(
                         `INSERT INTO core.people (person_id, full_name, first_name, last_name, primary_phone, primary_email, created_at, updated_at)
@@ -261,9 +276,15 @@ export class PodioSyncService {
                     propertyId = link?.internal_uuid || null;
                 }
                 await client.query(
-                    `INSERT INTO core.leads (lead_id, person_id, property_id, status, first_source_code, source_detail, attribution_confidence, first_attribution_evidence, created_at, updated_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,'REPORTED',$7,coalesce($8::timestamptz, now()), coalesce($9::timestamptz, now()))
-                     ON CONFLICT (lead_id) DO UPDATE SET status = EXCLUDED.status, updated_at = EXCLUDED.updated_at,
+                    `INSERT INTO core.leads (lead_id, person_id, property_id, status, first_source_code, source_detail, attribution_confidence, first_attribution_evidence, created_at, updated_at, metadata)
+                     VALUES ($1,$2,$3,$4,$5,$6,'REPORTED',$7,coalesce($8::timestamptz, now()), coalesce($9::timestamptz, now()), jsonb_build_object('podio_stage', $4::text))
+                     -- Podio's stage is applied only when it changed in Podio, so a stage set in HushHawk is not undone by the next sync.
+                     ON CONFLICT (lead_id) DO UPDATE SET
+                       status = CASE WHEN core.leads.metadata->>'podio_stage' IS DISTINCT FROM EXCLUDED.metadata->>'podio_stage' OR core.leads.lost_reason = 'Removed in Podio'
+                                     THEN EXCLUDED.status ELSE core.leads.status END,
+                       lost_reason = CASE WHEN core.leads.lost_reason = 'Removed in Podio' THEN NULL ELSE core.leads.lost_reason END,
+                       metadata = coalesce(core.leads.metadata, '{}'::jsonb) || EXCLUDED.metadata,
+                       updated_at = greatest(core.leads.updated_at, EXCLUDED.updated_at),
                        property_id = coalesce(core.leads.property_id, EXCLUDED.property_id),
                        person_id = coalesce(core.leads.person_id, EXCLUDED.person_id)`,
                     [leadUuid, personId, propertyId, stage, sourceCode, sourceText ? `Podio: ${sourceText}` : 'Podio', `Podio item ${it.item_id}`, createdAt, updatedAt]);
@@ -279,6 +300,28 @@ export class PodioSyncService {
             console.error(`[PodioSync] lead ${it.item_id} failed:`, err.message);
             return false;
         }
+    }
+
+    /** The HushHawk lead a Podio item already belongs to: by the saved link, or by the reference we wrote in its Notes. */
+    static async knownLead(client, itemId, notes = '') {
+        const { rows: [map] } = await client.query(
+            `SELECT l.lead_id FROM crm.external_sync_map m JOIN core.leads l ON l.lead_id = m.internal_uuid
+             WHERE m.external_system = 'PODIO' AND m.internal_entity_type = 'LEAD' AND m.external_item_id = $1 LIMIT 1`, [String(itemId)]);
+        if (map) return map.lead_id;
+        const ref = /HushHawk ref ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/i.exec(String(notes))?.[1];
+        if (!ref) return null;
+        const { rows: [lead] } = await client.query('SELECT lead_id FROM core.leads WHERE lead_id = $1', [ref]);
+        return lead?.lead_id || null;
+    }
+
+    /** Remembers which Podio item a HushHawk lead became. */
+    static async linkLead(leadId, itemId) {
+        await pool.query(
+            `INSERT INTO crm.external_sync_map (internal_entity_type, internal_uuid, external_system, external_app_id, external_item_id, last_sync_at, status)
+             VALUES ('LEAD', $1, 'PODIO', $2, $3, NOW(), 'SYNCED')
+             ON CONFLICT (internal_entity_type, internal_uuid, external_system) DO UPDATE SET last_sync_at = NOW(), external_item_id = EXCLUDED.external_item_id`,
+            [leadId, String(this.LEADS_APP_ID), String(itemId)]);
+        await pool.query(`UPDATE core.leads SET metadata = coalesce(metadata, '{}'::jsonb) || '{"podio_stage":"NEW"}'::jsonb WHERE lead_id = $1`, [leadId]);
     }
 
     /**
@@ -370,188 +413,37 @@ export class PodioSyncService {
         });
     }
 
-    static async syncCommunications(limit = 100) {
+    /**
+     * Podio Feeds -> the inbox. The regular sync reads the latest `limit` items; `full` reads the whole history, so a message that
+     * was missed while the server was down, or is older than the latest page, is still brought in.
+     */
+    static async syncCommunications(limit = 100, { full = false } = {}) {
         try {
             console.log(`[PodioSync] Synchronizing communications from Feeds app (${this.FEEDS_APP_ID})...`);
             const auth = await PodioService.authenticateApp(this.LEADS_APP_ID, this.APP_TOKEN);
             const token = auth.access_token;
 
-            const res = await fetch(`https://api.podio.com/item/app/${this.FEEDS_APP_ID}/?limit=${limit}&sort_by=created_on&sort_desc=true`, {
-                headers: { 'Authorization': `OAuth2 ${token}` }
-            });
-            if (!res.ok) {
-                const errText = await res.text();
-                throw new Error(`Podio Feeds Fetch Failed [HTTP ${res.status}]: ${errText}`);
+            const items = []; const pageSize = full ? 100 : limit;
+            for (let offset = 0; ; offset += pageSize) {
+                const res = await fetch(`https://api.podio.com/item/app/${this.FEEDS_APP_ID}/?limit=${pageSize}&offset=${offset}&sort_by=created_on&sort_desc=true`, {
+                    headers: { 'Authorization': `OAuth2 ${token}` }
+                });
+                if (!res.ok) {
+                    const errText = await res.text();
+                    throw new Error(`Podio Feeds Fetch Failed [HTTP ${res.status}]: ${errText}`);
+                }
+                const page = (await res.json()).items || [];
+                items.push(...page);
+                if (!full || page.length < pageSize) break;
             }
-
-            const data = await res.json();
-            const items = data.items || [];
             console.log(`[PodioSync] Ingesting ${items.length} real communication records from Podio Feeds...`);
 
-            if (items.length) {
-                await pool.query(`
-                    INSERT INTO core.conversation_desk_platforms (platform_id, name, color)
-                    VALUES ('podio', 'Podio', '#2686cc'), ('smrtphone', 'smrtPhone', '#49b6db'),
-                           ('email', 'Email', '#d4a928')
-                    ON CONFLICT (platform_id) DO NOTHING
-                `);
-            }
+            if (items.length) await this.ensureMessagePlatforms();
 
             let ingestedCount = 0;
             for (const it of items) {
                 try {
-                    const fMap = {};
-                    (it.fields || []).forEach(f => {
-                        fMap[f.label] = f.values?.[0]?.value;
-                    });
-
-                    const modeObj = fMap['Mode'];
-                    const modeText = (typeof modeObj === 'object' ? modeObj?.text : modeObj) || 'Inbound';
-                    const isInbound = String(modeText).toLowerCase() === 'inbound';
-
-                    const typeObj = fMap['Type'];
-                    const typeText = (typeof typeObj === 'object' ? typeObj?.text : typeObj) || 'Text Message';
-
-                    const statusObj = fMap['Status'];
-                    const statusText = (typeof statusObj === 'object' ? statusObj?.text : statusObj) || 'Unknown';
-
-                    let callerName = fMap['Caller Name'] || it.title || 'Unknown contact';
-                    const contactPhone = fMap[isInbound ? 'From Phone' : 'To Phone'];
-                    const contactEmail = fMap[isInbound ? 'From Email' : 'To Email'];
-                    // Podio fills the phone boxes of a logged email with our own line, not the sender's number, so an email never supplies a phone.
-                    const isEmail = typeText.toLowerCase().includes('email') && !typeText.toLowerCase().includes('call');
-                    const phone = !isEmail && typeof contactPhone === 'string' ? contactPhone.trim() || null : null;
-                    const email = typeof contactEmail === 'string' ? contactEmail.trim() || null : null;
-                    // On an email we sent, the caller name is our own address; the conversation is with the person it went to.
-                    if (isEmail && !isInbound && email && String(callerName).includes('@')) callerName = email;
-
-                    const textMessage = fMap['Text Message'];
-                    const callSummary = fMap['Call Summary'];
-                    const callPrompt = fMap['Call Prompt'];
-                    const callRecording = fMap['Call Recording']?.embed?.original_url || null;
-                    const callDuration = fMap['Call Duration'];
-                    const emailSubject = fMap['Email Subject'];
-                    const emailBody = fMap['Email Body'];
-
-                    let content = '';
-                    let links = [];
-                    let platformId = 'podio';
-                    let method = 'TEXT';
-
-                    if (typeText.toLowerCase().includes('call')) {
-                        method = 'CALL';
-                        platformId = 'smrtphone';
-                        const durationStr = callDuration ? `${Math.floor(callDuration / 60)}m ${callDuration % 60}s` : '';
-                        content = callSummary || callPrompt || `Call with ${callerName}${durationStr ? ` (${durationStr})` : ''}. Status: ${statusText}`;
-                        if (callRecording) content += ` · Audio Recording: ${callRecording}`;
-                    } else if (typeText.toLowerCase().includes('email')) {
-                        method = 'EMAIL';
-                        platformId = 'email';
-                        // Keep the whole readable body and the links in it (the old code flattened the HTML and cut it at 180 characters, which dropped every link).
-                        const parsed = extractEmail(emailBody);
-                        links = parsed.links;
-                        const cleanBody = parsed.text.slice(0, 20000);
-                        content = emailSubject ? `Subject: ${emailSubject} — ${cleanBody}` : cleanBody;
-                    } else {
-                        method = 'TEXT';
-                        platformId = 'podio';
-                        content = textMessage ? textMessage.replace(/<[^>]+>/g, '').trim() : (it.title || 'SMS follow up');
-                    }
-
-                    // Resolve property address
-                    let propAddress = '';
-                    if (fMap['Property Address']) {
-                        propAddress = typeof fMap['Property Address'] === 'string' 
-                            ? fMap['Property Address'] 
-                            : (fMap['Property Address'].value || fMap['Property Address'].formatted || '');
-                    }
-
-                    // Clean contact identifier for thread grouping
-                    const contactKey = method === 'EMAIL'
-                        ? email?.toLowerCase()
-                        : phone?.replace(/\D/g, '');
-
-                    const threadId = 'th-' + toDeterministicUuid(`thread-${contactKey || `podio-item-${it.item_id}`}`);
-                    const msgId = 'msg-podio-' + it.item_id;
-                    const itemDate = it.created_on ? new Date(it.created_on) : new Date();
-
-                    // Upsert thread in core.conversation_desk_threads
-                    await pool.query(`
-                        INSERT INTO core.conversation_desk_threads 
-                        (id, platform_id, contact_name, contact_phone, contact_email, property_address, property_city, property_state, status, unread_count, last_message_preview, last_message_at, created_at, updated_at)
-                        VALUES ($1, $2, $3, $4, $5, $6, '', '', 'Active', $7, $8, $9, $9, $9)
-                        ON CONFLICT (id) DO UPDATE SET
-                            last_message_preview = CASE
-                                WHEN EXCLUDED.last_message_at >= core.conversation_desk_threads.last_message_at
-                                THEN EXCLUDED.last_message_preview ELSE core.conversation_desk_threads.last_message_preview END,
-                            last_message_at = GREATEST(core.conversation_desk_threads.last_message_at, EXCLUDED.last_message_at),
-                            contact_phone = CASE WHEN EXCLUDED.platform_id = 'email' THEN core.conversation_desk_threads.contact_phone ELSE COALESCE(EXCLUDED.contact_phone, core.conversation_desk_threads.contact_phone) END,
-                            contact_email = COALESCE(EXCLUDED.contact_email, core.conversation_desk_threads.contact_email),
-                            updated_at = NOW()
-                    `, [
-                        threadId,
-                        platformId,
-                        callerName,
-                        phone,
-                        email,
-                        propAddress,
-                        isInbound ? 1 : 0,
-                        content.slice(0, 200),
-                        itemDate
-                    ]);
-
-                    // The app's item list only gives a file count; the files themselves come with the full item.
-                    let files = Array.isArray(it.files) ? it.files : [];
-                    if (!files.length && Number(it.file_count) > 0) {
-                        try {
-                            const full = await fetch(`https://api.podio.com/item/${it.item_id}`, { headers: { 'Authorization': `OAuth2 ${token}` } });
-                            if (full.ok) files = (await full.json()).files || [];
-                        } catch (fileErr) { console.warn(`[PodioSync] Files for item ${it.item_id} not read:`, fileErr.message); }
-                    }
-
-                    // Upsert message in core.conversation_desk_messages
-                    await pool.query(`
-                        INSERT INTO core.conversation_desk_messages
-                        (id, thread_id, sender_type, sender_name, content, sent_at, created_at, links, attachments)
-                        VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)
-                        ON CONFLICT (id) DO UPDATE SET content = EXCLUDED.content, links = EXCLUDED.links, attachments = EXCLUDED.attachments
-                    `, [
-                        msgId,
-                        threadId,
-                        isInbound ? 'lead' : 'agent',
-                        isInbound ? callerName : 'Podio user',
-                        content,
-                        itemDate,
-                        links.length ? JSON.stringify(links) : null,
-                        // files attached to the Podio item (email attachments, inline images); shown through our own download route
-                        files.length
-                            ? JSON.stringify(files.slice(0, 30).map(f => ({ fileId: Number(f.file_id), name: String(f.name || 'file').slice(0, 200), mimetype: String(f.mimetype || 'application/octet-stream').slice(0, 100), size: Number(f.size) || 0 })))
-                            : null
-                    ]);
-
-                    // A reply that asks to stop is a legal opt-out: add the sender to the do-not-contact list so the outbound gate blocks them.
-                    if (isInbound && method !== 'CALL' && isOptOutMessage(content, method)) {
-                        await ComplianceService.recordOptOut({ phone, email, text: content }).catch(error => console.error('[PodioSync] opt-out not recorded:', error.message));
-                    }
-
-                    // Upsert interaction in core.interactions
-                    const interactionUuid = toDeterministicUuid(`podio-int-${it.item_id}`);
-                    await pool.query(`
-                        INSERT INTO core.interactions
-                        (interaction_id, method, direction, actor_id, result, notes, occurred_at)
-                        VALUES ($1, $2, $3, 'Podio user', $4, $5, $6)
-                        ON CONFLICT (interaction_id) DO UPDATE SET
-                            result = EXCLUDED.result,
-                            notes = EXCLUDED.notes
-                    `, [
-                        interactionUuid,
-                        method,
-                        isInbound ? 'INBOUND' : 'OUTBOUND',
-                        statusText,
-                        `[Podio Feeds #${it.app_item_id || it.item_id}] ${content.slice(0, 250)}`,
-                        itemDate
-                    ]);
-
+                    await this.ingestFeedItem(it, token);
                     ingestedCount++;
                 } catch (rowErr) {
                     console.warn(`[PodioSync] Warn on Feeds item ${it.item_id}:`, rowErr.message);
@@ -565,6 +457,183 @@ export class PodioSyncService {
             console.error('[PodioSync] Communication sync failed:', err.message);
             throw new Error('Podio communications could not be synchronized. Check the integration connection.', { cause: err });
         }
+    }
+
+    static feedInteractionId(itemId) { return toDeterministicUuid(`podio-int-${itemId}`); }
+
+    static async ensureMessagePlatforms() {
+        await pool.query(`
+            INSERT INTO core.conversation_desk_platforms (platform_id, name, color)
+            VALUES ('podio', 'Podio', '#2686cc'), ('smrtphone', 'smrtPhone', '#49b6db'), ('email', 'Email', '#d4a928')
+            ON CONFLICT (platform_id) DO NOTHING`);
+    }
+
+    /** Saves one Podio Feeds item (email, text or call) to the inbox and the activity log. Used by the sync and by Podio's instant notice. */
+    static async ingestFeedItem(it, token) {
+        const fMap = {};
+        (it.fields || []).forEach(f => {
+            fMap[f.label] = f.values?.[0]?.value;
+        });
+
+        const modeObj = fMap['Mode'];
+        const modeText = (typeof modeObj === 'object' ? modeObj?.text : modeObj) || 'Inbound';
+        const isInbound = String(modeText).toLowerCase() === 'inbound';
+
+        const typeObj = fMap['Type'];
+        const typeText = (typeof typeObj === 'object' ? typeObj?.text : typeObj) || 'Text Message';
+
+        const statusObj = fMap['Status'];
+        const statusText = (typeof statusObj === 'object' ? statusObj?.text : statusObj) || 'Unknown';
+
+        let callerName = fMap['Caller Name'] || it.title || 'Unknown contact';
+        const contactPhone = fMap[isInbound ? 'From Phone' : 'To Phone'];
+        const contactEmail = fMap[isInbound ? 'From Email' : 'To Email'];
+        // Podio fills the phone boxes of a logged email with our own line, not the sender's number, so an email never supplies a phone.
+        const isEmail = typeText.toLowerCase().includes('email') && !typeText.toLowerCase().includes('call');
+        const phone = !isEmail && typeof contactPhone === 'string' ? contactPhone.trim() || null : null;
+        const email = typeof contactEmail === 'string' ? contactEmail.trim() || null : null;
+        // On an email we sent, the caller name is our own address; the conversation is with the person it went to.
+        if (isEmail && !isInbound && email && String(callerName).includes('@')) callerName = email;
+
+        const textMessage = fMap['Text Message'];
+        const callSummary = fMap['Call Summary'];
+        const callPrompt = fMap['Call Prompt'];
+        const callRecording = fMap['Call Recording']?.embed?.original_url || null;
+        const callDuration = fMap['Call Duration'];
+        const emailSubject = fMap['Email Subject'];
+        const emailBody = fMap['Email Body'];
+
+        let content = '';
+        let links = [];
+        let platformId = 'podio';
+        let method = 'TEXT';
+
+        if (typeText.toLowerCase().includes('call')) {
+            method = 'CALL';
+            platformId = 'smrtphone';
+            const durationStr = callDuration ? `${Math.floor(callDuration / 60)}m ${callDuration % 60}s` : '';
+            content = callSummary || callPrompt || `Call with ${callerName}${durationStr ? ` (${durationStr})` : ''}. Status: ${statusText}`;
+            if (callRecording) content += ` · Audio Recording: ${callRecording}`;
+        } else if (typeText.toLowerCase().includes('email')) {
+            method = 'EMAIL';
+            platformId = 'email';
+            // Keep the whole readable body and the links in it (the old code flattened the HTML and cut it at 180 characters, which dropped every link).
+            const parsed = extractEmail(emailBody);
+            links = parsed.links;
+            const cleanBody = parsed.text.slice(0, 20000);
+            content = emailSubject ? `Subject: ${emailSubject} — ${cleanBody}` : cleanBody;
+        } else {
+            method = 'TEXT';
+            platformId = 'podio';
+            content = textMessage ? textMessage.replace(/<[^>]+>/g, '').trim() : (it.title || 'SMS follow up');
+        }
+
+        // Resolve property address
+        let propAddress = '';
+        if (fMap['Property Address']) {
+            propAddress = typeof fMap['Property Address'] === 'string' 
+                ? fMap['Property Address'] 
+                : (fMap['Property Address'].value || fMap['Property Address'].formatted || '');
+        }
+
+        // Clean contact identifier for thread grouping
+        const contactKey = method === 'EMAIL'
+            ? email?.toLowerCase()
+            : phone?.replace(/\D/g, '');
+
+        const threadId = 'th-' + toDeterministicUuid(`thread-${contactKey || `podio-item-${it.item_id}`}`);
+        const msgId = 'msg-podio-' + it.item_id;
+        const itemDate = it.created_on ? new Date(it.created_on) : new Date();
+
+        // Upsert thread in core.conversation_desk_threads
+        const { rows: [thread] } = await pool.query(`
+            INSERT INTO core.conversation_desk_threads 
+            (id, platform_id, contact_name, contact_phone, contact_email, property_address, property_city, property_state, status, unread_count, last_message_preview, last_message_at, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, '', '', 'Active', $7, $8, $9, $9, $9)
+            ON CONFLICT (id) DO UPDATE SET
+                last_message_preview = CASE
+                    WHEN EXCLUDED.last_message_at >= core.conversation_desk_threads.last_message_at
+                    THEN EXCLUDED.last_message_preview ELSE core.conversation_desk_threads.last_message_preview END,
+                last_message_at = GREATEST(core.conversation_desk_threads.last_message_at, EXCLUDED.last_message_at),
+                contact_phone = CASE WHEN EXCLUDED.platform_id = 'email' THEN core.conversation_desk_threads.contact_phone ELSE COALESCE(EXCLUDED.contact_phone, core.conversation_desk_threads.contact_phone) END,
+                contact_email = COALESCE(EXCLUDED.contact_email, core.conversation_desk_threads.contact_email),
+                updated_at = NOW()
+            RETURNING (xmax = 0) AS created
+        `, [
+            threadId,
+            platformId,
+            callerName,
+            phone,
+            email,
+            propAddress,
+            isInbound ? 1 : 0,
+            content.slice(0, 200),
+            itemDate
+        ]);
+
+        // The app's item list only gives a file count; the files themselves come with the full item.
+        let files = Array.isArray(it.files) ? it.files : [];
+        if (!files.length && Number(it.file_count) > 0) {
+            try {
+                const full = await fetch(`https://api.podio.com/item/${it.item_id}`, { headers: { 'Authorization': `OAuth2 ${token}` } });
+                if (full.ok) files = (await full.json()).files || [];
+            } catch (fileErr) { console.warn(`[PodioSync] Files for item ${it.item_id} not read:`, fileErr.message); }
+        }
+
+        // Upsert message in core.conversation_desk_messages
+        const { rows: [message] } = await pool.query(`
+            INSERT INTO core.conversation_desk_messages
+            (id, thread_id, sender_type, sender_name, content, sent_at, created_at, links, attachments)
+            VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)
+            ON CONFLICT (id) DO UPDATE SET content = EXCLUDED.content, links = EXCLUDED.links, attachments = EXCLUDED.attachments
+            RETURNING (xmax = 0) AS created
+        `, [
+            msgId,
+            threadId,
+            isInbound ? 'lead' : 'agent',
+            isInbound ? callerName : 'Podio user',
+            content,
+            itemDate,
+            links.length ? JSON.stringify(links) : null,
+            // files attached to the Podio item (email attachments, inline images); shown through our own download route
+            files.length
+                ? JSON.stringify(files.slice(0, 30).map(f => ({ fileId: Number(f.file_id), name: String(f.name || 'file').slice(0, 200), mimetype: String(f.mimetype || 'application/octet-stream').slice(0, 100), size: Number(f.size) || 0 })))
+                : null
+        ]);
+
+        // A new reply in a conversation we already had makes it unread again (older history that is only now brought in does not).
+        if (isInbound && message.created && !thread.created && Date.now() - itemDate.getTime() < 24 * 3600e3) {
+            await pool.query('UPDATE core.conversation_desk_threads SET unread_count = unread_count + 1 WHERE id = $1', [threadId]);
+        }
+
+        // A reply that asks to stop is a legal opt-out: add the sender to the do-not-contact list so the outbound gate blocks them.
+        if (isInbound && method !== 'CALL' && isOptOutMessage(content, method)) {
+            await ComplianceService.recordOptOut({ phone, email, text: content }).catch(error => console.error('[PodioSync] opt-out not recorded:', error.message));
+        }
+
+        // The same message on the lead's own timeline, matched by the email address or phone number.
+        const digits = (phone || '').replace(/\D/g, '').slice(-10);
+        const { rows: [person] } = (email || digits.length === 10) ? await pool.query(
+            `SELECT pe.person_id, l.lead_id, l.property_id FROM core.people pe
+             LEFT JOIN LATERAL (SELECT lead_id, property_id FROM core.leads WHERE person_id = pe.person_id ORDER BY created_at DESC LIMIT 1) l ON TRUE
+             WHERE ($1::text IS NOT NULL AND lower(pe.primary_email) = $1)
+                OR ($2 <> '' AND right(regexp_replace(coalesce(pe.primary_phone,''), '\\D', '', 'g'), 10) = $2)
+             ORDER BY (l.lead_id IS NULL), pe.created_at LIMIT 1`, [email ? email.toLowerCase() : null, digits.length === 10 ? digits : '']) : { rows: [] };
+        await pool.query(`
+            INSERT INTO core.interactions
+            (interaction_id, method, direction, actor_id, result, notes, occurred_at, lead_id, person_id, property_id)
+            VALUES ($1, $2, $3, 'Podio user', $4, $5, $6, $7, $8, $9)
+            ON CONFLICT (interaction_id) DO UPDATE SET
+                result = EXCLUDED.result, notes = EXCLUDED.notes,
+                lead_id = coalesce(core.interactions.lead_id, EXCLUDED.lead_id),
+                person_id = coalesce(core.interactions.person_id, EXCLUDED.person_id),
+                property_id = coalesce(core.interactions.property_id, EXCLUDED.property_id)
+        `, [
+            this.feedInteractionId(it.item_id), method, isInbound ? 'INBOUND' : 'OUTBOUND', statusText,
+            `[Podio Feeds #${it.app_item_id || it.item_id}] ${content.slice(0, 250)}`, itemDate,
+            person?.lead_id || null, person?.person_id || null, person?.property_id || null
+        ]);
+        return { threadId, method, isInbound, created: message.created, matched: Boolean(person) };
     }
 
     /**
@@ -621,11 +690,13 @@ export class PodioSyncService {
             console.log(`[PodioSync] Outbound ${type} created successfully in Podio Feeds item:`, podioItem.item_id);
 
             // Also record locally in PostgreSQL (callers that write their own interaction pass recordLocally: false)
-            const interactionUuid = crypto.randomUUID();
+            // The same id the sync uses for this item, so the copy Podio sends back is not logged twice.
+            const interactionUuid = this.feedInteractionId(podioItem.item_id);
             if (recordLocally) await pool.query(`
                 INSERT INTO core.interactions
                 (interaction_id, method, direction, actor_id, result, notes, occurred_at)
                 VALUES ($1, $2, 'OUTBOUND', 'Podio user', 'SUCCESS', $3, NOW())
+                ON CONFLICT (interaction_id) DO NOTHING
             `, [
                 interactionUuid,
                 type.toUpperCase(),
@@ -651,7 +722,7 @@ export class PodioSyncService {
     /**
      * Create a real Lead in Podio App 30087410 (with optional automatic Property link in App 30087415)
      */
-    static async createLeadInPodio({ firstName, lastName, fullName, phone, email, address, propertyAddress, status = 'New Untouched', source = 'Website', notes = '' }) {
+    static async createLeadInPodio({ firstName, lastName, fullName, phone, email, address, propertyAddress, status = 'New Untouched', source = 'Website', notes = '', leadId = null }) {
         try {
             console.log(`[PodioSync] Pushing new Lead to Podio App 30087410: ${fullName || firstName}`);
             const auth = await PodioService.authenticateApp(this.LEADS_APP_ID, this.APP_TOKEN);
@@ -675,12 +746,10 @@ export class PodioSyncService {
             }
 
             const fName = firstName || (fullName ? fullName.split(' ')[0] : 'Lead');
-            const lName = lastName || (fullName ? fullName.split(' ').slice(1).join(' ') : 'Contact');
+            const lName = lastName || (fullName ? fullName.split(' ').slice(1).join(' ') : '');
 
-            const fields = {
-                269571344: fName,
-                269571345: lName || 'Seller'
-            };
+            const fields = { 269571344: fName };
+            if (lName) fields[269571345] = lName;
 
             if (phone) {
                 // Ensure proper E.164 phone formatting
@@ -693,19 +762,18 @@ export class PodioSyncService {
             if (propertyItemId) {
                 fields[269571348] = [propertyItemId]; // Link to Properties App
             }
-            if (notes) {
-                fields[269571357] = notes;
-            }
+            // The reference lets the sync recognise this item as the same lead when Podio sends it back.
+            const noteText = [notes, leadId ? `HushHawk ref ${leadId}` : ''].filter(Boolean).join(' · ');
+            if (noteText) fields[269571357] = noteText;
 
             // Status: 1 = 'New Untouched'
             fields[269571353] = 1;
 
-            // Source: 3 = 'Website', 1 = 'Cold Calling', 2 = 'Texting', 4 = 'Facebook', 10 = 'Emailing'
-            const sMap = { 'cold calling': 1, 'texting': 2, 'website': 3, 'facebook': 4, 'emailing': 10, 'direct mail': 3 };
-            fields[269571355] = sMap[source.toLowerCase()] || 3;
+            fields[269571355] = podioSourceOption(source);
 
             const res = await PodioService.createItem(token, this.LEADS_APP_ID, fields);
             console.log(`[PodioSync] Lead created in Podio! Item ID: ${res.item_id}`);
+            if (leadId && res.item_id) await this.linkLead(leadId, res.item_id);
             return {
                 ...res,
                 property_item_id: propertyItemId

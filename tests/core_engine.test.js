@@ -1327,3 +1327,117 @@ test('platform center: page links save one at a time, bad links are refused, and
         await pool.query("DELETE FROM ops.app_settings WHERE key = 'platformLinks'");
     }
 });
+
+test('Podio messages: an instant notice reaches the inbox at once, is logged once, links to the lead, and turns the conversation unread', async () => {
+    const { PodioSyncService } = await import('../backend/src/services/podioSyncService.js');
+    const { PodioService } = await import('../backend/src/services/podioService.js');
+    const email = `instant-${run}@example.test`.toLowerCase(), base1 = 880000000 + (Date.now() % 1000000);
+    const lead = await asJson(await json('POST', '/leads', { name: 'Instant Seller', email, source: 'WEB' }));
+    assert.equal(lead.status, 201, JSON.stringify(lead.body));
+    const field = (label, value) => ({ label, values: [{ value }] });
+    const item = (id, text, mode = 'Inbound') => ({ item_id: id, app_item_id: id, title: 'x', app: { app_id: PodioSyncService.APPS.FEEDS.id }, created_on: new Date().toISOString(),
+        fields: [field('Mode', { text: mode }), field('Type', { text: 'Email' }), field('From Email', email), field('To Email', email), field('Caller Name', 'Instant Seller'), field('Email Subject', 'Hi'), field('Email Body', `<p>${text}</p>`)] });
+    const items = new Map([1, 2].map(n => [String(base1 + n), item(base1 + n, `Message ${n}`)]));
+    const { authenticateApp, getItem } = PodioService;
+    const notify = (id, type = 'item.create') => fetch(`${base}/webhooks/podio`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', authorization: '' }, body: new URLSearchParams({ type, item_id: String(id), secret: process.env.WEBHOOK_SECRET }) }).then(asJson);
+    const stamp = async () => (await asJson(await json('GET', '/live'))).body.stamp;
+    try {
+        PodioService.authenticateApp = async () => ({ access_token: 't' });
+        PodioService.getItem = async (t, id) => items.get(String(id));
+        const before1 = await stamp();
+        const first = await notify(base1 + 1);
+        assert.deepEqual([first.status, first.body.type, first.body.matched], [200, 'COMMUNICATION', true], JSON.stringify(first.body));
+        assert.notEqual(await stamp(), before1, 'open pages are told that something changed');
+        const threadId = first.body.threadId;
+        const thread = async () => (await pool.query('SELECT unread_count FROM core.conversation_desk_threads WHERE id = $1', [threadId])).rows[0].unread_count;
+        assert.equal(await thread(), 1);
+        const read = await asJson(await json('PUT', `/communications/state/${threadId}`, { read: true }));
+        assert.deepEqual([read.status, await thread()], [200, 0]);
+        await notify(base1 + 1, 'item.update');
+        assert.equal(await thread(), 0, 'an edit of a known message is not a new message');
+        assert.equal((await notify(base1 + 2)).body.threadId, threadId);
+        assert.equal(await thread(), 1, 'a new reply turns it unread again');
+        const { rows: log } = await pool.query('SELECT lead_id FROM core.interactions WHERE lead_id = $1', [lead.body.lead_id]);
+        assert.equal(log.length, 2, 'each message is on the lead once');
+        const dash = await asJson(await json('GET', '/dashboard/overview'));
+        const shown = dash.body.messages.recent.find(m => m.id === `msg-podio-${base1 + 2}`);
+        assert.deepEqual([shown.threadId, shown.kind, shown.incoming, shown.unread, /Message 2/.test(shown.text)], [threadId, 'Email', true, true, true]);
+    } finally { Object.assign(PodioService, { authenticateApp, getItem }); }
+});
+
+test('Podio message history: a full check reads every page', async () => {
+    const { PodioSyncService } = await import('../backend/src/services/podioSyncService.js');
+    const { PodioService } = await import('../backend/src/services/podioService.js');
+    const start = 870000000 + (Date.now() % 1000000), total = 103, realFetch = globalThis.fetch, { authenticateApp } = PodioService;
+    const field = (label, value) => ({ label, values: [{ value }] });
+    const all = Array.from({ length: total }, (_, i) => ({ item_id: start + i, created_on: '2026-08-01 10:00:00', fields: [field('Mode', { text: 'Inbound' }), field('Type', { text: 'Text Message' }), field('From Phone', '+13865550177'), field('Text Message', `old ${i}`)] }));
+    PodioService.authenticateApp = async () => ({ access_token: 't' });
+    globalThis.fetch = async (url, init) => {
+        if (!String(url).startsWith('https://api.podio.com/item/app/')) return realFetch(url, init);
+        const q = new URL(url).searchParams, o = Number(q.get('offset'));
+        return new Response(JSON.stringify({ items: all.slice(o, o + Number(q.get('limit'))) }), { status: 200 });
+    };
+    try {
+        assert.equal(await PodioSyncService.syncCommunications(100), 100);
+        assert.equal(await PodioSyncService.syncCommunications(100, { full: true }), total);
+        const { rows: [{ n }] } = await pool.query('SELECT count(*)::int n FROM core.conversation_desk_messages WHERE id = ANY($1::text[])', [all.map(i => `msg-podio-${i.item_id}`)]);
+        assert.equal(n, total);
+    } finally { globalThis.fetch = realFetch; Object.assign(PodioService, { authenticateApp }); }
+});
+
+test('leads and Podio: a lead sent to Podio comes back as the same lead, and a stage set here is kept until Podio changes it', async () => {
+    const { PodioSyncService, podioSourceOption } = await import('../backend/src/services/podioSyncService.js');
+    const { PodioService } = await import('../backend/src/services/podioService.js');
+    const { CrmService } = await import('../backend/src/services/crmService.js');
+    assert.deepEqual(['FB', 'Facebook', 'WEB', 'SMS', 'COLD', 'IG', 'BATCHLEADS', ''].map(podioSourceOption), [4, 4, 3, 2, 1, 7, 7, 7]);
+    const { authenticateApp, createItem } = PodioService; const sent = [];
+    const itemId = 860000000 + (Date.now() % 1000000), name = `Round Trip ${run}`;
+    const created = await CrmService.createLead({ sourceCode: 'FB', person: { name }, actor: 'Test' });
+    try {
+        PodioService.authenticateApp = async () => ({ access_token: 't' });
+        PodioService.createItem = async (t, app, fields) => { sent.push(fields); return { item_id: itemId }; };
+        const item = await PodioSyncService.createLeadInPodio({ fullName: name, source: 'FB', notes: 'Created in HushHawk', leadId: created.lead_id });
+        assert.equal(item.item_id, itemId);
+        assert.match(sent[0][269571357], new RegExp(`HushHawk ref ${created.lead_id}`));
+        assert.equal(sent[0][269571355], 4);
+        PodioService.createItem = async () => { throw new Error('Podio says no'); };
+        assert.equal(await PodioSyncService.createLeadInPodio({ fullName: name, leadId: created.lead_id }), null);
+    } finally { Object.assign(PodioService, { authenticateApp, createItem }); }
+    const back = (id, status, notes) => PodioSyncService.upsertLeadItem({ item_id: id, created_on: '2026-12-01 10:00:00', last_event_on: '2026-12-01 10:00:00',
+        fields: [{ label: 'Full Name', type: 'calculation', values: [{ value: name }] }, { label: 'Status', type: 'category', values: [{ value: { text: status } }] }, { label: 'Notes', type: 'text', values: [{ value: notes || '' }] }] });
+    const rows = async () => (await pool.query('SELECT l.lead_id, l.status FROM core.leads l JOIN core.people p USING (person_id) WHERE p.full_name = $1', [name])).rows;
+    assert.ok(await back(itemId, 'New Untouched'));
+    assert.deepEqual(await rows(), [{ lead_id: created.lead_id, status: 'NEW' }], 'no second copy');
+    await pool.query("UPDATE core.leads SET status = 'QUALIFIED' WHERE lead_id = $1", [created.lead_id]);
+    await back(itemId, 'New Untouched');
+    assert.equal((await rows())[0].status, 'QUALIFIED', 'the stage set in HushHawk is kept');
+    await back(itemId, 'Offer Signed/Under Contract');
+    assert.equal((await rows())[0].status, 'CONTRACT', 'a change made in Podio comes in');
+    // Podio's notice can arrive before the link is saved; the reference in Notes identifies the lead.
+    const second = await CrmService.createLead({ sourceCode: 'WEB', person: { name: `${name} B` }, actor: 'Test' });
+    await back(itemId + 1, 'New Untouched', `<p>Created in HushHawk · HushHawk ref ${second.lead_id}</p>`);
+    const { rows: [map] } = await pool.query("SELECT internal_uuid FROM crm.external_sync_map WHERE external_system = 'PODIO' AND external_item_id = $1", [String(itemId + 1)]);
+    assert.equal(map.internal_uuid, second.lead_id);
+});
+
+test('BatchLeads: a pushed lead is saved and sent to Podio with fields Podio knows; a repeat push is not sent twice', async () => {
+    const { PodioSyncService } = await import('../backend/src/services/podioSyncService.js');
+    const { BatchLeadsService } = await import('../backend/src/services/batchLeadsService.js');
+    const { createLeadInPodio } = PodioSyncService; const sent = [];
+    PodioSyncService.createLeadInPodio = async lead => { sent.push(lead); return { item_id: 777 }; };
+    Object.assign(process.env, { PODIO_CLIENT_ID: 'x', PODIO_APP_TOKEN: 'x' });
+    const push = { id: `BL${run}`, address: '9 Batch Rd', city: 'Jacksonville', state: 'FL', zip: '32202', county: 'Duval', apn: `BLP${run}`, owner_name: 'Bea Batch', phones: ['9045550133'], email: 'bea@example.test', lists: ['Absentee'] };
+    try {
+        const first = await BatchLeadsService.ingestWebhook(push);
+        assert.deepEqual([first.isNewLead, first.podioItemId, first.podioError], [true, 777, null]);
+        assert.deepEqual([sent[0].fullName, sent[0].phone, sent[0].address, sent[0].leadId], ['Bea Batch', '9045550133', '9 Batch Rd, Jacksonville, FL 32202', first.leadId]);
+        assert.equal((await BatchLeadsService.ingestWebhook(push)).isNewLead, false);
+        assert.equal(sent.length, 1);
+        PodioSyncService.createLeadInPodio = async () => null;
+        const refused = await BatchLeadsService.ingestWebhook({ ...push, id: `BL2${run}`, apn: `BLQ${run}` });
+        assert.match(refused.podioError, /did not accept/);
+    } finally {
+        PodioSyncService.createLeadInPodio = createLeadInPodio;
+        delete process.env.PODIO_CLIENT_ID; delete process.env.PODIO_APP_TOKEN;
+    }
+});
