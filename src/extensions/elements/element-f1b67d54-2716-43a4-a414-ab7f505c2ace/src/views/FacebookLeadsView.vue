@@ -113,8 +113,8 @@
               >
                 <td>
                   <div class="score-chip" :class="getScoreClass(l.score)">
-                    <strong>{{ l.score }}</strong>
-                    <span>/100</span>
+                    <strong>{{ l.score == null || l.score === '' ? '—' : l.score }}</strong>
+                    <span v-if="l.score != null && l.score !== ''">/100</span>
                   </div>
                 </td>
                 <td>
@@ -122,7 +122,7 @@
                     <strong class="lead-name">{{ l.name }}</strong>
                     <span class="lead-addr">
                       <span v-html="icons.pin" class="tiny-icon"></span>
-                      {{ l.address }}
+                      {{ l.address || 'No address' }}
                     </span>
                     <span class="font-mono text-muted">{{ l.phone }}</span>
                   </div>
@@ -133,7 +133,7 @@
                 </td>
                 <td>
                   <span class="tf-badge" :class="(l.timeframe || '').toLowerCase().includes('immediate') ? 'urgent' : ''">
-                    {{ l.timeframe }}
+                    {{ l.timeframe || '—' }}
                   </span>
                 </td>
                 <td>
@@ -187,10 +187,10 @@
         <div class="drawer-header">
           <div class="drawer-title">
             <div class="score-chip" :class="getScoreClass(selectedLead.score)">
-              Score: {{ selectedLead.score }}/100
+              Score: {{ selectedLead.score == null || selectedLead.score === '' ? 'not scored' : selectedLead.score + '/100' }}
             </div>
             <h3>{{ selectedLead.name }}</h3>
-            <span class="drawer-sub">{{ selectedLead.address }}</span>
+            <span class="drawer-sub">{{ selectedLead.address || 'No property address' }}</span>
           </div>
           <button class="close-btn" @click="selectedLead = null">
             <span v-html="icons.close"></span>
@@ -213,11 +213,11 @@
             <h4>Meta Lead Form Questionnaire</h4>
             <div class="info-row">
               <span class="k">Why are you selling?</span>
-              <span class="v">{{ selectedLead.reason }}</span>
+              <span class="v">{{ selectedLead.reason || '—' }}</span>
             </div>
             <div class="info-row">
               <span class="k">Timeline to Close:</span>
-              <span class="v font-bold">{{ selectedLead.timeframe }}</span>
+              <span class="v font-bold">{{ selectedLead.timeframe || '—' }}</span>
             </div>
             <div class="info-row">
               <span class="k">Self-Reported Repairs:</span>
@@ -225,7 +225,7 @@
             </div>
             <div class="info-row">
               <span class="k">Current Occupancy:</span>
-              <span class="v">{{ selectedLead.occupancy }}</span>
+              <span class="v">{{ selectedLead.occupancy || '—' }}</span>
             </div>
             <div class="info-row">
               <span class="k">Mortgage Balance:</span>
@@ -237,7 +237,7 @@
             <h4>CrownKey Parcel &amp; Valuation</h4>
             <div class="info-row">
               <span class="k">Parcel ID:</span>
-              <span class="v font-mono text-gold">{{ selectedLead.parcelId }}</span>
+              <span class="v font-mono text-gold">{{ selectedLead.parcelId || '—' }}</span>
             </div>
             <div class="info-row">
               <span class="k">Estimated ARV:</span>
@@ -253,15 +253,15 @@
             <h4>Contact Info</h4>
             <div class="info-row">
               <span class="k">Phone:</span>
-              <span class="v font-mono">{{ selectedLead.phone }}</span>
+              <span class="v font-mono">{{ selectedLead.phone || '—' }}</span>
             </div>
             <div class="info-row">
               <span class="k">Email:</span>
-              <span class="v font-mono">{{ selectedLead.email }}</span>
+              <span class="v font-mono">{{ selectedLead.email || '—' }}</span>
             </div>
             <div class="info-row">
               <span class="k">Form Submitted:</span>
-              <span class="v text-muted">{{ selectedLead.submitted }}</span>
+              <span class="v text-muted">{{ selectedLead.submitted || '—' }}</span>
             </div>
           </div>
         </div>
@@ -298,8 +298,8 @@ export default {
       const qualifiedRate = total ? Math.round((hotCount / total) * 100) + '%' : '0%';
       const closedCount = list.filter(l => (l.stage || '').toLowerCase().includes('closed') || (l.stage || '').toLowerCase().includes('contract')).length;
       return [
-        { label: 'Leads Ingested (30d)', value: total.toLocaleString(), change: total ? 'Active' : '0 leads', icon: 'facebook' },
-        { label: 'Avg Cost Per Lead (CPL)', value: '$0.00', change: '0% efficiency', icon: 'dollar' },
+        { label: 'Leads Received', value: total.toLocaleString(), change: total ? 'Active' : '0 leads', icon: 'facebook' },
+        { label: 'Avg Cost Per Lead (CPL)', value: '—', change: 'needs Meta ad spend', icon: 'dollar' },
         { label: 'Qualified Motivation Rate', value: qualifiedRate, change: `${hotCount} Hot/Warm`, icon: 'trendingUp' },
         { label: 'Contracts Executed', value: `${closedCount} Deals`, change: '$0 projected', icon: 'badgeDollar' }
       ];

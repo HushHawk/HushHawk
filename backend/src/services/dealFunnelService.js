@@ -5,6 +5,7 @@
  */
 
 import crypto from 'crypto';
+import { closingSteps } from './closingSteps.js';
 import { pool } from '../store/pgClient.js';
 import { db } from '../store/database.js';
 
@@ -136,7 +137,9 @@ export class DealFunnelService {
      * Map database row to standard funnel deal entity
      */
     static mapRow(row) {
+        const base = { milestoneIndex: Number(row.milestone_index), buyer: row.buyer, titleAgency: row.title_agency, closingDate: row.closing_date, buyerPof: row.buyer_pof };
         return {
+            steps: Object.fromEntries(closingSteps(base, row.history).milestones.map(s => [s.key, s.completed])),
             id: row.id,
             code: row.code,
             milestoneIndex: Number(row.milestone_index),
@@ -177,7 +180,8 @@ export class DealFunnelService {
         let deals = [];
         try {
             const res = await pool.query(`
-                SELECT df.*, p.address_line1, p.city, p.postal_code, p.assessed_value, p.legal_description
+                SELECT df.*, p.address_line1, p.city, p.postal_code, p.assessed_value, p.legal_description,
+                    EXISTS (SELECT 1 FROM crm.cash_buyers b WHERE b.pof_verified AND lower(trim(b.full_name)) = lower(trim(df.buyer))) AS buyer_pof
                 FROM crm.deal_funnel df
                 LEFT JOIN core.properties p ON df.property_id = p.property_id
                 ORDER BY df.milestone_index ASC, df.updated_at DESC

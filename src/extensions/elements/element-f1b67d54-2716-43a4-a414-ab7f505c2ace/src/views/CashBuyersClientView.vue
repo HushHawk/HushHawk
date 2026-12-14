@@ -195,7 +195,7 @@ export default {
 .cb-crit { display: flex; gap: 6px; align-items: flex-start; color: #1d5ead; } .cb-crit span { color: #13213a; font-size: 12.5px; } .cb-crit small { display: block; color: #4a5a75; font-size: 11.5px; }
 .cb-date { font-size: 12px; } .cb-date b { display: block; font-size: 12px; } .cb-date small { display: block; color: #5b6b86; }
 .cb-acts { display: grid; grid-template-columns: repeat(3, 30px); gap: 4px; width: max-content; } .cb-acts .cx-btn { white-space: nowrap; justify-content: center; padding: 5px 0; } .cb-acts > :first-child { grid-column: 1 / -1; padding: 5px 8px; }
-.cb-who { min-width: 0; } .cb-who > div { min-width: 0; } .cb-who small { display: block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cb-acts .dis { opacity: .4; pointer-events: none; }
+.cb-who { min-width: 0; } .cb-who > div { min-width: 0; } .cb-left .cx-table th, .cb-left .cx-table td { padding-left: 6px; padding-right: 6px; } .cb-left .cx-table th { white-space: normal; } .cb-who small { display: block; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cb-acts .dis { opacity: .4; pointer-events: none; }
 .cb-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; color: #4a5a75; font-size: 12.5px; }
 .cb-pages { display: flex; gap: 6px; align-items: center; } .cb-pages b { display: grid; place-items: center; width: 28px; height: 26px; border-radius: 7px; background: linear-gradient(180deg, #f3d27c, #d6a446); color: #1b1408; }
 .cb-foot-btns { margin-left: auto; display: flex; gap: 6px; }

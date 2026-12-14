@@ -749,7 +749,7 @@ test('Podio email feed items keep the full body and links, and an older cut-off 
     const html = `<p>${'Deal details. '.repeat(40)}</p><p><a href="https://photos.test/p?utm=1&amp;x=2">View property photos</a></p><a href="javascript:alert(1)">bad</a>`;
     const field = (label, value) => ({ label, values: [{ value }] });
     const item = { item_id: itemId, app_item_id: itemId, title: 'Link Test', created_on: new Date().toISOString(),
-        fields: [field('Mode', { text: 'Inbound' }), field('Type', { text: 'Email' }), field('From Email', email), field('Caller Name', 'Link Test'), field('Email Subject', 'Off-market deal'), field('Email Body', html)] };
+        fields: [field('Mode', { text: 'Inbound' }), field('Type', { text: 'Email' }), field('From Email', email), field('From Phone', '+13865550100'), field('Caller Name', 'Link Test'), field('Email Subject', 'Off-market deal'), field('Email Body', html)] };
     const originalFetch = globalThis.fetch, originalAuth = PodioService.authenticateApp;
     PodioService.authenticateApp = async () => ({ access_token: 'test' });
     item.file_count = 1;
@@ -765,6 +765,8 @@ test('Podio email feed items keep the full body and links, and an older cut-off 
         assert.ok(msg, 'the email was saved');
         assert.ok(msg.content.length > 400, 'the body is not cut at 180 characters');
         assert.deepEqual(msg.links, [{ text: 'View property photos', url: 'https://photos.test/p?utm=1&x=2' }]);
+        const { rows: [emailThread] } = await pool.query('SELECT contact_phone FROM core.conversation_desk_threads WHERE id = $1', [msg.thread_id]);
+        assert.equal(emailThread.contact_phone, null, 'our own line on a logged email is not stored as the sender\'s number');
         const { rows: [withFiles] } = await pool.query('SELECT attachments FROM core.conversation_desk_messages WHERE id = $1', [`msg-podio-${itemId}`]);
         assert.deepEqual(withFiles.attachments, [{ fileId: 555, name: 'deal.pdf', mimetype: 'application/pdf', size: 12345 }], 'files on the Podio item are recorded');
         await pool.query("UPDATE core.conversation_desk_messages SET content = 'Subject: Old — cut off', links = NULL WHERE id = $1", [`msg-podio-${itemId}`]);
@@ -1142,6 +1144,12 @@ test('contract milestones stay ticked until the deal moves, and moves are record
     assert.equal(c.insurance.completed, true);
     await pool.query("UPDATE crm.deal_funnel SET buyer = 'Ready Buyer', closing_date = current_date + 10 WHERE id = $1", [deal.body.id]);
     assert.equal((await contract()).readyToClose, false, 'proof of funds is still open');
+    // every page reads the same steps: a tick in Contracts shows in Acquisitions and on the Dashboard
+    const funnelDeal = (await asJson(await json('GET', '/deal-funnel'))).body.milestones.flatMap(m => m.deals).find(d => d.id === deal.body.id);
+    assert.deepEqual([funnelDeal.steps.emd, funnelDeal.steps.pof], [true, false]);
+    const dash = (await asJson(await json('GET', '/dashboard/overview'))).body.deals.rows.find(d => d.id === deal.body.id);
+    assert.equal(dash.steps.find(x => x.name === 'Earnest').done, true);
+    assert.equal(dash.status, 'In Escrow');
     assert.equal((await tick({ stepKey: 'pof', completed: true })).status, 200);
     assert.equal((await contract()).readyToClose, true);
 

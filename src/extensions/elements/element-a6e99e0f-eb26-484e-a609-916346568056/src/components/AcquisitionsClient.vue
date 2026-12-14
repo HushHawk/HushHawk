@@ -136,7 +136,7 @@ export default {
   computed: {
     items() {
       const d = this.deals.map(x => ({ id: x.id, kind: 'deal', code: x.code, address: x.address || 'No address', city: x.city, state: x.state, zip: x.zip, seller: x.seller, phone: x.phone !== '—' ? x.phone : '', email: x.email,
-        price: Number(x.buyPrice) || 0, arv: Number(x.arv) || 0, repairs: Number(x.repairs) || 0, fee: Number(x.fee) || 0, ms: x.milestoneIndex, closingDate: x.closingDate, history: x.history || [], notes: x.notes, propertyId: x.propertyId, created: x.created_at }));
+        price: Number(x.buyPrice) || 0, arv: Number(x.arv) || 0, repairs: Number(x.repairs) || 0, fee: Number(x.fee) || 0, ms: x.milestoneIndex, steps: x.steps || {}, closingDate: x.closingDate, history: x.history || [], notes: x.notes, propertyId: x.propertyId, created: x.created_at }));
       const l = this.leads.filter(x => ACTIVE_LEAD.includes(x.status)).map(x => ({ id: 'lead-' + x.id, leadId: x.id, kind: 'lead', address: x.address || x.name || 'Seller lead', city: x.city, zip: x.zip, seller: x.name, phone: x.phone, email: x.email,
         price: Number(x.offer || x.askingPrice) || 0, arv: Number(x.arv) || 0, repairs: Number(x.repairs) || 0, fee: 0, status: x.status, history: [], created: x.createdAt }));
       return [...d, ...l];
@@ -177,11 +177,11 @@ export default {
     },
     insured() { const h = ((this.sel && this.sel.history) || []).filter(x => x.action === 'MILESTONE_TOGGLE' && x.stepKey === 'insurance'); return Boolean(h.length && h[h.length - 1].completed); },
     checklist() {
-      const s = this.sel, ms = s && s.kind === 'deal' ? s.ms : -1, due = s && s.closingDate ? this.day(s.closingDate) : '—';
+      const s = this.sel, ms = s && s.kind === 'deal' ? s.ms : -1, st = (ms >= 4 && s.steps) || {}, due = s && s.closingDate ? this.day(s.closingDate) : '—';
       const row = (item, done, active, owner) => ({ item, done, owner, due, status: done ? 'Completed' : active ? 'In Progress' : 'Pending', cls: done ? 'green' : active ? 'blue' : 'gray' });
-      return [row('Purchase Contract', ms >= 4, ms === 3, 'Acquisitions'), row('Title Search / Commitment', ms >= 5, ms === 4, 'Title'), row('Earnest Money Deposit', ms >= 6, ms === 5, 'Title'),
-        row('Inspection & Rehab Scope', !!(s && s.repairs) && ms >= 4, ms === 4, 'Field Team'), row('Title Cleared', ms >= 7, ms === 6, 'Title'), { ...row('Insurance', this.insured, ms >= 4, 'Acquisitions'), tick: ms >= 4 && ms < 11 }, row('Buyer / Proof of Funds', ms >= 9, ms === 8, 'Dispositions'),
-        row('Assignment', ms >= 10, ms === 9, 'Dispositions'), row('Closing & Funding', ms >= 11, ms === 10, 'Title')];
+      return [row('Purchase Contract', ms >= 4, ms === 3, 'Acquisitions'), row('Title Opened', !!st.title_opened || !!st.title_search, ms === 4, 'Title'), row('Earnest Money Deposit', !!st.emd, ms >= 4, 'Title'),
+        row('Inspection & Rehab Scope', !!(s && s.repairs) && ms >= 4, ms === 4, 'Field Team'), row('Title Search / Commitment', !!st.title_search, ms >= 5, 'Title'), { ...row('Insurance', this.insured, ms >= 4, 'Acquisitions'), tick: ms >= 4 && ms < 11 }, row('Buyer / Proof of Funds', !!st.pof, ms >= 8, 'Dispositions'),
+        row('Assignment', !!st.assignment, ms === 9, 'Dispositions'), row('Closing & Funding', ms >= 11, ms === 10, 'Title')];
     },
     ddPct() { const c = this.checklist; return Math.round((c.filter(x => x.done).length / c.length) * 100); }
   },

@@ -190,7 +190,7 @@
                   <td class="col-phone contact-cell">
                     <span class="phone-text font-mono">
                       <span class="mini-icon" v-html="icons.phone"></span>
-                      {{ member.phone || '+13866273499' }}
+                      {{ member.phone || 'No phone' }}
                     </span>
                   </td>
 
@@ -301,7 +301,7 @@
               </div>
               <div class="profile-details">
                 <strong>{{ selectedMember.name }}</strong>
-                <p class="phone-link"><span v-html="icons.phone"></span> {{ selectedMember.phone || '+13866273499' }}</p>
+                <p class="phone-link"><span v-html="icons.phone"></span> {{ selectedMember.phone || 'No phone' }}</p>
                 <p><span v-html="icons.mail"></span> {{ selectedMember.email }}</p>
                 <div class="profile-badges">
                   <span class="badge-tag gold">{{ selectedMember.roleName || selectedMember.role }}</span>

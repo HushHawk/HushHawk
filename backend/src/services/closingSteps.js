@@ -35,6 +35,12 @@ export function tickedSteps(history) {
     }, {});
 }
 
+/** How far a deal has really got: its stage, or further when the earnest money or title step was ticked by hand. */
+export function reachedStage(deal, history) {
+    const m = Number(deal.milestoneIndex), done = key => closingSteps(deal, history).milestones.find(s => s.key === key).completed;
+    return m < 4 || m >= 7 ? m : done('emd') ? Math.max(m, 6) : m;
+}
+
 export function closingSteps(deal, history) {
     const ticks = tickedSteps(history), hasBuyer = Boolean(deal.buyer && deal.buyer !== '—'), closed = deal.milestoneIndex >= 11;
     const build = s => {

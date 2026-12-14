@@ -128,7 +128,7 @@ export default {
     kpis() {
       return [
         { label: 'Total Leads', value: this.metricRaw('Total Seller Leads') ?? '—', icon: 'users' },
-        { label: 'Qualified', value: this.leads.filter(l => l.leadKind === 'SELLER').length || (this.loaded ? 0 : '—'), icon: 'checkCircle' },
+        { label: 'Confirmed Sellers', value: this.leads.filter(l => l.leadKind === 'SELLER').length || (this.loaded ? 0 : '—'), icon: 'checkCircle' },
         { label: 'Appointments', value: this.metricRaw('Appointments Set') ?? '—', icon: 'calendar' },
         { label: 'Contracts', value: this.metricRaw('Under Contract') ?? '—', icon: 'handshake' },
         { label: 'Closed Deals', value: '—', icon: 'bank' },

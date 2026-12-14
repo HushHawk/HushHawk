@@ -7,7 +7,7 @@
         <label class="an-f"><HhIcon name="calendar" /> Date Range<select v-model="range" class="cx-input"><option value="ytd">Year to date</option><option value="12">Last 12 months</option><option value="6">Last 6 months</option><option value="3">Last 3 months</option></select></label>
         <label class="an-f"><HhIcon name="landmark" /> County<select v-model="county" class="cx-input"><option value="">All Counties</option><option v-for="c in countyNames" :key="c">{{ c }}</option></select></label>
         <label class="an-f"><HhIcon name="mapPin" /> Market<select v-model="market" class="cx-input"><option value="">All Markets</option><option v-for="m in markets" :key="m">{{ m }}</option></select></label>
-        <label class="an-toggle"><input v-model="realOnly" type="checkbox" /> Hide system / auto senders</label>
+        <label class="an-toggle" title="Hides business, team and automated contacts"><input v-model="realOnly" type="checkbox" /> Sellers only</label>
         <button class="cx-btn" @click="exportCsv"><HhIcon name="download" /> Export</button>
       </div>
     </div>
@@ -108,7 +108,7 @@ export default {
   data: () => ({ allLeads: [], tasks: [], allDeals: [], funnel: [], kp: {}, range: 'ytd', market: '', county: '', areaBy: 'county', monthView: 'goal', realOnly: true, pillars: [], goalNote: '', expenses: [], allExpenses: [], expErr: '', ef: null, expBusy: false, goal: Number(localStorage.getItem('hh_annual_goal')) || 0, goalInput: Number(localStorage.getItem('hh_annual_goal')) || null, colors: ['#1d5ead', '#d6a446', '#1d9a55', '#7d55d8', '#d9473f', '#0f9bb5'] }),
   computed: {
     rangeMonths() { return this.range === 'ytd' ? new Date().getMonth() + 1 : Number(this.range); },
-    leads() { const from = new Date(); from.setMonth(from.getMonth() - this.rangeMonths + 1, 1); from.setHours(0, 0, 0, 0); return this.allLeads.filter(l => (!this.realOnly || l.leadKind !== 'AUTOMATED') && (!this.market || l.city === this.market) && (!this.county || this.cty(l.county) === this.county) && (!l.date || new Date(l.date + 'T00:00:00') >= from)); },
+    leads() { const from = new Date(); from.setMonth(from.getMonth() - this.rangeMonths + 1, 1); from.setHours(0, 0, 0, 0); return this.allLeads.filter(l => (!this.realOnly || !l.leadKind || ['SELLER', 'NEEDS_REVIEW'].includes(l.leadKind)) && (!this.market || l.city === this.market) && (!this.county || this.cty(l.county) === this.county) && (!l.date || new Date(l.date + 'T00:00:00') >= from)); },
     isUC() { return l => /contract|closed|won/i.test(l.status); },
     kpis() {
       const proj = this.openDeals.reduce((a, d) => a + (Number(d.fee) || 0), 0), rev = this.revYtd, exp = this.expTotal, total = rev + proj, noExp = !!this.expErr;
