@@ -11,7 +11,7 @@
     </div>
 
     <div class="cm-kpis">
-      <button v-for="k in kpis" :key="k.label" class="cm-kpi" :class="{ hi: k.hi, on: k.status && f.status === k.status }" @click="k.go ? go(k.go) : (f.status = k.status || '')"><span class="cm-kpi-ico"><HhIcon :name="k.icon" :size="24" /></span><div><span>{{ k.label }}</span><strong>{{ k.value }}</strong></div></button>
+      <button v-for="k in kpis" :key="k.label" class="cm-kpi" :class="{ hi: k.hi, on: k.status ? f.status === k.status : k.only && only === k.only }" @click="pickKpi(k)"><span class="cm-kpi-ico"><HhIcon :name="k.icon" :size="24" /></span><div><span>{{ k.label }}</span><strong>{{ k.value }}</strong></div></button>
     </div>
 
     <div class="cx-panel cm-bar">
@@ -163,7 +163,7 @@ export default {
   data: () => ({
     shared: false,
     threads: [], tasks: [], leads: [], settings: null, loaded: false, classic: false, syncing: false, busy: false,
-    q: '', f: { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }, local: {}, me: '', ai: null, aiBusy: false, aiErr: '', audits: [], page: 1, per: 8,
+    only: '', q: '', f: { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }, local: {}, me: '', ai: null, aiBusy: false, aiErr: '', audits: [], page: 1, per: 8,
     sel: null, tl: 'all', msgKey: '', draft: '', sending: false, feedback: '', sendErr: false, sendOk: false,
     quickReplies: [{ label: 'Ask for a call', text: 'Hi {name} — thanks for reaching out. When is a good time for a quick call today?' }, { label: 'Check in', text: 'Hi {name} — following up on our last conversation. Are you still considering selling?' }, { label: 'Offer by email', text: 'Hi {name} — I can send over a written offer. What is the best email for it?' }]
   }),
@@ -192,9 +192,9 @@ export default {
     kpis() {
       const T = this.threads;
       return [{ label: 'Unread', icon: 'mail', value: T.filter(t => t.unread).length, status: 'Unread' },
-        { label: 'Missed Calls', icon: 'phone', value: T.filter(t => t.type === 'Calls' && /missed|no answer|voicemail/i.test(t.lastMessage || '')).length },
+        { label: 'Missed Calls', icon: 'phone', value: T.filter(t => t.type === 'Calls' && /missed|no answer|voicemail/i.test(t.lastMessage || '')).length, only: 'missed' },
         { label: 'Awaiting Our Reply', icon: 'message', value: T.filter(t => this.statusOf(t).label === 'Awaiting reply').length, status: 'Awaiting reply' },
-        { label: this.me ? 'Assigned to Me' : 'Assigned', icon: 'users', value: T.filter(t => this.ownerOf(t) && (!this.me || this.ownerOf(t).toLowerCase() === this.me.toLowerCase())).length },
+        { label: this.me ? 'Assigned to Me' : 'Assigned', icon: 'users', value: T.filter(t => this.ownerOf(t) && (!this.me || this.ownerOf(t).toLowerCase() === this.me.toLowerCase())).length, only: 'mine' },
         { label: 'Follow-ups Due Today', icon: 'calendar', value: this.dueToday, go: '/follow-ups', hi: true }];
     },
     filtered() {
@@ -202,6 +202,7 @@ export default {
       return this.threads.filter(t => (!q || [t.contact, t.email, t.phone, t.address, t.lastMessage].join(' ').toLowerCase().includes(q))
         && (!f.channel || t.type === f.channel) && (!f.property || (f.property === 'linked' ? !!t.address : !t.address))
         && (!f.owner || this.ownerOf(t) === f.owner) && (!f.status || this.statusOf(t).label === f.status) && (f.status || !['Snoozed', 'Completed'].includes(this.statusOf(t).label))
+        && (this.only !== 'missed' || (t.type === 'Calls' && /missed|no answer|voicemail/i.test(t.lastMessage || ''))) && (this.only !== 'mine' || (this.ownerOf(t) && (!this.me || this.ownerOf(t).toLowerCase() === this.me.toLowerCase())))
         && (!f.dept || this.deptOf(t) === f.dept) && (!f.pri || (f.pri === 'high') === this.isHigh(t)));
     },
     pages() { return Math.max(1, Math.ceil(this.filtered.length / this.per)); },
@@ -213,7 +214,7 @@ export default {
     },
     allMsgs() {
       const out = [];
-      this.related.forEach(t => (t.messages || []).forEach((m, i) => out.push({ ...m, text: String(m.text || ''), key: t.id + ':' + i, kind: this.kind(t), icon: this.chanIcon(t), cls: this.chanClass(t), outgoing: m.outgoing || m.sender === 'rep' })));
+      this.related.forEach(t => (t.messages || []).forEach((m, i) => out.push({ ...m, text: this.plain(m.text), key: t.id + ':' + i, kind: this.kind(t), icon: this.chanIcon(t), cls: this.chanClass(t), outgoing: m.outgoing || m.sender === 'rep' })));
       return out.reverse();
     },
     tlTabs() {
@@ -245,16 +246,27 @@ export default {
       const [c, t, s, l] = await Promise.all([J('/api/v1/communications'), J('/api/v1/tasks'), J('/api/v1/settings'), J('/api/v1/seller-leads')]);
       this.threads = (c && c.threads) || []; this.tasks = (t && t.tasks) || []; this.settings = s; this.leads = (l && l.leads) || []; this.loaded = true;
       if (this.sel) this.sel = this.threads.find(x => x.id === this.sel.id) || null;
-      if (!this.sel && this.threads.length) this.pick(this.threads[0], true);
+      // Links from other pages open one conversation (?thread=) or one channel (?channel=).
+      if (!this.linked) {
+        this.linked = true;
+        const link = new URLSearchParams(window.location.search), ch = link.get('channel'), hit = this.threads.find(x => String(x.id) === link.get('thread'));
+        if (ch && this.channelNames.includes(ch)) this.f.channel = ch;
+        if (hit) { this.pick(hit); this.$nextTick(() => { this.page = Math.max(1, Math.floor(this.filtered.indexOf(hit) / this.per) + 1); if (window.innerWidth <= 1600) this.$el.querySelector('.cm-detail')?.scrollIntoView({ block: 'start' }); }); }
+      }
+      if (!this.sel && this.threads.length) this.pick(this.filtered[0] || this.threads[0], true);
     },
-    resetFilters() { this.f = { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }; this.q = ''; },
+    resetFilters() { this.f = { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }; this.q = ''; this.only = ''; },
+    // The number tiles filter the inbox; pressing the same one again clears it.
+    pickKpi(k) { if (k.go) { this.go(k.go); return; } const same = k.only && this.only === k.only; this.only = same ? '' : k.only || ''; this.f.status = k.status && this.f.status !== k.status ? k.status : ''; this.page = 1; },
     pick(t, auto) { this.ai = null; this.aiErr = ''; this.sel = t; this.tl = 'all'; this.msgKey = ''; this.feedback = ''; this.draft = ''; if (!auto) t.unread = false; },
     lead(t) { if (!t) return null; return this.leadIndex.get(String(t.email || '').toLowerCase()) || this.leadIndex.get(digits(t.phone)) || null; },
     kind(t) { return t.type === 'Calls' ? 'Call' : t.type === 'SMS' || t.type === 'Text' ? 'Text' : t.type === 'Podio' ? 'Podio' : 'Email'; },
     chanIcon(t) { return { Call: 'phone', Text: 'message', Podio: 'database', Email: 'mail' }[this.kind(t)]; },
     chanClass(t) { return 'k-' + this.kind(t).toLowerCase(); },
     subject(t) { const m = /Subject:\s*([^—\n]+)/.exec(t.lastMessage || ''); return m ? m[1].trim() : this.kind(t); },
-    preview(t) { return String(t.lastMessage || '').replace(/Subject:\s*[^—\n]+—?\s*/, '').slice(0, 80); },
+    // Call notes arrive from the phone system as HTML.
+    plain(v) { const s = String(v || ''); if (!/<\/?[a-z][^>]*>/i.test(s)) return s; return new DOMParser().parseFromString(s.replace(/<br\s*\/?>|<\/(p|div|li)>/gi, '\n'), 'text/html').body.textContent.trim(); },
+    preview(t) { return this.plain(t.lastMessage).replace(/Subject:\s*[^—\n]+—?\s*/, '').slice(0, 80); },
     statusOf(t) {
       const last = (t.messages || [])[(t.messages || []).length - 1], st = this.local[t.id] || {};
       if (st.done && st.done >= this.lastAt(t)) return { label: 'Completed', cls: 'gray' };

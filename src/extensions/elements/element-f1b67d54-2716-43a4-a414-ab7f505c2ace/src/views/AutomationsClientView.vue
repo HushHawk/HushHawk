@@ -57,7 +57,7 @@
         </div>
         <label class="cx-field">Workflow name<input v-model="f.name" placeholder="e.g. BatchLeads lead → call task" /></label>
         <label class="cx-field">Description<input v-model="f.description" placeholder="Optional" /></label>
-        <div class="au-btns"><button class="cx-btn" @click="newFlow()"><HhIcon name="plus" /> Clear</button><button class="cx-btn" :disabled="busy || !(edit && edit.rule_id)" :title="edit && edit.rule_id ? 'Run this saved workflow once now' : 'Save the workflow first, then test it'" @click="runNow(edit)"><HhIcon name="play" /> Test Run</button><button class="cx-btn gold" :disabled="!f.name.trim() || busy" @click="save"><HhIcon name="checkCircle" /> {{ edit && edit.rule_id ? 'Save Changes' : 'Activate Workflow' }}</button></div>
+        <div class="au-btns"><button class="cx-btn" @click="newFlow()"><HhIcon name="plus" /> Clear</button><button class="cx-btn" :disabled="busy || !(edit && edit.rule_id)" :title="edit && edit.rule_id ? 'Run this saved workflow once now' : 'Save the workflow first, then test it'" @click="runNow(edit)"><HhIcon name="play" /> Test Run</button><button class="cx-btn gold" :title="f.name.trim() ? '' : 'Give the workflow a name first'" :disabled="!f.name.trim() || busy" @click="save"><HhIcon name="checkCircle" /> {{ edit && edit.rule_id ? 'Save Changes' : 'Activate Workflow' }}</button></div>
         <p v-if="notice" class="au-notice">{{ notice }}</p>
       </div>
 

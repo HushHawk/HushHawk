@@ -1,80 +1,17 @@
 <template>
-  <div class="vault-workspace">
-    <!-- Top Stats Row -->
-    <div class="vault-stats-row">
-      <div class="vstat-card">
-        <div class="vstat-icon gold-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
-          </svg>
-        </div>
-        <div class="vstat-info">
-          <span class="vstat-label">Total Vault Files</span>
-          <strong class="vstat-val font-mono">{{ totalFilesCount }}</strong>
-          <small class="vstat-sub text-gold">Institutional Vault</small>
-        </div>
-      </div>
+  <div class="cx-page vault-workspace">
+    <div class="cx-panel vault-title">
+      <span class="cx-ico"><HhIcon name="folder" /></span>
+      <div class="vault-title-text"><h1>Media &amp; File Vault</h1><p>Store photos and documents privately, and link them to any property.</p></div>
+      <button type="button" class="cx-btn gold" @click="triggerFileInput"><HhIcon name="upload" /> Upload Files</button>
+    </div>
 
-      <div class="vstat-card">
-        <div class="vstat-icon cyan-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
-            <circle cx="12" cy="13" r="4"/>
-          </svg>
-        </div>
-        <div class="vstat-info">
-          <span class="vstat-label">Stored Photos</span>
-          <strong class="vstat-val font-mono">{{ totalPhotosCount }}</strong>
-          <small class="vstat-sub text-cyan">High-Res Field Media</small>
-        </div>
-      </div>
-
-      <div class="vstat-card">
-        <div class="vstat-icon purple-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-            <polyline points="14 2 14 8 20 8"/>
-            <line x1="16" y1="13" x2="8" y2="13"/>
-            <line x1="16" y1="17" x2="8" y2="17"/>
-            <polyline points="10 9 9 9 8 9"/>
-          </svg>
-        </div>
-        <div class="vstat-info">
-          <span class="vstat-label">Documents &amp; Contracts</span>
-          <strong class="vstat-val font-mono">{{ totalDocsCount }}</strong>
-          <small class="vstat-sub text-purple">Title, Deeds &amp; PDFs</small>
-        </div>
-      </div>
-
-      <div class="vstat-card">
-        <div class="vstat-icon emerald-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-            <polyline points="9 22 9 12 15 12 15 22"/>
-          </svg>
-        </div>
-        <div class="vstat-info">
-          <span class="vstat-label">Linked to Properties</span>
-          <strong class="vstat-val font-mono">{{ linkedFilesCount }}</strong>
-          <small class="vstat-sub text-emerald">Active Portfolio Media</small>
-        </div>
-      </div>
-
-      <div class="vstat-card">
-        <div class="vstat-icon amber-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="2" y="2" width="20" height="8" rx="2" ry="2"/>
-            <rect x="2" y="14" width="20" height="8" rx="2" ry="2"/>
-            <line x1="6" y1="6" x2="6.01" y2="6"/>
-            <line x1="6" y1="18" x2="6.01" y2="18"/>
-          </svg>
-        </div>
-        <div class="vstat-info">
-          <span class="vstat-label">S3 Vault Storage</span>
-          <strong class="vstat-val font-mono">{{ totalStorageFormatted }}</strong>
-          <small class="vstat-sub text-amber">Encrypted private storage</small>
-        </div>
-      </div>
+    <div class="cx-panel cx-kpis vault-kpis">
+      <div class="cx-kpi"><span class="cx-kpi-ico"><HhIcon name="folder" /></span><div><strong>{{ totalFilesCount }}</strong><span>Total Files</span></div></div>
+      <div class="cx-kpi"><span class="cx-kpi-ico"><HhIcon name="image" /></span><div><strong>{{ totalPhotosCount }}</strong><span>Stored Photos</span></div></div>
+      <div class="cx-kpi"><span class="cx-kpi-ico"><HhIcon name="file" /></span><div><strong>{{ totalDocsCount }}</strong><span>Documents &amp; Contracts</span></div></div>
+      <div class="cx-kpi"><span class="cx-kpi-ico"><HhIcon name="home" /></span><div><strong>{{ linkedFilesCount }}</strong><span>Linked to Properties</span></div></div>
+      <div class="cx-kpi"><span class="cx-kpi-ico"><HhIcon name="lock" /></span><div><strong>{{ totalStorageFormatted }}</strong><span>Private Storage Used</span></div></div>
     </div>
 
     <!-- Drag & Drop Uploader Section -->
@@ -669,6 +606,7 @@
           <div class="vm-field">
             <label>Photo / Document Tag:</label>
             <select v-model="targetAssignTag" class="vm-select">
+              <option v-if="targetAssignTag && !['Exterior','Interior','Roof/Structure','Aerial/Drone','Floor Plan/Blueprint','Title/Deed','Inspection Report','Rehab Estimate','General'].includes(targetAssignTag)" :value="targetAssignTag">{{ targetAssignTag }}</option>
               <option value="Exterior">Exterior / Front Elevation</option>
               <option value="Interior">Interior / Living &amp; Kitchen</option>
               <option value="Roof/Structure">Roof, Foundation &amp; Structure</option>
@@ -1420,71 +1358,14 @@ export default {
 
 <style scoped>
 .vault-workspace {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
   color: #f8fafc;
-  font-family: inherit;
-  padding-bottom: 40px;
 }
-
-/* 1. Stats Row */
-.vault-stats-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 16px;
-}
-.vstat-card {
-  background: #0f172a;
-  border: 1px solid rgba(212, 175, 55, 0.2);
-  border-radius: 8px;
-  padding: 16px 20px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
-  transition: transform 0.2s ease, border-color 0.2s ease;
-}
-.vstat-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(212, 175, 55, 0.45);
-}
-.vstat-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(15, 23, 42, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-.gold-icon { color: #d4af37; border-color: rgba(212, 175, 55, 0.3); }
-.cyan-icon { color: #38bdf8; border-color: rgba(56, 189, 248, 0.3); }
-.purple-icon { color: #c084fc; border-color: rgba(192, 132, 252, 0.3); }
-.emerald-icon { color: #34d399; border-color: rgba(52, 211, 153, 0.3); }
-.amber-icon { color: #fbbf24; border-color: rgba(251, 191, 36, 0.3); }
-
-.vstat-info {
-  display: flex;
-  flex-direction: column;
-}
-.vstat-label {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #94a3b8;
-}
-.vstat-val {
-  font-size: 22px;
-  font-weight: 700;
-  color: #f8fafc;
-  line-height: 1.2;
-}
-.vstat-sub {
-  font-size: 10px;
-  margin-top: 2px;
-}
+.vault-title { display: flex; align-items: center; gap: 14px; }
+.vault-title .cx-ico { flex: none; color: #f1c75b; font-size: 34px; line-height: 1; }
+.vault-title-text { flex: 1; min-width: 0; }
+.vault-title h1 { margin: 0; font-size: 26px; font-weight: 800; color: #fff; }
+.vault-title p { margin: 2px 0 0; font-size: 14px; color: #dbe5f5; }
+.vault-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: 12px; }
 
 /* 2. Upload Panel */
 .vault-upload-panel {
@@ -2876,6 +2757,51 @@ export default {
 .text-right { text-align: right; }
 .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+
+.prop-search-input-wrap, .prop-search-input-wrap .vm-input { width: 100%; box-sizing: border-box; }
+.vault-table td.truncate { max-width: 130px; }
+.vault-table th { white-space: nowrap; }
+.vault-table td:nth-child(4), .vault-table td:nth-child(6) { white-space: nowrap; }
+.tai-name { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-asset-preview { flex: none; }
+@media (max-width: 1400px) { .vault-table :is(th, td):nth-child(5) { display: none; } .vault-table th, .vault-table td { padding: 12px 8px; } .tai-name { max-width: 165px; } }
+.table-asset-info { min-width: 0; }
+:root:not(.ww-app-theme-dark) .vault-table .tai-name { color: #14233d !important; }
+/* Panels match the other HushHawk pages. */
+.vault-upload-panel, .vault-explorer-header, .vault-asset-card, .vault-list-layout {
+  background: linear-gradient(180deg, rgba(13, 31, 63, .96), rgba(6, 17, 38, .98)); border: 1px solid rgba(64, 140, 230, .45); border-radius: 12px;
+}
+.vault-upload-panel { padding: 14px 16px; box-shadow: none; }
+.vault-dropzone { padding: 22px 16px; }
+.dropzone-meta { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 8px; }
+.vault-explorer-header { gap: 12px; }
+.explorer-tabs { max-width: 100%; }
+.exp-tab-btn { flex: none; white-space: nowrap; border: 1px solid transparent; }
+.explorer-controls { flex: 1 1 520px; flex-wrap: wrap; }
+.explorer-controls > * { height: 36px; box-sizing: border-box; flex: none; }
+.explorer-controls > .vault-search-box { flex: 1 1 200px; min-width: 0; }
+.vault-search-box input { width: 100%; min-width: 0; }
+.vault-search-box svg { flex: none; }
+.btn-preview-mode-toggle { white-space: nowrap; }
+.btn-refresh-vault { display: inline-flex; align-items: center; justify-content: center; width: 36px; padding: 0; }
+.vault-grid-layout { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+.card-actions-bar { display: grid; grid-template-columns: 1fr auto auto 34px; }
+.btn-card-action { justify-content: center; min-height: 32px; white-space: nowrap; border-radius: 7px; }
+.btn-card-action svg { flex: none; }
+@media (max-width: 1000px) {
+  .vault-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .vault-kpis > :nth-child(4) { border-left-color: transparent; }
+}
+@media (max-width: 640px) {
+  .vault-title { flex-wrap: wrap; }
+  .vault-title .cx-btn { width: 100%; }
+  .vault-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .upload-panel-header { flex-wrap: wrap; gap: 10px; }
+  .explorer-controls { flex-basis: 100%; }
+  .explorer-controls > .vault-search-box { flex-basis: 100%; }
+  .explorer-controls > .vault-filter-select { flex: 1 1 40%; min-width: 0; height: 42px; }
+  .vault-grid-layout { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (max-width: 768px) {
   .pm-body {

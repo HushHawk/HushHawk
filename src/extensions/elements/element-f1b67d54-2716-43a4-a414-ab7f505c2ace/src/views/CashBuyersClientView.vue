@@ -74,7 +74,7 @@
           <button class="cx-btn sm block" @click="go('/document-center')"><HhIcon name="eye" /> Preview Package</button>
         </div>
         <div class="cb-step"><h4><i>4</i> Send &amp; Track</h4>
-          <div class="cb-send"><button class="cx-btn green" :disabled="!deal || !picked.length || busy" @click="sendSms"><HhIcon name="message" /> Send via SMS</button><button class="cx-btn blue" :disabled="!deal || !picked.length || busy" @click="sendEmail"><HhIcon name="mail" /> Send via Email</button></div>
+          <div class="cb-send"><button class="cx-btn green" :disabled="!deal || !picked.length || busy" :title="!deal ? 'Choose a deal first' : !picked.length ? 'Tick at least one buyer first' : ''" @click="sendSms"><HhIcon name="message" /> Send via SMS</button><button class="cx-btn blue" :disabled="!deal || !picked.length || busy" :title="!deal ? 'Choose a deal first' : !picked.length ? 'Tick at least one buyer first' : ''" @click="sendEmail"><HhIcon name="mail" /> Send via Email</button></div>
           <p v-if="notice" class="cb-notice">{{ notice }}</p>
           <div class="cb-track"><b><HhIcon name="barChart" /> Delivery Tracking</b><ul><li><HhIcon name="checkCircle" class="cx-up" /> Deal emails sent: <b>{{ sentCount }}</b></li><li><HhIcon name="clock" /> Last sent: <b>{{ lastSent ? dt(lastSent) : 'Not sent yet' }}</b></li><li><HhIcon name="tag" /> Responses (offers on this deal): <b>{{ deal ? (deal.offers || []).length : 0 }}</b></li></ul><small class="cx-muted">Opens and clicks are tracked once the email service's event webhook is connected.</small></div>
         </div>

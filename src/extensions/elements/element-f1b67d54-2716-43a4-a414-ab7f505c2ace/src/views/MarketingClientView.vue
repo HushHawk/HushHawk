@@ -55,7 +55,7 @@
           </div>
           <div class="cx-panel">
             <div class="cx-head"><span class="cx-ico"><HhIcon name="target" /></span><div><h3>Tracking &amp; Attribution</h3></div></div>
-            <ul class="cx-list"><li><HhIcon name="checkCircle" class="cx-up" /> Lead source on every seller lead</li><li><HhIcon name="checkCircle" class="cx-up" /> Unique UTM link per campaign <button class="cx-btn sm" :disabled="!campaigns.length" @click="copyUtm">Copy link</button></li><li><HhIcon name="checkCircle" class="cx-up" /> QR codes on mailers (scan tracking)</li><li><HhIcon name="checkCircle" class="cx-up" /> CrownKey ID per property &amp; deal</li></ul>
+            <ul class="cx-list"><li><HhIcon name="checkCircle" class="cx-up" /> Lead source on every seller lead</li><li><HhIcon name="checkCircle" class="cx-up" /> Unique UTM link per campaign <button class="cx-btn sm" :disabled="!campaigns.length" :title="campaigns.length ? '' : 'Create a campaign first'" @click="copyUtm">Copy link</button></li><li><HhIcon name="checkCircle" class="cx-up" /> QR codes on mailers (scan tracking)</li><li><HhIcon name="checkCircle" class="cx-up" /> CrownKey ID per property &amp; deal</li></ul>
             <button class="cx-btn sm" @click="go('/direct-mail')"><HhIcon name="scan" /> Mail &amp; QR Tracking</button>
           </div>
         </div>
@@ -69,7 +69,7 @@
         <div class="mk-step" :class="{ ok: w.budget }"><i>4</i><div><b>Schedule &amp; Budget</b><div class="mk-two"><input v-model="w.start" type="date" class="cx-input" /><input v-model.number="w.budget" type="number" class="cx-input" placeholder="Budget ($)" /></div></div></div>
         <div class="mk-step" :class="{ ok: w.consent }"><i>5</i><div><b>Consent &amp; Compliance</b><label class="mk-consent"><input type="checkbox" v-model="w.consent" /> TCPA consent, opt-out and DNC rules confirmed for this audience.</label></div></div>
         <div class="mk-step" :class="{ ok: canLaunch }"><i>6</i><div><b>Review &amp; Launch</b><small>{{ canLaunch ? 'Ready to launch.' : 'Complete steps 2–5.' }}</small></div></div>
-        <button class="cx-btn gold block mk-launch" :disabled="!canLaunch || busy" @click="launch"><HhIcon name="zap" /> Launch Campaign Now</button>
+        <button class="cx-btn gold block mk-launch" :disabled="!canLaunch || busy" :title="canLaunch ? '' : 'Finish the campaign steps above first'" @click="launch"><HhIcon name="zap" /> Launch Campaign Now</button>
         <p v-if="notice" class="mk-notice">{{ notice }}</p>
       </div>
     </div>

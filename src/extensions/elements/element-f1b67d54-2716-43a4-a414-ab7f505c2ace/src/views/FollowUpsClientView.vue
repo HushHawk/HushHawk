@@ -57,7 +57,7 @@
           </form>
           <div class="fu-acts">
             <a class="cx-btn gold" :class="{ dis: !sel.phone }" :href="sel.phone ? 'tel:' + sel.phone : undefined" @click.prevent="dialPhone(sel.phone)"><HhIcon name="phone" /> Call</a>
-            <button class="cx-btn gold" :disabled="!sel.phone || busy" @click="sendText"><HhIcon name="message" /> Text</button>
+            <button class="cx-btn gold" :disabled="!sel.phone || busy" :title="sel.phone ? '' : 'No phone number on file'" @click="sendText"><HhIcon name="message" /> Text</button>
             <a class="cx-btn gold" :class="{ dis: !sel.email }" :href="sel.email ? 'mailto:' + sel.email : undefined"><HhIcon name="mail" /> Email</a>
             <button class="cx-btn gold" :disabled="sel.kind === 'reply' || busy" @click="reschedule"><HhIcon name="calendar" /> Reschedule</button>
             <button class="cx-btn gold" :disabled="sel.kind === 'reply' || busy" @click="complete"><HhIcon name="checkCircle" /> Complete</button>

@@ -71,7 +71,7 @@
       <div class="cx-panel"><div class="cx-head"><span class="cx-ico"><HhIcon name="settings" /></span><div><h3>Automated Task Rules</h3></div><div class="cx-head-right"><span class="cx-chip green">{{ automations.length }} rules</span></div></div>
         <div class="tk-rules"><span v-for="(r, i) in rules" :key="i"><HhIcon :name="r.i" /><b>{{ r.t }}</b><small>{{ r.s }}</small></span></div></div>
       <div class="cx-panel"><div class="cx-head"><span class="cx-ico"><HhIcon name="barChart" /></span><div><h3>Task Reports &amp; Insights</h3></div></div>
-        <div class="tk-reports"><button class="cx-btn" @click="go('/team')"><HhIcon name="users" /> Team Performance</button><button class="cx-btn" @click="fStatus = 'open'; fPri = ''"><HhIcon name="clock" /> Task Aging</button><button class="cx-btn" @click="view = 'company'"><HhIcon name="pieChart" /> Department Breakdown</button><button class="cx-btn" @click="exportCsv"><HhIcon name="download" /> Task History (CSV)</button></div></div>
+        <div class="tk-reports"><button class="cx-btn" @click="go('/team')"><HhIcon name="users" /> Team Performance</button><button class="cx-btn" title="Shows the overdue tasks, oldest first" @click="showAging"><HhIcon name="clock" /> Task Aging</button><button class="cx-btn" @click="view = 'company'"><HhIcon name="pieChart" /> Department Breakdown</button><button class="cx-btn" @click="exportCsv"><HhIcon name="download" /> Task History (CSV)</button></div></div>
     </div>
   </div>
 </template>
@@ -114,6 +114,7 @@ export default {
     await this.load();
   },
   methods: {
+    showAging() { this.view = 'all'; this.q = this.fCat = this.fWho = this.fPri = ''; this.fStatus = 'open'; this.fDue = 'over'; this.page = 1; this.$el.querySelector('.tk-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
     async load() {
       const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
       const [t, c, a] = await Promise.all([J('/api/v1/tasks'), J('/api/v1/calendar'), J('/api/v1/automations')]);

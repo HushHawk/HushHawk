@@ -1550,6 +1550,7 @@ apiRouter.get('/seller-leads', async (req, res) => {
                 email: l.person?.primary_email || '',
                 source: sourceName,
                 lead_source: l.first_source_code,
+                sourceDetail: l.source_detail || '',
                 leadSourceBadge: sourceName,
                 status: SELLER_STATUS[l.status] || l.status,
                 date: l.created_at ? new Date(l.created_at).toISOString().split('T')[0] : '',
@@ -5713,6 +5714,7 @@ apiRouter.get('/settings', async (req, res) => {
         res.json({
             general: { entityName: '', titleCompany: '', titleEmail: '', primaryCounty: '', ein: '', ...(stored.general || {}) },
             underwriting: { maoDiscount: null, minSpread: null, defaultEmd: null, inspectionDays: null, requireProofOfFunds: false, ...(stored.underwriting || {}) },
+            platformLinks: stored.platformLinks || {},
             security: {
                 s3Bucket: s3Config.bucket, s3Region: s3Config.region, s3Encryption: s3Config.encryption, s3Status: s3Config.status
             },
@@ -5728,7 +5730,25 @@ apiRouter.get('/settings', async (req, res) => {
 apiRouter.post('/settings', async (req, res) => {
     try {
         const entries = SETTINGS_SECTIONS.filter(k => req.body && typeof req.body[k] === 'object' && req.body[k] !== null);
-        if (!entries.length) return res.status(400).json({ error: 'Provide general and/or underwriting settings.' });
+        // Links to the company's own pages (Facebook, Yelp…). Only the named platforms change; an empty link removes one.
+        const links = req.body?.platformLinks;
+        const changes = links && typeof links === 'object' && !Array.isArray(links) ? Object.entries(links) : [];
+        for (const [name, url] of changes) {
+            if (!name || name.length > 60 || typeof url !== 'string' || url.length > 500) return res.status(400).json({ error: 'That page link is not valid.' });
+            if (url) {
+                let parsed = null;
+                try { parsed = new URL(url); } catch { /* reported below */ }
+                if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) return res.status(400).json({ error: 'Enter a full web address that starts with https://' });
+            }
+        }
+        if (!entries.length && !changes.length) return res.status(400).json({ error: 'Provide general and/or underwriting settings.' });
+        if (changes.length) {
+            const set = Object.fromEntries(changes.filter(([, url]) => url)), removed = changes.filter(([, url]) => !url).map(([name]) => name);
+            await pool.query(
+                `INSERT INTO ops.app_settings (key, value, updated_by, updated_at) VALUES ('platformLinks', $1, $2, now())
+                 ON CONFLICT (key) DO UPDATE SET value = (coalesce(ops.app_settings.value, '{}'::jsonb) || EXCLUDED.value) - $3::text[], updated_by = EXCLUDED.updated_by, updated_at = now()`,
+                [JSON.stringify(set), actorName(req), removed]);
+        }
         for (const key of entries) {
             await pool.query(
                 `INSERT INTO ops.app_settings (key, value, updated_by, updated_at) VALUES ($1, $2, $3, now())
@@ -5736,7 +5756,7 @@ apiRouter.post('/settings', async (req, res) => {
                 [key, JSON.stringify(req.body[key]), actorName(req)]
             );
         }
-        res.json({ ok: true, saved: entries });
+        res.json({ ok: true, saved: changes.length ? [...entries, 'platformLinks'] : entries });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }

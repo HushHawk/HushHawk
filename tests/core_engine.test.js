@@ -1305,3 +1305,25 @@ test('direct mail: target filters, saved lists, A/B letters, coverage, and callb
         Mail.templateStore.load = originalLoad;
     }
 });
+
+test('platform center: page links save one at a time, bad links are refused, and a lead keeps the platform it came from', async () => {
+    const links = async () => (await asJson(await json('GET', '/settings'))).body.platformLinks;
+    const save = body => json('POST', '/settings', { platformLinks: body }).then(asJson);
+    try {
+        assert.equal((await save({ Yelp: 'https://biz.yelp.com/ours' })).status, 200);
+        assert.equal((await save({ BBB: 'https://www.bbb.org/ours' })).status, 200);
+        assert.deepEqual(await links(), { Yelp: 'https://biz.yelp.com/ours', BBB: 'https://www.bbb.org/ours' });
+        for (const bad of ['javascript:alert(1)', 'not a link', 5]) assert.equal((await save({ Yelp: bad })).status, 400);
+        assert.equal((await save({ Yelp: '' })).status, 200);
+        assert.deepEqual(await links(), { BBB: 'https://www.bbb.org/ours' });
+        // Platforms with a lead source of their own use it; the others are saved as "Other" with the platform name.
+        for (const [sourceCode, sourceDetail] of [['FB', 'Facebook'], ['IG', 'Instagram'], ['YT', 'YouTube'], ['TT', 'TikTok'], ['LI', 'LinkedIn'], ['X', 'X'], ['SNAP', 'Snapchat'], ['PINT', 'Pinterest'], ['REDDIT', 'Reddit'], ['NEXT', 'Nextdoor'], ['QUORA', 'Quora'], ['THREADS', 'Threads'], ['PPC', 'Google'], ['DISCORD', 'Discord'], ['TELEGRAM', 'Telegram'], ['WHATSAPP', 'WhatsApp'], ['EML', 'Email'], ['SMS', 'SMS'], ['WEB', 'Website Chat'], ['OTHER', 'Yelp']]) {
+            const made = await asJson(await json('POST', '/leads', { name: `${run} ${sourceDetail}`, sourceCode, sourceDetail }));
+            assert.equal(made.status, 201, `${sourceDetail}: ${JSON.stringify(made.body)}`);
+            const row = (await asJson(await json('GET', '/seller-leads'))).body.leads.find(l => l.id === made.body.id);
+            assert.deepEqual([row.lead_source, row.sourceDetail], [sourceCode, sourceDetail]);
+        }
+    } finally {
+        await pool.query("DELETE FROM ops.app_settings WHERE key = 'platformLinks'");
+    }
+});
