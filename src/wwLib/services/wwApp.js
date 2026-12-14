@@ -100,6 +100,12 @@ export default {
             return;
         }
 
+        // Inside the workspace shell, pages switch in place and the router does not follow, so let the shell do it.
+        if (typeof route === 'string' && !options.openInNewTab && !Object.keys(query || {}).length && !options.hash) {
+            const path = `/${route.replace(/^\/+|\/+$/g, '')}`;
+            if (wwLib.getFrontWindow().__hhShellNavigate?.(path)) return;
+        }
+
         //Add leading '/'
         if (route && typeof route === 'string' && !route.startsWith('/')) {
             route = `/${route}`;

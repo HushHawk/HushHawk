@@ -343,6 +343,13 @@ const SECTION_TITLES = {
   'settings': 'System Settings & Integrations | HushHawk'
 };
 
+// Pages this shell can show.
+const SHELL_SECTIONS = [
+  'properties', 'vault', 'dispositions', 'cash-buyers', 'marketing', 'county-data', 'skip-tracing', 'contracts', 'follow-ups',
+  'analytics', 'team', 'settings', 'communications', 'tasks', 'calendar', 'contacts', 'automations', 'facebook-leads',
+  'direct-mail', 'deal-analyzer', 'hawkai', 'digital-intelligence', 'video-meetings', 'document-center'
+];
+
 export default {
   name: 'HushHawkMasterShell',
   components: {
@@ -488,7 +495,7 @@ export default {
 
       // 1. Browser path detection (takes precedence over default content props)
       if (typeof window !== 'undefined' && window.location) {
-        const path = window.location.pathname.toLowerCase().replace(/\/$/, '');
+        const path = (window.__hhRoutePath || window.location.pathname).toLowerCase().replace(/\/$/, '');
         if (path.includes('hawkai')) return 'hawkai';
         if (path.includes('digital-intelligence')) return 'digital-intelligence';
         if (path.includes('video-meetings')) return 'video-meetings';
@@ -677,13 +684,6 @@ export default {
     // The page loader sets its own title after the shell mounts; set ours again once it has.
     setTimeout(() => this.updateDocumentTitle(this.selectedSection || this.activeSectionKey), 1200);
     if (typeof window !== 'undefined') {
-      window.addEventListener('popstate', () => {
-        const pathSec = window.location.pathname.replace(/^\//, '');
-        if (pathSec) {
-          this.selectedSection = pathSec;
-          this.updateDocumentTitle(pathSec);
-        }
-      });
       if ('scrollRestoration' in window.history) {
         window.history.scrollRestoration = 'manual';
       }
@@ -743,23 +743,23 @@ export default {
     if (typeof window !== 'undefined') {
       window.addEventListener('hushhawk-toast', this.toastListener);
       window.showHushHawkToast = (title, message, type) => this.showToast(title, message, type);
-      this.popstateListener = (e) => {
-        if (e.state && e.state.section) {
-          this.selectedSection = e.state.section;
-        } else if (typeof window !== 'undefined' && window.location) {
-          const path = window.location.pathname.toLowerCase().replace(/\/$/, '').replace(/^\//, '');
-          const validSections = [
-            'properties', 'vault', 'dispositions', 'cash-buyers', 'marketing', 'county-data',
-            'skip-tracing', 'contracts', 'follow-ups', 'analytics',
-            'team', 'settings', 'communications', 'tasks', 'calendar',
-            'contacts', 'automations', 'facebook-leads', 'direct-mail', 'deal-analyzer',
-            'hawkai', 'digital-intelligence', 'video-meetings', 'document-center'
-          ];
-          if (validSections.includes(path)) {
-            this.selectedSection = path;
-          }
-        }
+      // Keep the page shown in step with the address, for back/forward and for links that use the app router.
+      const showSection = path => {
+        const section = String(path || '').toLowerCase().replace(/^\/|\/$/g, '');
+        if (!SHELL_SECTIONS.includes(section)) return;
+        this.selectedSection = section;
+        this.updateDocumentTitle(section);
       };
+      this.popstateListener = () => showSection(window.location.pathname);
+      this.routeListener = e => showSection(e.detail?.path);
+      window.addEventListener('hushhawk-route', this.routeListener);
+      // Links inside these pages switch here directly, the same way the menu does.
+      this.shellNavigate = path => {
+        if (!SHELL_SECTIONS.includes(String(path).replace(/^\//, ''))) return false;
+        this.handleNav(path);
+        return true;
+      };
+      window.__hhShellNavigate = this.shellNavigate;
       window.addEventListener('popstate', this.popstateListener);
     }
   },
@@ -772,6 +772,8 @@ export default {
     if (typeof window !== 'undefined') {
       if (this.toastListener) window.removeEventListener('hushhawk-toast', this.toastListener);
       if (this.popstateListener) window.removeEventListener('popstate', this.popstateListener);
+      if (this.routeListener) window.removeEventListener('hushhawk-route', this.routeListener);
+      if (window.__hhShellNavigate === this.shellNavigate) window.__hhShellNavigate = null;
     }
   },
   methods: {
@@ -794,14 +796,7 @@ export default {
       this.isQuickAddOpen = false;
       this.navOpen = false;
       const section = path.replace(/^\//, '');
-      const validSections = [
-        'properties', 'vault', 'dispositions', 'cash-buyers', 'marketing', 'county-data',
-        'skip-tracing', 'contracts', 'follow-ups', 'analytics',
-        'team', 'settings', 'communications', 'tasks', 'calendar',
-        'contacts', 'automations', 'facebook-leads', 'direct-mail', 'deal-analyzer',
-            'hawkai', 'digital-intelligence', 'video-meetings', 'document-center'
-      ];
-      if (validSections.includes(section)) {
+      if (SHELL_SECTIONS.includes(section)) {
         if (e) e.preventDefault();
         if (typeof window !== 'undefined' && /[?&]classic=1/.test(window.location.search)) { window.location.assign(path); return; } // leaves the classic view
         this.selectedSection = section;
