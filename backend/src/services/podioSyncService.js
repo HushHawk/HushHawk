@@ -415,11 +415,15 @@ export class PodioSyncService {
                     const statusObj = fMap['Status'];
                     const statusText = (typeof statusObj === 'object' ? statusObj?.text : statusObj) || 'Unknown';
 
-                    const callerName = fMap['Caller Name'] || it.title || 'Unknown contact';
+                    let callerName = fMap['Caller Name'] || it.title || 'Unknown contact';
                     const contactPhone = fMap[isInbound ? 'From Phone' : 'To Phone'];
                     const contactEmail = fMap[isInbound ? 'From Email' : 'To Email'];
-                    const phone = typeof contactPhone === 'string' ? contactPhone.trim() || null : null;
+                    // Podio fills the phone boxes of a logged email with our own line, not the sender's number, so an email never supplies a phone.
+                    const isEmail = typeText.toLowerCase().includes('email') && !typeText.toLowerCase().includes('call');
+                    const phone = !isEmail && typeof contactPhone === 'string' ? contactPhone.trim() || null : null;
                     const email = typeof contactEmail === 'string' ? contactEmail.trim() || null : null;
+                    // On an email we sent, the caller name is our own address; the conversation is with the person it went to.
+                    if (isEmail && !isInbound && email && String(callerName).includes('@')) callerName = email;
 
                     const textMessage = fMap['Text Message'];
                     const callSummary = fMap['Call Summary'];
@@ -481,7 +485,7 @@ export class PodioSyncService {
                                 WHEN EXCLUDED.last_message_at >= core.conversation_desk_threads.last_message_at
                                 THEN EXCLUDED.last_message_preview ELSE core.conversation_desk_threads.last_message_preview END,
                             last_message_at = GREATEST(core.conversation_desk_threads.last_message_at, EXCLUDED.last_message_at),
-                            contact_phone = COALESCE(EXCLUDED.contact_phone, core.conversation_desk_threads.contact_phone),
+                            contact_phone = CASE WHEN EXCLUDED.platform_id = 'email' THEN core.conversation_desk_threads.contact_phone ELSE COALESCE(EXCLUDED.contact_phone, core.conversation_desk_threads.contact_phone) END,
                             contact_email = COALESCE(EXCLUDED.contact_email, core.conversation_desk_threads.contact_email),
                             updated_at = NOW()
                     `, [

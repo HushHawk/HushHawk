@@ -143,7 +143,7 @@ export default {
     pageRows() { return this.list.slice((this.page - 1) * 5, this.page * 5); },
     verified() { return this.buyers.filter(b => b.pofVerified).length; },
     withBuyer() { return this.deals.filter(d => d.buyer && d.buyer !== '—'); },
-    deposits() { return this.deals.filter(d => d.milestoneIndex >= 4 && d.milestoneIndex < 6); },
+    deposits() { return this.deals.filter(d => d.milestoneIndex >= 4 && d.milestoneIndex < 11 && !(d.steps && d.steps.emd)); },
     closings() { const n = Date.now(); return this.deals.filter(d => d.closingDate && new Date(d.closingDate) >= n - 864e5 && new Date(d.closingDate) <= n + 30 * 864e5); },
     buyerTypes() { return [...new Set(this.buyers.map(b => b.types).filter(Boolean))]; },
     matched() {

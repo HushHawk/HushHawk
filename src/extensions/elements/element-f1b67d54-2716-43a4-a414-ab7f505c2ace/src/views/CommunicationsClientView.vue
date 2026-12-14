@@ -38,7 +38,7 @@
         </div>
         <div class="cx-table-wrap">
           <table class="cx-table light cm-table">
-            <colgroup><col style="width:34px"><col style="width:20%"><col style="width:18%"><col><col style="width:92px"><col style="width:64px"><col style="width:66px"><col style="width:124px"></colgroup>
+            <colgroup><col style="width:34px"><col style="width:20%"><col style="width:18%"><col><col style="width:118px"><col style="width:58px"><col style="width:66px"><col style="width:124px"></colgroup>
             <thead><tr><th></th><th>Contact</th><th>Property</th><th>Last message</th><th>Last</th><th title="Assigned to">Owner</th><th title="How long the contact has been waiting for our reply, or how fast we last replied. Over 24 hours is red.">SLA</th><th>Status</th></tr></thead>
             <tbody>
               <tr v-for="t in pageRows" :key="t.id" :class="{ on: sel && sel.id === t.id, unread: t.unread }" @click="pick(t)">
@@ -46,7 +46,7 @@
                 <td><b>{{ t.contact || 'Unknown' }}</b><small v-if="t.phone && t.phone !== t.contact">{{ t.phone }}</small></td>
                 <td><span v-if="t.address">{{ t.address }}</span><span v-else class="cx-muted">—</span></td>
                 <td><b class="cm-subj">{{ subject(t) }}</b><small>{{ preview(t) }}</small></td>
-                <td>{{ t.time || '—' }}</td>
+                <td>{{ whenOf(lastAt(t), t.time) }}</td>
                 <td><span v-if="lead(t) && lead(t).assignee" class="cm-av" :title="lead(t).assignee">{{ initials(lead(t).assignee) }}</span><span v-else class="cx-muted">—</span></td>
                 <td><b v-if="sla(t)" class="cm-sla" :class="sla(t).cls" :title="sla(t).title">{{ sla(t).text }}</b><span v-else class="cx-muted">—</span></td>
                 <td><span class="cx-chip" :class="statusOf(t).cls">{{ statusOf(t).label }}</span></td>
@@ -102,7 +102,7 @@
                 <li v-for="(m, i) in timeline" :key="m.key" :class="{ on: msgKey === m.key }" @click="msgKey = m.key">
                   <span class="cm-chan" :class="m.cls"><HhIcon :name="m.icon" /></span>
                   <div><b>{{ m.kind }} — {{ m.outgoing ? 'Sent' : 'Received' }}</b><small>{{ m.text.slice(0, 90) }}{{ m.text.length > 90 ? '…' : '' }}</small></div>
-                  <em>{{ m.time }}</em>
+                  <em>{{ whenOf(m.at, m.time) }}</em>
                   <i v-if="i < timeline.length - 1"></i>
                 </li>
                 <li v-if="!timeline.length" class="cx-muted">No {{ tl === 'all' ? '' : tl.toLowerCase() + ' ' }}messages with this contact.</li>
@@ -110,7 +110,7 @@
             </div>
             <div class="cx-panel light cm-read">
               <template v-if="msg">
-                <div class="cm-read-head"><b><HhIcon :name="msg.icon" /> {{ msg.kind }} — {{ msg.outgoing ? 'Sent' : 'Received' }}</b><small>{{ msg.time }}</small></div>
+                <div class="cm-read-head"><b><HhIcon :name="msg.icon" /> {{ msg.kind }} — {{ msg.outgoing ? 'Sent' : 'Received' }}</b><small>{{ whenOf(msg.at, msg.time) }}</small></div>
                 <p class="cm-from"><span>From:</span> {{ msg.name || (msg.outgoing ? 'HushHawk' : sel.contact) }}</p>
                 <div class="cm-body">{{ msg.text }}</div>
                 <div v-if="msg.attachments && msg.attachments.length" class="cm-att"><a v-for="(a, i) in msg.attachments" :key="i" :href="a.url || a" target="_blank" rel="noopener"><HhIcon name="paperclip" /> {{ a.name || 'Attachment ' + (i + 1) }}</a></div>
@@ -275,6 +275,8 @@ export default {
       const min = Math.max(0, Math.round((answered - at(ms[i])) / 6e4)), text = min < 60 ? min + 'm' : min < 2880 ? Math.floor(min / 60) + 'h' + (min < 600 && min % 60 ? ' ' + (min % 60) + 'm' : '') : Math.floor(min / 1440) + 'd';
       return { text, cls: min > 1440 ? 'late' : min > 240 ? 'slow' : 'ok', title: waiting ? 'Waiting for our reply for ' + text : 'We replied in ' + text };
     },
+    // Today shows the time, anything older shows its date too.
+    whenOf(at, time) { const d = at ? new Date(at) : null; if (!d || Number.isNaN(d.getTime())) return time || '—'; return d.toDateString() === new Date().toDateString() ? time || '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }) + (time ? ', ' + time : ''); },
     isHigh(t) { const a = this.lastAt(t); return this.statusOf(t).label === 'Awaiting reply' && !!a && Date.now() - a > 864e5; },
     isVm(m) { return m.kind === 'Call' && /voicemail|voice mail/i.test(m.text); },
     ownerOf(t) { const st = this.local[t.id]; return (st && st.owner) || (this.lead(t) && this.lead(t).assignee) || ''; },

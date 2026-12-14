@@ -15,7 +15,7 @@ import { ESign, Ocr, CalendarSync, Zoom, integrationCapabilities } from '../serv
 import { LeadImportService } from '../services/leadImportService.js';
 import { StorageService } from '../services/storageService.js';
 import { DirectMailTrackerService } from '../services/directMailTrackerService.js';
-import { closingSteps, stepKeyOf, isFixedStep, stepNeedsBuyer } from '../services/closingSteps.js';
+import { closingSteps, stepKeyOf, isFixedStep, stepNeedsBuyer, reachedStage } from '../services/closingSteps.js';
 import * as InHouseMail from '../services/inHouseMailService.js';
 import { SmrtPhoneService } from '../services/smrtPhoneService.js';
 import { DealFunnelService } from '../services/dealFunnelService.js';
@@ -5271,7 +5271,7 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
     try {
         const [props, deals, leads, followUps, threads, events, radar] = await Promise.all([
             pool.query(`SELECT count(*)::int AS total, coalesce(sum(assessed_value), 0) AS value FROM core.properties`),
-            pool.query(`SELECT id, code, address, city, state, milestone_index, closing_date, created_at, coalesce(days_in_stage, 0) AS days_in_stage
+            pool.query(`SELECT id, code, address, city, state, milestone_index, closing_date, created_at, coalesce(days_in_stage, 0) AS days_in_stage, buyer, title_agency, inspection_date, history
                         FROM crm.deal_funnel ORDER BY milestone_index DESC, created_at DESC`),
             pool.query(`SELECT l.lead_id, l.status, l.created_at, l.first_source_code, coalesce(s.source_name, l.first_source_code, 'Unknown') AS source,
                                pe.full_name, pe.primary_phone, pe.primary_email, p.address_line1, p.city,
@@ -5290,7 +5290,12 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
                         WHERE e.verification_status IN ('CONFIRMED', 'POSSIBLE') GROUP BY p.property_id, p.address_line1, p.city, c.county_name
                         ORDER BY count(DISTINCT e.pillar_code) DESC, max(coalesce(e.event_date::timestamptz, e.created_at)) DESC LIMIT 50`)
         ]);
-        const D = deals.rows; const now = Date.now();
+        const now = Date.now();
+        // Steps ticked in Contracts count here too, so this page and Contracts always agree.
+        const D = deals.rows.map(d => {
+            const deal = { milestoneIndex: d.milestone_index, buyer: d.buyer, titleAgency: d.title_agency, closingDate: d.closing_date };
+            return { ...d, milestone_index: reachedStage(deal, d.history), done: Object.fromEntries(closingSteps(deal, d.history).milestones.map(s => [s.key, s.completed])) };
+        });
         const in30 = d => d.closing_date && new Date(d.closing_date).getTime() - now <= 30 * 86400000 && new Date(d.closing_date).getTime() >= now - 86400000;
         const open = D.filter(d => d.milestone_index < 11);
         const contractStage = D.filter(d => d.milestone_index >= 4 && d.milestone_index < 6);
@@ -5299,7 +5304,7 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
         const closingSoon = open.filter(in30);
         const stalled = open.filter(d => d.milestone_index >= 4 && Number(d.days_in_stage) >= 14);
         const stageOf = m => m >= 11 ? 'Closed' : m >= 8 ? 'In Title' : m >= 6 ? 'In Escrow' : m >= 4 ? 'Under Contract' : 'Pipeline';
-        const steps = m => [{ name: 'Contract', done: m >= 4 }, { name: 'Earnest', done: m >= 6 }, { name: 'Inspection', done: m >= 7 }, { name: 'Title', done: m >= 9 }, { name: 'Closing', done: m >= 11 }];
+        const steps = d => [{ name: 'Contract', done: d.milestone_index >= 4 }, { name: 'Earnest', done: d.done.emd }, { name: 'Inspection', done: d.milestone_index >= 7 || Boolean(d.inspection_date && new Date(d.inspection_date).getTime() < now) }, { name: 'Title', done: d.done.title_search }, { name: 'Closing', done: d.milestone_index >= 11 }];
 
         // Work these first: newest sellers, most signals first. Priority is a plain rule, shown so the team can trust it.
         const nextAction = src => /mail|email/i.test(src) ? 'Reply' : /sms|text/i.test(src) ? 'Send Text' : /call|phone|voice/i.test(src) ? 'Return Call' : /direct mail|mail/i.test(src) ? 'Send Offer' : 'Contact Now';
@@ -5328,7 +5333,7 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
             deals: {
                 counts: { inEscrow: escrow.length, inTitle: title.length, underContract: contractStage.length, closingSoon: closingSoon.length, stalled: stalled.length },
                 rows: open.filter(d => d.milestone_index >= 4).slice(0, 12).map(d => ({ id: d.id, address: d.address, city: `${d.city || ''}${d.state ? ', ' + d.state : ''}`,
-                    status: stageOf(d.milestone_index), steps: steps(d.milestone_index), targetClose: d.closing_date }))
+                    status: stageOf(d.milestone_index), steps: steps(d), targetClose: d.closing_date }))
             },
             messages: {
                 email: platform('email'), text: platform('podio'), calls: platform('smrtphone'),

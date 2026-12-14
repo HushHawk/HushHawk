@@ -107,7 +107,7 @@ export default {
     templateOptions() { const c = this.w.channel; return c === 'SMS' ? ['Seller intro text', 'Follow-up text', 'Offer ready text'] : c === 'Direct Mail' ? ['Yellow letter', 'Postcard – cash offer', 'Probate letter'] : ['Homeowner options – V1', 'Cash offer intro', 'Follow-up #2', 'Final notice']; },
     totalSpend() { return this.campaigns.reduce((a, c) => a + (Number(c.spend) || 0), 0); },
     totalLeads() { return this.channelStats.reduce((a, s) => a + (s.leads || 0), 0); },
-    totalContracts() { return this.channelStats.reduce((a, s) => a + (s.contracts || 0), 0); },
+    totalContracts() { return (this.funnel[3] || {}).value || 0; },
     funnel() { return (this.analytics && this.analytics.funnel) || []; },
     reachFunnel() { const r = this.analytics && this.analytics.reached; return r == null ? this.funnel : [{ label: 'Campaign Reached', value: r, t: 'Letters and postcards mailed, plus people called, texted or emailed' }, ...this.funnel]; },
     kpis() {

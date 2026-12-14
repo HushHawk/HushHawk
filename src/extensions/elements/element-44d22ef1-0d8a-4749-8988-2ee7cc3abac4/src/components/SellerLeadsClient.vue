@@ -123,10 +123,10 @@ export default {
     activity() {
       const t = this.sellerThread; if (!t) return [];
       const kind = m => (t.type === 'Email' ? 'Emails' : /call/i.test(t.type || '') ? 'Calls' : 'Texts');
-      return (t.messages || []).slice(-8).reverse().map(m => ({ icon: t.type === 'Email' ? 'mail' : 'message', title: (m.outgoing ? 'Sent' : 'Received') + ' – ' + (t.type || 'Message'), text: String(m.text || '').slice(0, 110), at: m.sentAt || m.time, kind: kind(m) }))
+      return (t.messages || []).slice(-8).reverse().map(m => ({ icon: t.type === 'Email' ? 'mail' : 'message', title: (m.outgoing ? 'Sent' : 'Received') + ' – ' + (t.type || 'Message'), text: String(m.text || '').slice(0, 110), at: m.at || m.sentAt || m.time, kind: kind(m) }))
         .filter(a => this.actTab === 'All Activity' || a.kind === this.actTab);
     },
-    lastContact() { const t = this.sellerThread; return t ? `${t.time || ''} (${t.type || 'Message'})` : 'No contact yet'; },
+    lastContact() { const t = this.sellerThread, m = t && (t.messages || [])[(t.messages || []).length - 1]; return t ? `${this.whenOf(m && m.at, t.time)} (${t.type || 'Message'})` : 'No contact yet'; },
     sellerTasks() { const l = this.sel; if (!l) return []; const phone = String(l.phone || '').replace(/\D/g, '').slice(-10); return this.followUps.filter(f => (phone && String(f.phone).replace(/\D/g, '').slice(-10) === phone) || (l.name && f.seller === l.name)).map(f => ({ id: f.id, title: f.notes || `Follow up with ${f.seller}`, due: f.dueDate || (f.dueUrgency === 'urgent' ? 'Overdue' : '') })); },
     nextTask() { return this.sellerTasks[0] || null; },
     prob() {
@@ -155,6 +155,8 @@ export default {
   watch: { q() { this.page = 1; } },
   async mounted() { await this.load(); },
   methods: {
+    // Today shows the time, anything older shows its date too.
+    whenOf(at, time) { const d = at ? new Date(at) : null; if (!d || Number.isNaN(d.getTime())) return time || ''; return d.toDateString() === new Date().toDateString() ? time || '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + (time ? ', ' + time : ''); },
     dialPhone(phone) { if (phone) dial(phone); },
     async load() {
       const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
