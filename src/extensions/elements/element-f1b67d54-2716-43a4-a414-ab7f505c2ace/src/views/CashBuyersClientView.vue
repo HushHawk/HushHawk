@@ -26,7 +26,7 @@
 
         <div class="cb-filters">
           <label><HhIcon name="mapPin" /><select v-model="f.loc"><option value="">Location: All</option><option v-for="l in locations" :key="l">{{ l }}</option></select></label>
-          <label><HhIcon name="home" /><select v-model="f.type"><option value="">Property Type: All</option><option v-for="t in types" :key="t">{{ t }}</option></select></label>
+          <label><HhIcon name="home" /><select v-model="f.type"><option value="">Property Type: All</option><option v-for="t in types" :key="t.label" :value="t.label">{{ t.label }} ({{ t.n }})</option></select></label>
           <label><HhIcon name="coins" /><input v-model.number="f.price" type="number" placeholder="Fits price ($)" /></label>
           <label title="Read from the buyer's property types and notes"><HhIcon name="target" /><select v-model="f.strat"><option value="">Strategy: All</option><option v-for="s in strategies" :key="s.k" :value="s.k">{{ s.k }} ({{ s.n }})</option></select></label>
           <label><HhIcon name="activity" /><select v-model="f.act"><option value="">Buying Activity: All</option><option value="closed">Closed with us</option><option value="chosen">Chosen on a deal</option><option value="none">No deals yet</option></select></label>
@@ -84,6 +84,7 @@
 </template>
 
 <script>
+import { PROPERTY_TYPES, typesInText } from './propertyTypes.js';
 import { onLive } from '../live.js';
 import { dial } from '../dial.js';
 const STRATEGIES = [['Fix & Flip', /flip|rehab|reno|fixer/i], ['Buy & Hold', /hold|rental|landlord|cash ?flow|section ?8/i], ['BRRRR', /brrr/i], ['Wholesale', /wholesal|assign/i], ['Land / Builder', /\bland\b|\blots?\b|vacant|builder|develop|teardown/i], ['Multifamily', /multi|duplex|triplex|quad|apartment/i], ['Short-Term Rental', /airbnb|short[- ]term|str\b/i]];
@@ -107,11 +108,11 @@ export default {
     vip() { return this.buyers.filter(b => b.pofVerified && this.hist(b).closed > 0); },
     locations() { return [...new Set(this.buyers.map(b => b.location).filter(Boolean))]; },
     strategies() { return [...STRATEGIES.map(([k]) => ({ k, n: this.buyers.filter(b => strategiesOf(b).includes(k)).length })), { k: 'Not stated', n: this.buyers.filter(b => !strategiesOf(b).length).length }].filter(s => s.n); },
-    types() { return [...new Set(this.buyers.map(b => b.types).filter(Boolean))]; },
+    types() { return PROPERTY_TYPES.map(t => ({ label: t.label, n: this.buyers.filter(b => typesInText(b.types).includes(t.label)).length })); },
     filtered() {
       const q = this.q.trim().toLowerCase(), f = this.f;
       return (this.tab === 'match' ? this.matches : this.buyers).filter(b => (!q || [b.name, b.company, b.email, b.phone, b.location, b.types, b.notes, (b.zips || []).join(' ')].join(' ').toLowerCase().includes(q))
-        && (!f.loc || b.location === f.loc) && (!f.type || b.types === f.type) && (!f.strat || (f.strat === 'Not stated' ? !strategiesOf(b).length : strategiesOf(b).includes(f.strat))) && (f.pof === '' || String(+!!b.pofVerified) === f.pof)
+        && (!f.loc || b.location === f.loc) && (!f.type || typesInText(b.types).includes(f.type)) && (!f.strat || (f.strat === 'Not stated' ? !strategiesOf(b).length : strategiesOf(b).includes(f.strat))) && (f.pof === '' || String(+!!b.pofVerified) === f.pof)
         && (!f.act || (f.act === 'closed' ? this.hist(b).closed > 0 : f.act === 'chosen' ? this.hist(b).chosen > 0 : !this.hist(b).chosen))
         && (!f.price || ((!b.min || b.min <= f.price) && (!b.max || b.max >= f.price))));
     },

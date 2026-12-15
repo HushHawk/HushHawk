@@ -10,6 +10,7 @@
         <div class="pc-search"><input v-model="q" class="cx-input" placeholder="Search properties..." /></div>
         <div class="pc-filters">
           <select v-model="signal" class="cx-input"><option value="">All Statuses</option><option v-for="s in signalOptions" :key="s" :value="s">{{ s }}</option></select>
+          <select v-model="ptype" class="cx-input"><option value="">All Property Types</option><option v-for="t in propTypes" :key="t.key" :value="t.label">{{ t.label }} ({{ typeCount(t.label) }})</option></select>
           <select v-model="county" class="cx-input"><option value="">All Markets</option><option v-for="c in counties" :key="c" :value="c">{{ c }}</option></select>
           <select v-model="sort" class="cx-input pc-sort" title="Sort the list"><option v-for="o in sorts" :key="o.k" :value="o.k">Sort: {{ o.l }}</option></select>
         </div>
@@ -36,7 +37,7 @@
             <div>
               <h1>{{ fullAddress }}</h1>
               <div class="pc-specs">
-                <span><HhIcon name="home" /> {{ sel.property_type || 'Property' }}</span>
+                <span><HhIcon name="home" /> {{ typeText(sel) || 'Property' }}</span>
                 <span v-if="meta.bedrooms"><HhIcon name="bed" /> {{ meta.bedrooms }} Bed</span>
                 <span v-if="meta.bathrooms"><HhIcon name="bath" /> {{ meta.bathrooms }} Bath</span>
                 <span><HhIcon name="ruler" /> {{ meta.living_area_sqft ? Number(meta.living_area_sqft).toLocaleString() + ' SF' : 'SF —' }}</span>
@@ -80,13 +81,15 @@
             <div class="cx-panel">
               <div class="pc-rec-head"><h3><HhIcon name="home" /> Property Details</h3><button class="cx-btn sm" @click="editFacts"><HhIcon :name="facts ? 'x' : 'edit'" /> {{ facts ? 'Cancel' : 'Edit Details' }}</button></div>
               <form v-if="facts" class="pc-facts" @submit.prevent="saveFacts">
+                <label>Property type<select v-model="facts.property_class" class="cx-input" @change="facts.property_subtype = ''"><option value="">Not set</option><option v-for="t in propTypes" :key="t.key" :value="t.label">{{ t.label }}</option></select></label>
+                <label>Subtype<select v-model="facts.property_subtype" class="cx-input" :disabled="!facts.property_class"><option value="">{{ facts.property_class ? 'Not set' : 'Pick a type first' }}</option><option v-for="o in subtypesFor(facts.property_class)" :key="o">{{ o }}</option></select></label>
                 <label v-for="f in factFields" :key="f.k">{{ f.l }}<select v-if="f.o" v-model="facts[f.k]" class="cx-input"><option value="">Not set</option><option v-for="o in f.o" :key="o">{{ o }}</option></select><input v-else v-model="facts[f.k]" class="cx-input" :type="f.t || 'text'" :inputmode="f.n ? 'decimal' : undefined" :placeholder="f.p || ''" /></label>
                 <button class="cx-btn gold" :disabled="savingFacts"><HhIcon name="save" /> Save Details</button>
               </form>
               <p v-if="factNote" class="cx-muted">{{ factNote }}</p>
               <ul v-if="!facts" class="pc-kv">
                 <li><span>Address</span><b>{{ fullAddress }}</b></li>
-                <li><span>Property Type</span><b>{{ sel.property_type || '—' }}</b></li>
+                <li><span>Property Type</span><b>{{ typeText(sel) || '—' }}<small v-if="typeText(sel) && !propertyTypeOf(sel).chosen" class="cx-muted" title="Read from the county record or the old type. Use Edit Details to confirm it."> (from county record)</small></b></li>
                 <li><span>Bedrooms / Baths</span><b>{{ meta.bedrooms || '—' }} / {{ meta.bathrooms || '—' }}</b></li>
                 <li><span>Living Area</span><b>{{ meta.living_area_sqft ? Number(meta.living_area_sqft).toLocaleString() + ' SF' : '—' }}</b></li>
                 <li><span>Year Built</span><b>{{ meta.year_built || '—' }}</b></li>
@@ -238,6 +241,7 @@
 <script>
 import { apiSend } from '@/_front/helpers/apiSend.js';
 import { dial } from '../dial.js';
+import { PROPERTY_TYPES, propertyTypeOf, typeByLabel } from './propertyTypes.js';
 import { h } from 'vue';
 const PILLARS = { FC: 'Foreclosure', PFC: 'Pre-Foreclosure', TAX: 'Tax Delinquent', TCERT: 'Tax Certificate', TDEED: 'Tax Deed', CODE: 'Code Violation', PRB: 'Probate', INH: 'Inherited', VAC: 'Vacant', ML: 'Municipal Lien', EVI: 'Eviction', DIV: 'Divorce', ABS: 'Absentee Owner', OOS: 'Out-of-State Owner' };
 const PER_PAGE = 8;
@@ -267,7 +271,7 @@ export default {
   },
   data() {
     return {
-      loaded: false, all: [], q: '', signal: '', county: '', sort: 'new', facts: null, factNote: '', savingFacts: false, page: 1, sel: null, starred: [],
+      loaded: false, all: [], q: '', signal: '', county: '', ptype: '', sort: 'new', facts: null, factNote: '', savingFacts: false, page: 1, sel: null, starred: [],
       photos: [], photoUrls: [], photoIndex: 0, docs: [], owner: { contacts: [] }, timelineRaw: [], tasks: [],
       compsState: { loading: false, error: '', data: null },
       tabs: ['Overview', 'Map', 'Comps', 'Calculator', 'Analysis', 'Notes'], tab: 'Overview',
@@ -283,7 +287,7 @@ export default {
     filtered() {
       const q = this.q.trim().toLowerCase();
       return this.all.filter(p => (!q || [p.address_line1, p.city, p.parcel_raw, p.crownKey, p.postal_code].join(' ').toLowerCase().includes(q))
-        && (!this.county || (p.county_name || p.county_code) === this.county)
+        && (!this.county || (p.county_name || p.county_code) === this.county) && (!this.ptype || propertyTypeOf(p).type === this.ptype)
         && (!this.signal || (p.events || []).some(e => this.pillar(e.pillar_code) === this.signal))).sort(this.sorts.find(o => o.k === this.sort).f);
     },
     sorts() {
@@ -291,6 +295,7 @@ export default {
       return [{ k: 'new', l: 'Newest first', f: (a, b) => at(b) - at(a) }, { k: 'old', l: 'Oldest first', f: (a, b) => at(a) - at(b) }, { k: 'high', l: 'Value high to low', f: (a, b) => num(val(a), val(b), -1) }, { k: 'low', l: 'Value low to high', f: (a, b) => num(val(a), val(b), 1) },
         { k: 'signals', l: 'Most signals', f: (a, b) => (b.events_count || 0) - (a.events_count || 0) }, { k: 'owned', l: 'Owned longest', f: (a, b) => num(sold(a), sold(b), 1) }, { k: 'addr', l: 'Address A–Z', f: (a, b) => String(a.address_line1 || '').localeCompare(String(b.address_line1 || ''), 'en', { numeric: true }) }];
     },
+    propTypes: () => PROPERTY_TYPES,
     factFields: () => [{ k: 'bedrooms', l: 'Bedrooms', n: 1 }, { k: 'bathrooms', l: 'Bathrooms', n: 1 }, { k: 'living_area_sqft', l: 'Living area (SF)', n: 1 }, { k: 'lot_sqft', l: 'Lot size (SF)', n: 1 }, { k: 'year_built', l: 'Year built', n: 1 }, { k: 'construction', l: 'Construction', p: 'Concrete block' }, { k: 'parking', l: 'Parking', p: '2-car garage' }, { k: 'zoning', l: 'Zoning', p: 'RLD-60' }, { k: 'flood_zone', l: 'Flood zone', p: 'X' }, { k: 'condition', l: 'Condition', o: ['Excellent', 'Good', 'Fair', 'Poor', 'Uninhabitable'] }, { k: 'repair_level', l: 'Repair level', o: ['None', 'Light', 'Moderate', 'Heavy', 'Full Rehab'] }, { k: 'last_sale_date', l: 'Last sale date', t: 'date' }, { k: 'last_sale_price', l: 'Last sale price ($)', n: 1 }, { k: 'listed_on', l: 'Listed for sale on', t: 'date' }, { k: 'loan_balance', l: 'Loan balance ($, if known)', n: 1 }],
     saleDay() { const [y, m] = String(this.meta.last_sale_date || '').split('-'); return m ? new Date(+y, +m - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : y; },
     yearsOwned() { const d = this.meta.last_sale_date && new Date(this.meta.last_sale_date); return d && !isNaN(d) ? Math.max(0, Math.floor((Date.now() - d) / (365.25 * 864e5))) : null; },
@@ -346,7 +351,7 @@ export default {
     },
     nextSteps() { return (this.tasks || []).slice(0, 5).map(t => ({ id: t.task_id, title: t.title, done: Boolean(t.is_completed) })); }
   },
-  watch: { q() { this.page = 1; }, signal() { this.page = 1; }, county() { this.page = 1; }, sort() { this.page = 1; } },
+  watch: { q() { this.page = 1; }, signal() { this.page = 1; }, county() { this.page = 1; }, ptype() { this.page = 1; }, sort() { this.page = 1; } },
   async mounted() {
     try { this.starred = JSON.parse(localStorage.getItem('hh_starred_props') || '[]'); } catch (e) { this.starred = []; }
     try { const r = await fetch('/api/v1/properties?limit=2000'); const j = await r.json(); this.all = j.properties || []; } catch (e) { /* empty */ }
@@ -354,19 +359,24 @@ export default {
     if (this.all.length) this.select(this.all[0]);
   },
   methods: {
-    editFacts() { this.factNote = ''; if (this.facts) { this.facts = null; return; } const m = this.meta; this.facts = Object.fromEntries(this.factFields.map(f => [f.k, m[f.k] == null ? '' : f.t === 'date' && String(m[f.k]).length === 7 ? m[f.k] + '-01' : m[f.k]])); },
+    editFacts() { this.factNote = ''; if (this.facts) { this.facts = null; return; } const m = this.meta, t = propertyTypeOf(this.sel); this.facts = { property_class: t.type, property_subtype: t.subtype, ...Object.fromEntries(this.factFields.map(f => [f.k, m[f.k] == null ? '' : f.t === 'date' && String(m[f.k]).length === 7 ? m[f.k] + '-01' : m[f.k]])) }; },
     async saveFacts() {
       const m = this.meta, p = this.sel, body = {};
       this.factFields.forEach(f => { const now = String(this.facts[f.k] ?? '').trim(), was = m[f.k] == null ? '' : f.t === 'date' && String(m[f.k]).length === 7 ? m[f.k] + '-01' : String(m[f.k]); if (now !== was) body[f.k] = now; });
+      const t0 = propertyTypeOf(p); if (!t0.chosen ? !!this.facts.property_class : this.facts.property_class !== t0.type || this.facts.property_subtype !== t0.subtype) { body.property_class = this.facts.property_class; body.property_subtype = this.facts.property_subtype; }
       if (!Object.keys(body).length) { this.facts = null; return; }
       this.savingFacts = true;
       try {
         const r = await fetch('/api/v1/properties/' + p.property_id + '/facts', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
-        p.metadata = j.metadata; this.facts = null; this.factNote = 'Details saved.';
+        p.metadata = j.metadata; if (j.property_type) p.property_type = j.property_type; this.facts = null; this.factNote = 'Details saved.';
       } catch (e) { this.factNote = 'Not saved: ' + e.message; }
       this.savingFacts = false;
     },
+    propertyTypeOf,
+    subtypesFor(label) { const t = typeByLabel(label); return t ? t.subtypes : []; },
+    typeText(p) { const t = propertyTypeOf(p); return t.type ? t.type + (t.subtype ? ' · ' + t.subtype : '') : ''; },
+    typeCount(label) { return this.all.filter(p => propertyTypeOf(p).type === label).length; },
     dialPhone(phone) { if (phone) dial(phone); },
     async sendText() {
       const name = this.owner.ownerOfRecord || (this.owner.contacts[0] && this.owner.contacts[0].name) || '', m = window.prompt('Text to ' + (name || this.phone) + ':');

@@ -24,7 +24,7 @@
       <div class="cx-panel mk-aud">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="users" /></span><div><h3>Audience Builder</h3><p>Build and target your ideal seller audience.</p></div></div>
         <label class="cx-field"><span><HhIcon name="mapPin" /> County / Location</span><select v-model="aud.county"><option value="">All registered counties</option><option v-for="c in counties" :key="c.code" :value="c.code">{{ c.name }}</option></select></label>
-        <label class="cx-field"><span><HhIcon name="home" /> Property Type</span><select v-model="aud.type"><option>SFR, Duplex, Multi-Family</option><option>Single Family only</option><option>Multi-Family only</option><option>Land</option></select></label>
+        <label class="cx-field"><span><HhIcon name="home" /> Property Type</span><select v-model="aud.type"><option>All property types</option><option v-for="t in propTypes" :key="t.key">{{ t.label }}</option></select></label>
         <div class="mk-signals"><h5><HhIcon name="radar" /> Property Signals</h5>
           <div v-for="g in signalGroups" :key="g.name" class="mk-sg"><h6>{{ g.name }}</h6>
             <label v-for="c in g.items" :key="c.key"><input type="checkbox" :value="c.key" v-model="aud.signals" /> {{ c.label }} <em>{{ num(c.count) }}</em></label></div>
@@ -80,12 +80,14 @@
 </template>
 
 <script>
+import { PROPERTY_TYPES } from './propertyTypes.js';
 const AUD_KEY = 'hh-marketing-audience';
 export default {
   name: 'MarketingClientView',
   emits: ['navigate'],
-  data: () => ({ campaigns: [], channelStats: [], analytics: null, settings: null, county: null, automations: [], aud: { county: '', type: 'SFR, Duplex, Multi-Family', signals: [] }, audSaved: false, cf: { status: '', period: '' }, w: { channel: '', name: '', template: '', start: '', budget: '', consent: false }, notice: '', busy: false }),
+  data: () => ({ campaigns: [], channelStats: [], analytics: null, settings: null, county: null, automations: [], aud: { county: '', type: 'All property types', signals: [] }, audSaved: false, cf: { status: '', period: '' }, w: { channel: '', name: '', template: '', start: '', budget: '', consent: false }, notice: '', busy: false }),
   computed: {
+    propTypes: () => PROPERTY_TYPES,
     counties() { return (this.county && this.county.registry) || []; },
     categories() { return (this.county && this.county.categories) || []; },
     audienceSize() {
@@ -93,7 +95,7 @@ export default {
       if (this.aud.county) { const c = this.counties.find(x => x.code === this.aud.county); return c ? cats.reduce((a, k) => a + (Number((c.pillars || {})[k]) || 0), 0) : 0; }
       return this.categories.filter(c => cats.includes(c.key)).reduce((a, c) => a + (Number(c.count) || 0), 0);
     },
-    audienceLabel() { const c = this.counties.find(x => x.code === this.aud.county); return (c ? c.name : 'All counties') + ' · ' + this.num(this.audienceSize) + ' records'; },
+    audienceLabel() { const c = this.counties.find(x => x.code === this.aud.county); return (c ? c.name : 'All counties') + (this.aud.type && this.aud.type !== 'All property types' ? ' · ' + this.aud.type : '') + ' · ' + this.num(this.audienceSize) + ' records'; },
     signalGroups() {
       const g = [['Ownership & Equity', ['FC', 'TAX', 'OWN']], ['Life Events & Status', ['PRB', 'DIV', 'INH', 'EVI']], ['Property Condition & Intent', ['VAC', 'CODE', 'PERMIT']]];
       const used = g.flatMap(x => x[1]), out = g.map(([name, keys]) => ({ name, items: this.categories.filter(c => keys.includes(c.key)) })), rest = this.categories.filter(c => !used.includes(c.key));
@@ -128,7 +130,7 @@ export default {
     canLaunch() { return !!(this.w.channel && this.w.name.trim() && this.w.consent); }
   },
   async mounted() {
-    try { const s = JSON.parse(localStorage.getItem(AUD_KEY) || 'null'); if (s) { this.aud = { ...this.aud, ...s }; this.audSaved = true; } } catch (e) { /* ignore */ }
+    try { const s = JSON.parse(localStorage.getItem(AUD_KEY) || 'null'); if (s) { this.aud = { ...this.aud, ...s }; if (!PROPERTY_TYPES.some(t => t.label === this.aud.type)) this.aud.type = 'All property types'; this.audSaved = true; } } catch (e) { /* ignore */ }
     const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
     const [m, a, s, c, au] = await Promise.all([J('/api/v1/marketing'), J('/api/v1/analytics'), J('/api/v1/settings'), J('/api/v1/county-data/overview'), J('/api/v1/automations')]);
     this.campaigns = (m && m.campaigns) || []; this.channelStats = (m && m.channelStats) || []; this.analytics = a; this.settings = s; this.county = c; this.automations = (au && au.automations) || [];

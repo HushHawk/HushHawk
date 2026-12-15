@@ -28,7 +28,7 @@
             <div class="cx-head"><span class="cx-ico"><HhIcon name="star" /></span><div><h3>Priority Counties <small class="cx-muted">(Primary Focus)</small></h3></div></div>
             <ul class="co-prio">
               <li v-for="(c, i) in priority" :key="c.code" :class="{ on: i === 0 }"><span><HhIcon name="mapPin" /></span><b>{{ c.name }}</b><em>{{ i === 0 ? 'Primary' : 'Priority' }}</em></li>
-              <li v-if="!priority.length" class="cx-muted">No county has records yet.</li>
+              <li v-if="!priority.length" class="cx-muted">No priority county yet. Star one in the County Registry below.</li>
             </ul>
           </div>
           <div class="cx-panel co-map">
@@ -72,12 +72,15 @@
     <div class="cx-row co-bottom">
       <div class="cx-panel light co-registry">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="users" /></span><div><h3>County Registry <small class="cx-muted">— Records by County &amp; Scan Status ({{ d.registry.length }} of 67 set up)</small></h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="all67 = !all67">{{ all67 ? 'Show set-up counties' : 'View All 67 Counties' }}</button><input v-model="q" class="cx-input co-white" placeholder="Search county by name..." /></div></div>
-        <div class="cx-table-wrap"><table class="cx-table light co-table">
-          <thead><tr><th>#</th><th>County</th><th>Status</th><th>Total Records</th><th v-for="c in shortCats" :key="c.key">{{ c.short }}</th><th>Last Scan</th></tr></thead>
-          <tbody><tr v-for="(c, i) in pageRows" :key="c.code"><td>{{ (page - 1) * 8 + i + 1 }}</td><td><span class="cx-gold"><HhIcon :name="c.records ? 'star' : 'grid'" :size="13" /></span> <b>{{ c.name }}</b></td><td><span class="cx-chip" :class="c.records ? 'green' : 'gray'">{{ c.records ? 'Active' : c.missing ? 'Not set up' : 'Registered' }}</span></td><td><b>{{ num(c.records) }}</b></td><td v-for="s in shortCats" :key="s.key">{{ num(c.pillars[s.key]) }}</td><td>{{ c.last_scan ? date(c.last_scan) : '—' }}</td></tr></tbody>
+        <div class="cx-table-wrap co-scroll" tabindex="0" aria-label="County registry, scroll to see every county"><table class="cx-table light co-table">
+          <thead><tr><th>#</th><th title="Star a county to make it a priority county">Priority</th><th>County</th><th>Status</th><th>Total Records</th><th v-for="c in shortCats" :key="c.key">{{ c.short }}</th><th>Last Scan</th><th>Last Updated</th></tr></thead>
+          <tbody><tr v-for="(c, i) in rows" :key="c.code" :class="{ 'co-focus': isFocus(c) }"><td>{{ i + 1 }}</td>
+            <td><button v-if="!c.missing" class="co-star" :class="{ on: isFocus(c) }" :disabled="savingFocus" :title="isFocus(c) ? 'Remove from priority counties' : 'Make this a priority county'" :aria-pressed="isFocus(c)" @click="toggleFocus(c)"><HhIcon name="star" :size="14" /></button></td>
+            <td><b>{{ c.name }}</b><small v-if="c.cities && c.cities.length" class="co-cities">{{ c.cities.join(', ') }}</small></td><td><span class="cx-chip" :class="c.records ? 'green' : 'gray'">{{ c.records ? 'Active' : c.missing ? 'Not set up' : 'Registered' }}</span></td><td><b>{{ num(c.records) }}</b></td><td v-for="s in shortCats" :key="s.key">{{ num(c.pillars[s.key]) }}</td><td>{{ c.last_scan ? date(c.last_scan) : '—' }}</td><td>{{ c.last_update ? dateTime(c.last_update) : '—' }}</td></tr>
+            <tr v-if="!rows.length"><td :colspan="8 + shortCats.length" class="cx-muted">No county matches “{{ q }}”.</td></tr></tbody>
         </table></div>
-        <div class="co-pager"><span class="cx-muted">Showing {{ rows.length ? (page - 1) * 8 + 1 : 0 }}–{{ Math.min(page * 8, rows.length) }} of {{ rows.length }} Counties</span>
-          <span><button class="cx-btn sm" :disabled="page === 1" @click="page--"><HhIcon name="arrowLeft" :size="13" /></button> <button v-for="n in pages" :key="n" class="cx-btn sm" :class="{ gold: n === page }" @click="page = n">{{ n }}</button> <button class="cx-btn sm" :disabled="page === pages" @click="page++"><HhIcon name="arrowRight" :size="13" /></button></span>
+        <div class="co-pager"><span class="cx-muted co-updated"><HhIcon name="clock" :size="13" /> Last updated {{ d.lastUpdate ? dateTime(d.lastUpdate) : '—' }} · Page loaded {{ d.generatedAt ? dateTime(d.generatedAt) : '—' }} · {{ rows.length }} counties (scroll for more)</span>
+          <span v-if="focusNote" class="cx-muted">{{ focusNote }}</span>
           <button class="cx-btn sm" @click="exportCsv"><HhIcon name="download" /> Export County Data ({{ rows.length }})</button></div>
       </div>
       <div class="co-rightcol">
@@ -125,13 +128,14 @@ const SHORT = { FC: 'Foreclosure', PRB: 'Probate', TAX: 'Tax Delinq.', CODE: 'Co
 export default {
   name: 'CountyOpsView',
   data() {
-    return { d: { kpis: {}, categories: [], registry: [], totalSignals: 0, lastScan: null }, error: '', q: '', all67: false, page: 1, scanning: false, scanNote: '',
+    return { d: { kpis: {}, categories: [], registry: [], totalSignals: 0, lastScan: null }, error: '', q: '', all67: false, savingFocus: false, focusNote: '', scanning: false, scanNote: '',
       catIcon: { FC: 'home', PRB: 'landmark', TAX: 'coins', CODE: 'building', PERMIT: 'clipboard', OWN: 'refresh', EVI: 'scale', VAC: 'houseAlert', DIV: 'users', INH: 'sprout' } };
   },
   computed: {
     k() { return this.d.kpis || {}; },
     last() { return this.d.lastScan; },
-    priority() { return (this.d.registry || []).filter(c => c.records > 0).slice(0, 6); },
+    // Priority counties are the ones the team starred (saved on the server); a county with a stray record is not promoted.
+    priority() { const reg = this.d.registry || []; return (this.d.focus || []).map(code => reg.find(c => c.code === code)).filter(Boolean); },
     flView: () => FL_VIEWBOX,
     // Real county outlines (U.S. Census), coloured from the registry: records, set up with none yet, or not set up.
     mapCounties() {
@@ -142,8 +146,6 @@ export default {
     shortCats() { return Object.entries(SHORT).map(([key, short]) => ({ key, short })); },
     everyCounty() { const have = new Set((this.d.registry || []).map(c => plain(c.name))); return [...(this.d.registry || []), ...FLORIDA.filter(n => !have.has(plain(n))).map(n => ({ code: 'x-' + n, name: n + ' County', records: 0, pillars: {}, missing: true }))]; },
     rows() { const q = this.q.trim().toLowerCase(); return (this.all67 || q ? this.everyCounty : this.d.registry || []).filter(c => !q || c.name.toLowerCase().includes(q)); },
-    pages() { return Math.max(1, Math.ceil(this.rows.length / 8)); },
-    pageRows() { return this.rows.slice((this.page - 1) * 8, this.page * 8); },
     queue() {
       const s = this.scanning;
       return [
@@ -154,7 +156,7 @@ export default {
       ];
     }
   },
-  watch: { q() { this.page = 1; }, all67() { this.page = 1; } },
+  watch: { q() { this.scrollTop(); }, all67() { this.scrollTop(); } },
   mounted() { this.load(); },
   methods: {
     async load() { try { const r = await fetch('/api/v1/county-data/overview'); const j = await r.json(); if (!r.ok) throw new Error(j.error); this.d = j; } catch (e) { this.error = 'County data could not be loaded: ' + e.message; } },
@@ -168,6 +170,18 @@ export default {
     exportCsv() { downloadCsv(`county_registry_${new Date().toISOString().slice(0, 10)}.csv`, toCsv(['County', 'Code', 'Records', ...Object.values(SHORT), 'Last Scan'], this.rows.map(c => [c.name, c.code, c.records, ...Object.keys(SHORT).map(k => c.pillars[k]), c.last_scan || '']))); },
     go(path) { if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
     num(n) { return n == null ? '—' : Number(n).toLocaleString('en-US'); },
+    scrollTop() { const el = this.$el && this.$el.querySelector && this.$el.querySelector('.co-scroll'); if (el) el.scrollTop = 0; },
+    isFocus(c) { return (this.d.focus || []).includes(c.code); },
+    async toggleFocus(c) {
+      const was = this.d.focus || [], next = this.isFocus(c) ? was.filter(x => x !== c.code) : [...was, c.code];
+      this.savingFocus = true; this.focusNote = '';
+      try {
+        const r = await fetch('/api/v1/county-data/focus', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codes: next }) }), j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+        this.d = { ...this.d, focus: j.focus }; this.focusNote = c.name + (j.focus.includes(c.code) ? ' is now a priority county.' : ' is no longer a priority county.');
+      } catch (e) { this.focusNote = 'Not saved: ' + e.message; }
+      this.savingFocus = false;
+    },
     date(v) { try { return new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return '—'; } },
     time(v) { try { return '(' + new Date(v).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + ')'; } catch (e) { return ''; } },
     dateTime(v) { return this.date(v) + ', ' + this.time(v).replace(/[()]/g, ''); }
@@ -210,6 +224,12 @@ export default {
 .co-cat-total { margin-top: 10px; padding: 8px; border-radius: 10px; border: 1px solid rgba(64, 140, 230, .45); text-align: center; color: #fff; font-size: 15px; } .co-cat-total b { color: #f1c75b; }
 .co-bottom { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 .co-table { font-size: 12px; } .co-table th, .co-table td { padding: 6px 6px; white-space: nowrap; }
+.co-scroll { max-height: 440px; overflow: auto; scrollbar-width: thin; scrollbar-color: #d4af37 rgba(4, 24, 45, .12); border-radius: 8px; }
+.co-scroll::-webkit-scrollbar { width: 10px; height: 10px; } .co-scroll::-webkit-scrollbar-track { background: rgba(4, 24, 45, .08); border-radius: 8px; } .co-scroll::-webkit-scrollbar-thumb { background: linear-gradient(#e8c766, #b8932a); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+.co-scroll thead th { position: sticky; top: 0; z-index: 1; background: #eef2f8; }
+.co-cities { display: block; font-size: 10.5px; color: #6b7a90; font-weight: 400; }
+.co-star { background: none; border: 0; padding: 2px; cursor: pointer; color: #b8c2d1; line-height: 0; } .co-star.on { color: #d4af37; } .co-star:hover:not(:disabled) { color: #e8c766; }
+.co-focus td { background: rgba(212, 175, 55, .07); } .co-updated { display: inline-flex; align-items: center; gap: 5px; }
 .co-pager { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .co-rightcol { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .co-health { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 10px; align-items: center; }

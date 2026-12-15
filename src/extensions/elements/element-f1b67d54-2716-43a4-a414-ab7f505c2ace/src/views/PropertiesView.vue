@@ -169,7 +169,7 @@
         <div class="overview-grid">
           <div class="ov-card">
             <span class="ov-label">Property Type</span>
-            <span class="ov-value">{{ selectedProperty.property_type || 'Single Family Residential' }}</span>
+            <span class="ov-value">{{ selectedProperty.property_type || '—' }}</span>
           </div>
           <div class="ov-card">
             <span class="ov-label">Assessed Value</span>
@@ -819,13 +819,7 @@
           </div>
           <div class="form-row">
             <label>Property Type</label>
-            <select v-model="editProp.property_type">
-              <option value="Single Family Residential">Single Family Residential</option>
-              <option value="Multi-Family (Duplex)">Multi-Family (Duplex)</option>
-              <option value="Townhouse">Townhouse</option>
-              <option value="Vacant Land">Vacant Land</option>
-              <option value="Commercial">Commercial</option>
-            </select>
+            <select v-model="editProp.property_type"><option v-for="t in propTypes" :key="t.key" :value="t.label">{{ t.label }}</option></select>
           </div>
           <div class="form-row">
             <label>Legal Description</label>
@@ -890,13 +884,7 @@
             </div>
             <div class="form-row">
               <label>Property Type</label>
-              <select v-model="newProp.property_type">
-                <option value="Single Family Residential">Single Family</option>
-                <option value="Multi-Family (Duplex)">Multi-Family</option>
-                <option value="Townhouse">Townhouse</option>
-                <option value="Vacant Land">Vacant Land</option>
-                <option value="Commercial">Commercial</option>
-              </select>
+              <select v-model="newProp.property_type"><option v-for="t in propTypes" :key="t.key" :value="t.label">{{ t.label }}</option></select>
             </div>
           </div>
           <p v-if="addPropError" class="form-error">{{ addPropError }}</p>
@@ -1700,6 +1688,7 @@
 </template>
 
 <script>
+import { PROPERTY_TYPES, propertyTypeOf } from './propertyTypes.js';
 import { apiSend } from '@/_front/helpers/apiSend.js';
 import { icons } from '../icons.js';
 const API_BASE = '/api/v1';
@@ -1844,7 +1833,7 @@ export default {
 
       // Add Property modal
       showAddModal: false,
-      newProp: { address_line1: '', city: 'Jacksonville', state_code: 'FL', postal_code: '32204', county_code: 'DUV', parcel_raw: '', assessed_value: '', property_type: 'Single Family Residential' },
+      newProp: { address_line1: '', city: 'Jacksonville', state_code: 'FL', postal_code: '32204', county_code: 'DUV', parcel_raw: '', assessed_value: '', property_type: 'Single-Family' },
       addPropError: '',
       savingProperty: false,
 
@@ -1856,6 +1845,7 @@ export default {
     };
   },
   computed: {
+    propTypes: () => PROPERTY_TYPES,
     filteredProperties() {
       if (!this.propSearch) return this.properties;
       const q = this.propSearch.toLowerCase();
@@ -2327,7 +2317,7 @@ export default {
         county_code: this.selectedProperty.county_code || 'DUV',
         parcel_raw: this.selectedProperty.parcel_raw || '',
         assessed_value: this.selectedProperty.assessed_value || '',
-        property_type: this.selectedProperty.property_type || 'Single Family Residential',
+        property_type: propertyTypeOf(this.selectedProperty).type || 'Single-Family',
         legal_description: this.selectedProperty.legal_description || '',
       };
       this.editPropError = '';
@@ -2912,7 +2902,7 @@ export default {
         if (r.ok) {
           this.properties.unshift(saved);
           this.showAddModal = false;
-          this.newProp = { address_line1: '', city: 'Jacksonville', state_code: 'FL', postal_code: '32204', county_code: 'DUV', parcel_raw: '', assessed_value: '', property_type: 'Single Family Residential' };
+          this.newProp = { address_line1: '', city: 'Jacksonville', state_code: 'FL', postal_code: '32204', county_code: 'DUV', parcel_raw: '', assessed_value: '', property_type: 'Single-Family' };
           this.selectProperty(saved);
           this.showToast('Property created successfully!');
         } else {
