@@ -12,6 +12,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { pool, withTransaction, audit } from '../store/pgClient.js';
 import { StorageService } from './storageService.js';
 import { HttpError } from './eventService.js';
+import { PROPERTY_TYPES, propertyTypeOf } from './propertyTypes.js';
 import { CrmService } from './crmService.js';
 import { buildEnvelopeDesign, buildLetterDesign, normalizeIdentity, DESIGN_PLACEMENT, DESIGN_TOUCHES } from './mailDesignService.js';
 
@@ -82,7 +83,7 @@ export function cleanFilters(raw = {}) {
 export function filterReason(r, f, now = Date.now()) {
     const meta = r.metadata || {}, codes = r.pillars || [], value = r.assessed_value == null ? null : Number(r.assessed_value);
     if (f.counties.length && !f.counties.includes(r.county_code)) return 'Outside the counties chosen';
-    if (f.propertyTypes.length && !f.propertyTypes.includes(r.property_type)) return 'Outside the property types chosen';
+    if (f.propertyTypes.length && !f.propertyTypes.includes(propertyTypeOf(r).type) && !f.propertyTypes.includes(r.property_type)) return 'Outside the property types chosen';
     if (f.excludePillars.some(c => codes.includes(c))) return 'Has a signal you excluded';
     if (f.minValue != null || f.maxValue != null) {
         if (value == null) return 'No county value on record to compare';
@@ -191,7 +192,7 @@ export async function buildAudience({ touch, pillars = [], gapDays = 14, include
     const tally = (key, label) => { const m = new Map(); rows.forEach(r => { if (r[key]) { const x = m.get(r[key]) || { key: r[key], label: r[label], count: 0 }; x.count++; m.set(r[key], x); } }); return [...m.values()].sort((a, b) => b.count - a.count); };
     const signals = {};
     rows.forEach(r => new Set(r.pillars || []).forEach(c => { signals[c] = (signals[c] || 0) + 1; }));
-    const choices = { counties: tally('county_code', 'county_name'), propertyTypes: tally('property_type', 'property_type'), signals: Object.entries(signals).map(([key, count]) => ({ key, label: pillarLabel(key), count })).sort((a, b) => b.count - a.count) };
+    const choices = { counties: tally('county_code', 'county_name'), propertyTypes: PROPERTY_TYPES.map(t => ({ key: t.label, label: t.label, count: rows.filter(r => propertyTypeOf(r).type === t.label).length })), signals: Object.entries(signals).map(([key, count]) => ({ key, label: pillarLabel(key), count })).sort((a, b) => b.count - a.count) };
     return { touch, touchName: TOUCHES[touch], gapDays, includePossible, filters: target, choices, registered: rows.length, eligibleCount: eligible.length, byPillar, reasons, checks, eligible };
 }
 

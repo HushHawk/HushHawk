@@ -14,6 +14,22 @@
       <button v-for="k in kpis" :key="k.label" class="cm-kpi" :class="{ hi: k.hi, on: k.status ? f.status === k.status : k.only && only === k.only }" @click="pickKpi(k)"><span class="cm-kpi-ico"><HhIcon :name="k.icon" :size="24" /></span><div><span>{{ k.label }}</span><strong>{{ k.value }}</strong></div></button>
     </div>
 
+    <!-- Live calls: the call happening now (sent by the phone system the moment it rings) and the latest calls, refreshed every 10 seconds. -->
+    <div class="cx-panel cm-calls">
+      <div class="cm-calls-head"><h3><HhIcon name="phone" /> Live Calls</h3>
+        <span class="cx-muted">{{ phoneStatus.lastEventAt ? 'Last call event ' + new Date(phoneStatus.lastEventAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'The phone system has not sent a call yet' }} · updates every 10 seconds</span>
+        <button class="cx-btn sm" :class="{ gold: f.channel === 'Calls' }" @click="f.channel = f.channel === 'Calls' ? '' : 'Calls'"><HhIcon name="filter" /> {{ f.channel === 'Calls' ? 'Show all messages' : 'Show only calls' }} ({{ callThreads.length }})</button></div>
+      <div v-if="activeCall" class="cm-live"><span class="cm-live-dot"></span><b>Live now</b> {{ activeCall.contactName || activeCall.fromNumber }} <small>{{ activeCall.fromNumber }}</small>
+        <small v-if="activeCall.propertyAddress">· {{ activeCall.propertyAddress }}</small><small v-if="activeCall.status">· {{ String(activeCall.status).toLowerCase() }}</small><small v-if="activeCall.duration">· {{ activeCall.duration }}</small>
+        <a v-if="activeCall.recordingUrl" :href="activeCall.recordingUrl" target="_blank" rel="noopener" class="cx-btn sm"><HhIcon name="play" /> Recording</a></div>
+      <ul v-if="recentCalls.length" class="cm-call-list">
+        <li v-for="c in recentCalls" :key="c.key" @click="openCall(c)"><span class="cm-chan k-call" :class="{ in: !c.outgoing }"><HhIcon name="phone" /></span>
+          <div><b>{{ c.contact }}</b><small>{{ c.outgoing ? 'Outgoing' : 'Incoming' }} · {{ whenOf(c.at, c.time) }}{{ c.duration ? ' · ' + c.duration : '' }}</small><small class="cm-call-note">{{ c.text.slice(0, 70) }}</small></div>
+          <audio v-if="c.recordingUrl" :src="c.recordingUrl" controls preload="none" @click.stop></audio></li>
+      </ul>
+      <p v-else class="cx-muted cm-calls-empty">No calls yet. Calls appear here the moment the phone system reports them.</p>
+    </div>
+
     <div class="cx-panel cm-bar">
       <label><HhIcon name="signal" /> Channel<select v-model="f.channel" class="cx-input"><option value="">All (Phone, Email, Text)</option><option v-for="c in channelNames" :key="c">{{ c }}</option></select></label>
       <label><HhIcon name="workflow" /> Department<select v-model="f.dept" class="cx-input"><option value="">All</option><option v-for="d in ['Acquisitions', 'Contracts', 'Closing', 'Unassigned']" :key="d">{{ d }}</option></select></label>
@@ -113,6 +129,7 @@
                 <div class="cm-read-head"><b><HhIcon :name="msg.icon" /> {{ msg.kind }} — {{ msg.outgoing ? 'Sent' : 'Received' }}</b><small>{{ whenOf(msg.at, msg.time) }}</small></div>
                 <p class="cm-from"><span>From:</span> {{ msg.name || (msg.outgoing ? 'HushHawk' : sel.contact) }}</p>
                 <div class="cm-body">{{ msg.text }}</div>
+                <div v-if="msg.recordingUrl || msg.duration" class="cm-rec"><span v-if="msg.duration"><HhIcon name="clock" /> {{ msg.duration }}</span><audio v-if="msg.recordingUrl" :src="msg.recordingUrl" controls preload="none"></audio></div>
                 <div v-if="msg.attachments && msg.attachments.length" class="cm-att"><a v-for="(a, i) in msg.attachments" :key="i" :href="a.url || a" target="_blank" rel="noopener"><HhIcon name="paperclip" /> {{ a.name || 'Attachment ' + (i + 1) }}</a></div>
               </template>
               <div v-else class="cx-empty">Pick a message from the timeline.</div>
@@ -163,7 +180,7 @@ export default {
   emits: ['navigate'],
   data: () => ({
     shared: false,
-    threads: [], tasks: [], leads: [], settings: null, loaded: false, classic: false, syncing: false, busy: false,
+    threads: [], tasks: [], activeCall: null, phoneStatus: {}, leads: [], settings: null, loaded: false, classic: false, syncing: false, busy: false,
     only: '', q: '', f: { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }, local: {}, me: '', ai: null, aiBusy: false, aiErr: '', audits: [], page: 1, per: 8,
     sel: null, tl: 'all', msgKey: '', draft: '', sending: false, feedback: '', sendErr: false, sendOk: false,
     quickReplies: [{ label: 'Ask for a call', text: 'Hi {name} — thanks for reaching out. When is a good time for a quick call today?' }, { label: 'Check in', text: 'Hi {name} — following up on our last conversation. Are you still considering selling?' }, { label: 'Offer by email', text: 'Hi {name} — I can send over a written offer. What is the best email for it?' }]
@@ -206,6 +223,13 @@ export default {
         && (this.only !== 'missed' || (t.type === 'Calls' && /missed|no answer|voicemail/i.test(t.lastMessage || ''))) && (this.only !== 'mine' || (this.ownerOf(t) && (!this.me || this.ownerOf(t).toLowerCase() === this.me.toLowerCase())))
         && (!f.dept || this.deptOf(t) === f.dept) && (!f.pri || (f.pri === 'high') === this.isHigh(t)));
     },
+    callThreads() { return this.threads.filter(t => t.type === 'Calls' || (t.messages || []).some(m => m.isCall)); },
+    // Every call message across all conversations, newest first.
+    recentCalls() {
+      const out = [];
+      this.threads.forEach(t => (t.messages || []).forEach((m, i) => { if (t.type === 'Calls' || m.isCall) out.push({ key: t.id + ':' + i, thread: t, contact: t.contact || t.phone || 'Unknown', text: this.plain(m.text || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"), at: m.timestamp || m.at || t.time, time: m.time || t.time, outgoing: m.outgoing || m.sender === 'rep', duration: m.duration || '', recordingUrl: m.recordingUrl || '' }); }));
+      return out.sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0)).slice(0, 8);
+    },
     pages() { return Math.max(1, Math.ceil(this.filtered.length / this.per)); },
     pageRows() { return this.filtered.slice((this.page - 1) * this.per, this.page * this.per); },
     related() {
@@ -237,8 +261,8 @@ export default {
     try { this.local = JSON.parse(localStorage.getItem('hh-comm-state') || '{}') || {}; } catch (e) { this.local = {}; }
     try { const s = JSON.parse(sessionStorage.getItem('hushhawk_session') || localStorage.getItem('hushhawk_session') || 'null'); const u = s && (s.user || s); this.me = (u && u.name) || ''; } catch (e) { /* ignore */ }
     fetch('/api/v1/audit/logs?limit=200').then(r => (r.ok ? r.json() : null)).then(j => { this.audits = (j && (j.logs || j.items || j.rows)) || []; }).catch(() => {});
-    await Promise.all([this.load(), this.loadShared()]);
-    this.stopLive = onLive(() => Promise.all([this.load(), this.loadShared()]));
+    await Promise.all([this.load(), this.loadShared(), this.loadCalls()]);
+    this.stopLive = onLive(() => Promise.all([this.load(), this.loadShared(), this.loadCalls()]));
   },
   beforeUnmount() { if (this.stopLive) this.stopLive(); },
   methods: {
@@ -259,6 +283,12 @@ export default {
       }
       if (!this.sel && this.threads.length) this.pick(this.filtered[0] || this.threads[0], true);
     },
+    async loadCalls() {
+      const J = u => fetch(u, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+      const [a, st] = await Promise.all([J('/api/v1/integrations/smrtphone/active-call'), J('/api/v1/integrations/smrtphone/status')]);
+      this.activeCall = (a && a.activeCall) || null; if (st) this.phoneStatus = st;
+    },
+    openCall(c) { this.pick(c.thread); this.$nextTick(() => { this.tl = 'Call'; }); },
     resetFilters() { this.f = { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }; this.q = ''; this.only = ''; },
     // The number tiles filter the inbox; pressing the same one again clears it.
     pickKpi(k) { if (k.go) { this.go(k.go); return; } const same = k.only && this.only === k.only; this.only = same ? '' : k.only || ''; this.f.status = k.status && this.f.status !== k.status ? k.status : ''; this.page = 1; },
@@ -398,6 +428,13 @@ export default {
 .cm-ch { display: flex; gap: 16px; padding-left: 18px; border-left: 1px solid rgba(233, 196, 106, .5); font-size: 16px; color: #fff; font-weight: 600; }
 .cm-ch span { display: flex; gap: 6px; align-items: center; } .cm-ch .hh-icon { color: #2fd47a; } .cm-ch .off { color: var(--cx-sub); } .cm-ch .off .hh-icon { color: #f0a03c; }
 .cm-kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+.cm-calls { display: flex; flex-direction: column; gap: 8px; } .cm-calls-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .cm-calls-head h3 { margin: 0; font-size: 15px; display: inline-flex; gap: 6px; align-items: center; } .cm-calls-head .cx-muted { font-size: 12px; flex: 1; min-width: 200px; }
+.cm-live { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: 10px; background: rgba(220, 38, 38, .12); border: 1px solid rgba(248, 113, 113, .55); font-size: 13px; } .cm-live small { color: #cbd5e1; }
+.cm-live-dot { width: 10px; height: 10px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 0 rgba(239, 68, 68, .7); animation: cmPulse 1.4s infinite; } @keyframes cmPulse { 70% { box-shadow: 0 0 0 9px rgba(239, 68, 68, 0); } 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } }
+.cm-call-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
+.cm-call-list li { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(148, 163, 184, .2); cursor: pointer; min-width: 0; } .cm-call-list li:hover { border-color: rgba(233, 196, 106, .6); }
+.cm-call-list li > div { flex: 1; min-width: 0; } .cm-call-list b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .cm-call-list small { display: block; font-size: 11.5px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-call-list audio { width: 100%; height: 30px; } .cm-chan.k-call.in { background: #15803d; } .cm-calls-empty { margin: 0; font-size: 12.5px; } .cm-rec { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 12.5px; } .cm-rec audio { flex: 1; height: 32px; min-width: 0; }
 .cm-kpi { display: flex; gap: 14px; align-items: center; padding: 12px 16px; border-radius: 14px; border: 1px solid #d6e0ee; background: #f7f9fd; cursor: pointer; text-align: left; transition: transform .15s; }
 .cm-kpi:hover { transform: translateY(-1px); } .cm-kpi.on { box-shadow: 0 0 0 2px var(--cx-gold); } .cm-kpi span { display: block; font-size: 14px; font-weight: 700; color: #0c1a33; } .cm-kpi strong { font-size: 28px; font-weight: 800; color: #0c1a33; line-height: 1.1; }
 .cm-kpi-ico { flex: none; width: 48px; height: 48px; border-radius: 12px; display: grid !important; place-items: center; background: linear-gradient(180deg, #12305e, #0a1d3c); color: var(--cx-gold) !important; }

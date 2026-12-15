@@ -10,8 +10,10 @@ import { GraphService } from '../services/graphService.js';
 import { ComplianceService } from '../services/complianceService.js';
 import { CrmService } from '../services/crmService.js';
 import { PodioService } from '../services/podioService.js';
-import { processAdminAIQuery, getMissingDataAudit, SYSTEM_SECTIONS, callGenerativeLLM } from '../services/aiService.js';
+import { typeByLabel, PROPERTY_TYPES } from '../services/propertyTypes.js';
+import { processAdminAIQuery, getMissingDataAudit, SYSTEM_SECTIONS, callGenerativeLLM, aiModelConfigured, aiModelName } from '../services/aiService.js';
 import { ESign, Ocr, CalendarSync, Zoom, integrationCapabilities } from '../services/integrationHub.js';
+import { CalendarLinks } from '../services/calendarLinkService.js';
 import { LeadImportService } from '../services/leadImportService.js';
 import { StorageService } from '../services/storageService.js';
 import { DirectMailTrackerService } from '../services/directMailTrackerService.js';
@@ -236,12 +238,24 @@ apiRouter.patch('/properties/:id/facts', async (req, res) => {
                 set[key] = n;
             }
         }
+        // Property type and subtype come from the shared list (services/propertyTypes.js); the type also goes in the property_type column.
+        let typeColumn = null;
+        if (req.body && ('property_class' in req.body || 'property_subtype' in req.body)) {
+            const cls = String(req.body.property_class ?? '').trim(), sub = String(req.body.property_subtype ?? '').trim(), t = typeByLabel(cls);
+            if (!cls) { clear.push('property_class', 'property_subtype'); }
+            else {
+                if (!t) return res.status(400).json({ error: 'Choose a property type from the list.' });
+                if (sub && !t.subtypes.includes(sub)) return res.status(400).json({ error: `Choose a ${t.label} subtype from the list.` });
+                set.property_class = t.label; typeColumn = t.label;
+                if (sub) set.property_subtype = sub; else clear.push('property_subtype');
+            }
+        }
         if (!Object.keys(set).length && !clear.length) return res.status(400).json({ error: 'Nothing to save.' });
         const { rows: [row] } = await pool.query(
-            `UPDATE core.properties SET metadata = (coalesce(metadata, '{}'::jsonb) || $2::jsonb) - $3::text[], updated_at = now() WHERE property_id = $1 RETURNING metadata`, [req.params.id, JSON.stringify(set), clear]);
+            `UPDATE core.properties SET metadata = (coalesce(metadata, '{}'::jsonb) || $2::jsonb) - $3::text[], property_type = COALESCE($4, property_type), updated_at = now() WHERE property_id = $1 RETURNING metadata, property_type`, [req.params.id, JSON.stringify(set), clear, typeColumn]);
         if (!row) return res.status(404).json({ error: 'Property not found' });
         await audit(pool, { actor: actorName(req), action: 'PROPERTY_FACTS_UPDATED', entityType: 'PROPERTY', entityId: req.params.id, diff: { set, cleared: clear } });
-        res.json({ metadata: row.metadata });
+        res.json({ metadata: row.metadata, property_type: row.property_type });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -4164,9 +4178,10 @@ async function countyScanSummary() {
 
 apiRouter.get('/county-data/overview', async (req, res) => {
     try {
-        const [{ rows: counties }, { rows: events }, { rows: [tot] }, last] = await Promise.all([
+        const [{ rows: counties }, { rows: events }, { rows: [tot] }, last, stored] = await Promise.all([
             pool.query(`SELECT c.county_code AS code, c.county_name AS name, count(p.property_id)::int AS records,
-                               max((p.metadata->>'roll_checked_at')::timestamptz) AS last_scan
+                               max((p.metadata->>'roll_checked_at')::timestamptz) AS last_scan, max(p.updated_at) AS last_update,
+                               (array_remove(array_agg(DISTINCT initcap(p.city)), NULL))[1:4] AS cities
                         FROM ref.counties c LEFT JOIN core.properties p ON p.county_id = c.county_id
                         GROUP BY c.county_code, c.county_name ORDER BY count(p.property_id) DESC, c.county_name`),
             pool.query(`SELECT c.county_code AS code, e.pillar_code, count(*)::int AS n,
@@ -4176,7 +4191,8 @@ apiRouter.get('/county-data/overview', async (req, res) => {
             pool.query(`SELECT (SELECT count(*)::int FROM core.properties) AS properties,
                                (SELECT count(*)::int FROM core.properties WHERE updated_at >= now() - interval '7 days') AS updated7,
                                (SELECT count(*)::int FROM core.properties WHERE created_at >= now() - interval '7 days') AS added7`),
-            countyScanSummary()
+            countyScanSummary(),
+            loadStoredSettings().catch(() => ({}))
         ]);
         const byCounty = code => Object.fromEntries(COUNTY_PILLARS.map(([key, , codes]) => [key, events.filter(e => e.code === code && codes.includes(e.pillar_code)).reduce((s, e) => s + e.n, 0)]));
         const registry = counties.map(c => ({ ...c, pillars: byCounty(c.code), signals: events.filter(e => e.code === c.code).reduce((s, e) => s + e.n, 0) }));
@@ -4190,8 +4206,34 @@ apiRouter.get('/county-data/overview', async (req, res) => {
             kpis: { counties: counties.length, activeCounties: active.length, records: tot.properties, added7: tot.added7, updated7: tot.updated7, signals: totalSignals,
                 lastScan: last ? last.at : (registry.map(c => c.last_scan).filter(Boolean).sort().pop() || null),
                 sourceHealth: last && last.checked + (last.failedCount || 0) > 0 ? Math.round((last.checked / (last.checked + (last.failedCount || 0))) * 1000) / 10 : null },
-            categories, totalSignals, registry, lastScan: last
+            categories, totalSignals, registry, lastScan: last, focus: countyFocus(stored, registry),
+            lastUpdate: registry.map(c => c.last_update).filter(Boolean).map(d => new Date(d).toISOString()).sort().pop() || null, generatedAt: new Date().toISOString()
         });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Priority counties are the team's choice (saved in ops.app_settings 'countyFocus'). Until one is saved, the primary county
+// from Settings is used, else Duval. A county that only has a stray record is never promoted to priority on its own.
+function countyFocus(stored, registry) {
+    const codes = new Set(registry.map(c => c.code));
+    const saved = stored?.countyFocus?.codes;
+    if (Array.isArray(saved)) return saved.filter(c => codes.has(c));
+    const primary = String(stored?.general?.primaryCounty || '').toLowerCase().replace(/ county$/, '').trim();
+    const hit = primary && registry.find(c => c.code.toLowerCase() === primary || c.name.toLowerCase().replace(/ county$/, '') === primary);
+    return hit ? [hit.code] : codes.has('DUV') ? ['DUV'] : [];
+}
+
+apiRouter.put('/county-data/focus', async (req, res) => {
+    try {
+        const list = Array.isArray(req.body?.codes) ? req.body.codes.map(c => String(c).toUpperCase().slice(0, 8)) : null;
+        if (!list) return res.status(400).json({ error: 'Send the list of priority county codes.' });
+        const { rows } = await pool.query('SELECT county_code FROM ref.counties WHERE county_code = ANY($1::text[])', [list]);
+        const known = new Set(rows.map(r => r.county_code)), codes = [...new Set(list.filter(c => known.has(c)))];
+        await pool.query(`INSERT INTO ops.app_settings (key, value, updated_by, updated_at) VALUES ('countyFocus', $1, $2, now())
+            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`, [JSON.stringify({ codes }), actorName(req)]);
+        res.json({ ok: true, focus: codes });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -5461,6 +5503,30 @@ apiRouter.post('/calendar-sync/:provider/disconnect', async (req, res) => {
     } catch (err) { sendHttpError(res, err); }
 });
 
+// Calendar links (iCal / .ics): Facebook events, Google, Outlook, Apple and Calendly calendars, read only.
+apiRouter.get('/calendar-links', async (req, res) => {
+    try { res.set('Cache-Control', 'no-store'); res.json({ ok: true, links: await CalendarLinks.list() }); } catch (err) { sendHttpError(res, err); }
+});
+apiRouter.post('/calendar-links', async (req, res) => {
+    try {
+        const user = await requireAdminSession(req);
+        const link = await CalendarLinks.add({ name: req.body?.name, url: req.body?.url }, user.name || user.email || actorName(req));
+        db.logAudit({ actor: user.name || actorName(req), action: 'CALENDAR_LINK_ADDED', entityType: 'INTEGRATION', entityId: link.id, redactedDiff: { name: link.name, source: link.source, host: link.host } });
+        res.status(201).json({ ok: true, link });
+    } catch (err) { sendHttpError(res, err); }
+});
+apiRouter.delete('/calendar-links/:id', async (req, res) => {
+    try {
+        const user = await requireAdminSession(req);
+        const out = await CalendarLinks.remove(String(req.params.id));
+        db.logAudit({ actor: user.name || actorName(req), action: 'CALENDAR_LINK_REMOVED', entityType: 'INTEGRATION', entityId: out.removed, redactedDiff: {} });
+        res.json({ ok: true, ...out });
+    } catch (err) { sendHttpError(res, err); }
+});
+apiRouter.get('/calendar-links/events', async (req, res) => {
+    try { res.json({ ok: true, ...(await CalendarLinks.events({ from: req.query.from, to: req.query.to })) }); } catch (err) { sendHttpError(res, err); }
+});
+
 apiRouter.get('/calendar-sync/:provider/events', async (req, res) => {
     try { res.json({ ok: true, events: await CalendarSync.events(req.params.provider, { from: req.query.from, to: req.query.to }) }); } catch (err) { sendHttpError(res, err); }
 });
@@ -6177,6 +6243,11 @@ apiRouter.post('/ai/query', async (req, res) => {
         console.error('[HawkAI Error]', err);
         res.status(500).json({ ok: false, error: err.message });
     }
+});
+
+// Which engine writes HawkAI's answers: an AI model when GEMINI_API_KEY or OPENAI_API_KEY is set, the built-in answers otherwise.
+apiRouter.get('/ai/status', (req, res) => {
+    res.json({ ok: true, aiModel: aiModelConfigured(), model: aiModelName() });
 });
 
 apiRouter.get('/ai/quick-prompts', (req, res) => {

@@ -7,8 +7,31 @@
       <div class="cx-title-actions">
         <span class="cx-chip green"><HhIcon name="checkCircle" /> HushHawk calendar live</span>
         <button v-for="p in syncButtons" :key="p.k" class="cx-btn" :class="{ green: p.connected }" :disabled="busy || !p.configured" :title="p.title" @click="syncClick(p)"><HhIcon :name="p.connected ? 'checkCircle' : p.icon" /> {{ p.l }}</button>
+        <button class="cx-btn" :class="{ green: links.length }" title="Add a Facebook, Google, Outlook, Apple or Calendly calendar by its iCal link" @click="showLinks = !showLinks"><HhIcon name="link" /> Calendar Links ({{ links.length }})</button>
         <button class="cx-btn gold" @click="openNew()"><HhIcon name="plus" /> New Event</button>
       </div>
+    </div>
+
+    <!-- Calendar links: any calendar shared as an iCal (.ics) address, Facebook events included. Read only; re-read every 10 minutes. -->
+    <div v-if="showLinks" class="cx-panel cal-links">
+      <div class="cx-head"><span class="cx-ico"><HhIcon name="link" /></span><div><h3>Connected Calendars</h3><p>Paste a calendar's iCal link. Its events show here, refreshed every 10 minutes. HushHawk only reads them.</p></div></div>
+      <ul v-if="links.length" class="cal-link-list">
+        <li v-for="l in links" :key="l.id"><b>{{ l.name }}</b><span class="cx-chip" :class="l.lastError ? 'red' : 'green'">{{ l.lastError ? 'Not reading' : l.source }}</span>
+          <small>{{ l.host }} · added {{ new Date(l.addedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) }}{{ l.addedBy ? ' by ' + l.addedBy : '' }}<template v-if="l.lastError"> · {{ l.lastError }}</template></small>
+          <button class="cx-btn sm" :disabled="busy" @click="removeLink(l)"><HhIcon name="trash" /> Remove</button></li>
+      </ul>
+      <form class="cal-link-form" @submit.prevent="addLink">
+        <label>Name<input v-model="linkForm.name" class="cx-input" maxlength="60" placeholder="Facebook events" /></label>
+        <label class="wide">iCal link<input v-model="linkForm.url" class="cx-input" type="url" required placeholder="webcal://www.facebook.com/events/ical/upcoming/?uid=…" autocomplete="off" /></label>
+        <button class="cx-btn gold" :disabled="busy || !linkForm.url"><HhIcon name="plus" /> {{ busy ? 'Checking…' : 'Add Calendar' }}</button>
+      </form>
+      <details class="cal-link-help"><summary>Where do I find the link?</summary><ul>
+        <li><b>Facebook:</b> Events → Your events → ⋯ → <i>Add to calendar</i> / <i>Export events</i> → copy the “Upcoming events” link.</li>
+        <li><b>Google Calendar:</b> Settings → your calendar → Integrate calendar → <i>Secret address in iCal format</i>.</li>
+        <li><b>Outlook / Microsoft 365:</b> Settings → Calendar → Shared calendars → <i>Publish a calendar</i> → copy the ICS link.</li>
+        <li><b>Apple iCloud:</b> Calendar app → share the calendar → <i>Public Calendar</i> → copy the link.</li>
+        <li><b>Calendly:</b> Integrations → Calendar connections, or any “Subscribe” (.ics) link.</li>
+      </ul><p class="cx-muted">A private link works like a password: HushHawk stores it encrypted and never shows it again.</p></details>
     </div>
 
     <div class="cal-kpis">
@@ -106,7 +129,7 @@ const parseTime = s => { const m = String(s || '').trim().match(/^(\d{1,2})(?::(
 export default {
   name: 'CalendarClientView',
   emits: ['navigate'],
-  data: () => ({ D, events: [], tasks: [], contracts: [], me: '', focus: 0, weekStart: 0, month: 0, mode: 'week', scope: 'company', shown: KINDS.map(k => k.k), upTab: 7, sel: null, form: null, notice: '', busy: false, sync: {}, ext: [], px: 0.9, showMine: true, recs: false, full: false }),
+  data: () => ({ D, events: [], tasks: [], contracts: [], me: '', focus: 0, weekStart: 0, month: 0, mode: 'week', scope: 'company', shown: KINDS.map(k => k.k), upTab: 7, sel: null, form: null, notice: '', busy: false, sync: {}, ext: [], links: [], showLinks: false, linkForm: { name: '', url: '' }, px: 0.9, showMine: true, recs: false, full: false }),
   computed: {
     kinds() { return KINDS; },
     syncButtons() {
@@ -119,7 +142,7 @@ export default {
     all() {
       const ev = this.events.flatMap(e => { const t0 = sod(e.date + 'T00:00:00'), min = parseTime(e.time), base = { rid: e.id, src: 'event', min, dur: 60, time: e.time, title: e.title, kind: kindOf(e.type || e.title), where: e.address, who: e.rep, notes: e.notes, synced: e.synced || {}, link: e.meetingUrl || null, repeat: e.repeat || null };
         return this.occurrences(t0, e.repeat).map((t, i) => ({ ...base, id: 'e' + e.id + (i ? '-' + i : ''), t })); });
-      const ex = this.ext.map(x => { const d = x.allDay ? new Date(x.date + 'T00:00:00') : new Date(x.start), min = x.allDay ? null : d.getHours() * 60 + d.getMinutes(); return { id: 'x' + x.id, src: x.provider, t: sod(d.getTime()), min, dur: x.end && !x.allDay ? Math.max(15, (new Date(x.end) - d) / 6e4) : 60, time: x.allDay ? '' : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), title: x.title, kind: x.meetingUrl ? 'meeting' : 'appt', where: x.address, who: x.provider === 'google' ? 'Google Calendar' : 'Outlook', notes: '', link: x.meetingUrl || x.link }; });
+      const ex = this.ext.map(x => { const d = x.allDay ? new Date(x.date + 'T00:00:00') : new Date(x.start), min = x.allDay ? null : d.getHours() * 60 + d.getMinutes(); return { id: 'x' + x.id, src: x.provider, t: sod(d.getTime()), min, dur: x.end && !x.allDay ? Math.max(15, (new Date(x.end) - d) / 6e4) : 60, time: x.allDay ? '' : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), title: x.title, kind: x.meetingUrl ? 'meeting' : 'appt', where: x.address, who: x.provider === 'link' ? x.source : x.provider === 'google' ? 'Google Calendar' : 'Outlook', notes: '', link: x.meetingUrl || x.link }; });
       const tk = this.tasks.filter(x => !x.done).map(x => ({ x, t: taskDueDay(x) })).filter(o => o.t != null).map(({ x, t }) => ({ id: 't' + x.id, src: 'task', t, min: null, time: '', title: x.title, kind: /contract|deadline/i.test(x.category) ? 'deadline' : 'task', where: x.deal, who: x.assignee, notes: x.description }));
       const cl = this.contracts.filter(c => c.closingDate).map(c => ({ id: 'c' + c.id, src: 'contract', t: sod(c.closingDate), min: null, time: '', title: 'Closing – ' + c.address, kind: 'closing', where: c.address, who: c.titleAgency || '', notes: c.code }));
       return [...ev, ...ex, ...tk, ...cl];
@@ -217,7 +240,27 @@ export default {
         const j = await fetch('/api/v1/calendar-sync/' + p + '/events?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to)).then(x => x.json()).catch(() => null);
         if (j && j.ok) out.push(...j.events); else this.notice = 'Could not read ' + (p === 'google' ? 'Google Calendar' : 'Outlook') + ': ' + ((j && j.error) || 'no answer');
       }
+      // Calendar links (iCal): Facebook, Google, Outlook, Apple, Calendly.
+      const [l, le] = await Promise.all([fetch('/api/v1/calendar-links').then(x => (x.ok ? x.json() : null)).catch(() => null), fetch('/api/v1/calendar-links/events?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to)).then(x => (x.ok ? x.json() : null)).catch(() => null)]);
+      this.links = (l && l.links) || [];
+      if (le && le.ok) { out.push(...le.events); if (le.errors && le.errors.length) this.notice = 'Could not read ' + le.errors.map(e => e.name).join(', ') + ': ' + le.errors[0].error; }
       this.ext = out;
+    },
+    async addLink() {
+      this.busy = true; this.notice = '';
+      try {
+        const r = await fetch('/api/v1/calendar-links', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.linkForm) }), j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+        this.notice = j.link.name + ' is connected (' + j.link.upcoming + ' events in the next 6 months).'; this.linkForm = { name: '', url: '' };
+        await this.loadSync();
+      } catch (e) { this.notice = 'Calendar not added: ' + e.message; }
+      this.busy = false;
+    },
+    async removeLink(l) {
+      if (!window.confirm('Remove ' + l.name + '? Its events stop showing here; nothing is deleted from that calendar.')) return;
+      this.busy = true;
+      try { const r = await fetch('/api/v1/calendar-links/' + encodeURIComponent(l.id), { method: 'DELETE' }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); this.notice = l.name + ' removed.'; await this.loadSync(); } catch (e) { this.notice = 'Not removed: ' + e.message; }
+      this.busy = false;
     },
     async syncClick(p) {
       if (!p.connected) {
@@ -322,4 +365,9 @@ export default {
 .cal-tl li { position: relative; display: grid; grid-template-columns: 74px 1fr; gap: 2px 10px; padding: 6px 10px; border-radius: 8px; background: #f7f9fd; cursor: pointer; }
 .cal-tl li i { position: absolute; left: -17px; top: 11px; width: 10px; height: 10px; border-radius: 50%; background: var(--k, #1d5ead); border: 2px solid #fff; }
 .cal-tl li span { font-size: 12px; font-weight: 700; color: #4a5a75; } .cal-tl li em { font-style: normal; font-size: 13px; font-weight: 700; color: #0c1a33; display: flex; gap: 5px; align-items: center; } .cal-tl li small { grid-column: 2; font-size: 11.5px; color: #4a5a75; }
+.cal-links { display: flex; flex-direction: column; gap: 10px; } .cal-link-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cal-link-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, .25); } .cal-link-list small { flex: 1 1 260px; color: #94a3b8; font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
+.cal-link-form { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(220px, 3fr) auto; gap: 8px; align-items: end; } .cal-link-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #cbd5e1; min-width: 0; }
+.cal-link-help { font-size: 12.5px; color: #cbd5e1; } .cal-link-help summary { cursor: pointer; color: #e9c46a; } .cal-link-help ul { margin: 6px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; } .cal-link-help p { margin: 4px 0 0; font-size: 12px; }
+@media (max-width: 760px) { .cal-link-form { grid-template-columns: 1fr; } }
 </style>

@@ -63,6 +63,9 @@ async function kvSet(key, value) {
 }
 async function kvDel(key) { await pool.query('DELETE FROM ops.kv_store WHERE key = $1', [key]); }
 
+// Shared with the calendar-link service, which keeps private calendar feed addresses encrypted the same way.
+export { seal as sealSecret, unseal as unsealSecret, kvGet, kvSet };
+
 // --------------------------------------------------------------------------
 // E-signature: Dropbox Sign
 // --------------------------------------------------------------------------

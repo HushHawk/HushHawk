@@ -444,7 +444,7 @@ function getTimeGreeting(hour) {
     return 'Good night';
 }
 
-export async function processAdminAIQuery(userQuery, optionsOrHistory = {}) {
+async function builtInAnswer(userQuery, optionsOrHistory = {}) {
     const data = await dataset();
     const options = Array.isArray(optionsOrHistory) ? { history: optionsOrHistory } : (optionsOrHistory || {});
     const clientHour = typeof options.clientHour === 'number' ? options.clientHour : new Date().getHours();
@@ -1008,3 +1008,56 @@ export async function processAdminAIQuery(userQuery, optionsOrHistory = {}) {
         intent: 'OUT_OF_SCOPE'
     };
 }
+
+// ============================================================================
+// 4. HAWKAI REPLIES: AI MODEL WHEN A KEY IS SET, BUILT-IN ANSWERS OTHERWISE
+// ============================================================================
+
+export const aiModelConfigured = () => Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY);
+export const aiModelName = () => (process.env.GEMINI_API_KEY ? `Gemini (${process.env.GEMINI_MODEL || 'gemini-2.5-flash'})` : process.env.OPENAI_API_KEY ? `OpenAI (${process.env.OPENAI_MODEL || 'gpt-4o-mini'})` : null);
+
+const HAWKAI_SYSTEM = `You are HawkAI, the operations assistant inside HushHawk, a real-estate wholesaling CRM for a Jacksonville, Florida team.
+Answer only from the live records in the context. If the records do not hold the answer, say so plainly and suggest where in HushHawk to look.
+Never invent names, numbers, addresses, phone numbers or dates. Keep answers short and practical, in markdown, with lists where they help.
+"builtInFinding" is what HushHawk's own lookup found for this question; use it, and correct or extend it from the records.`;
+
+const pick = (o, keys) => Object.fromEntries(keys.filter(k => o && o[k] != null && o[k] !== '').map(k => [k, o[k]]));
+
+/** A compact, current snapshot of the records for the AI model (limited so a question stays fast and cheap). */
+async function hawkContext(base) {
+    const d = await dataset();
+    const props = new Map((d.core.properties || []).map(p => [p.property_id, p]));
+    const open = (d.core.tasks || []).filter(t => !/done|complete|closed/i.test(String(t.status || '')));
+    return {
+        today: new Date().toISOString().slice(0, 10),
+        counts: { leads: d.core.leads.length, properties: d.core.properties.length, openTasks: open.length, cashBuyers: d.crm.cash_buyers.length },
+        leads: d.core.leads.slice(0, 80).map(l => ({ ...pick(l, ['full_name', 'name', 'status', 'stage', 'lead_source', 'priority_score', 'created_at', 'assigned_to', 'crownkey']),
+            address: (props.get(l.property_id) || {}).address_line1 || l.address || undefined, hasPhone: Boolean(l.phone || l.primary_phone), hasEmail: Boolean(l.email || l.primary_email) })),
+        properties: d.core.properties.slice(0, 80).map(p => ({ ...pick(p, ['address_line1', 'city', 'postal_code', 'property_type', 'assessed_value', 'created_at']),
+            owner: (p.metadata || {}).county_owner_of_record, lastSale: (p.metadata || {}).last_sale_date, yearBuilt: (p.metadata || {}).year_built })),
+        openTasks: open.slice(0, 60).map(t => pick(t, ['title', 'priority', 'status', 'due_date', 'assignee', 'category'])),
+        cashBuyers: d.crm.cash_buyers.slice(0, 40).map(b => pick(b, ['name', 'company', 'buy_box', 'markets', 'min_price', 'max_price'])),
+        recentChanges: d.audit.audit_events.slice(0, 25).map(a => pick(a, ['actor', 'action', 'entity_type', 'created_at'])),
+        builtInFinding: String(base.answer || '').slice(0, 4000)
+    };
+}
+
+/** HawkAI answers a question. With an AI key the model writes the answer from live records; without one, or if
+ *  the model does not answer in time, the built-in answer is returned. `engine` says which one answered. */
+export async function processAdminAIQuery(userQuery, optionsOrHistory = {}) {
+    const base = await builtInAnswer(userQuery, optionsOrHistory);
+    const q = String(userQuery || '').trim();
+    if (!q || !aiModelConfigured()) return { ...base, engine: 'built-in' };
+    try {
+        const opts = Array.isArray(optionsOrHistory) ? { history: optionsOrHistory } : (optionsOrHistory || {});
+        const history = (Array.isArray(opts.history) ? opts.history : []).slice(-6)
+            .map(m => `${m.role === 'user' ? 'Admin' : 'HawkAI'}: ${String(m.text || '').slice(0, 600)}`).join('\n');
+        const context = await hawkContext(base);
+        const text = await callGenerativeLLM(HAWKAI_SYSTEM, history ? `Earlier in this chat:\n${history}\n\nQuestion: ${q}` : q, context, { timeoutMs: 25000 });
+        return text ? { ...base, answer: text, engine: 'ai', model: aiModelName() } : { ...base, engine: 'built-in' };
+    } catch (err) {
+        console.warn('[HawkAI] AI model failed, using the built-in answer:', err.message);
+        return { ...base, engine: 'built-in' };
+    }
+}
+

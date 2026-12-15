@@ -411,6 +411,7 @@
 </template>
 
 <script>
+import { floatWindow } from './floatingWindow.js';
 const API_BASE = (typeof window !== 'undefined' && window.location.origin)
   ? `${window.location.origin}/api/v1`
   : 'http://3.148.218.118/api/v1';
@@ -580,6 +581,7 @@ export default {
     }, 2500);
   },
   beforeUnmount() {
+    if (this.unfloat) this.unfloat();
     if (typeof window !== 'undefined') {
       window.removeEventListener('open-partner-chat', this.handleExternalChatOpen);
       window.removeEventListener('keydown', this.handleGlobalKeydown);
@@ -684,11 +686,9 @@ export default {
           }
         }
         window.dispatchEvent(new CustomEvent('hushhawk-partner-chat-state', { detail: { open: isActive } }));
-        // Direct DOM safeguard to guarantee HawkAI never overlays the chat window
-        const hawkEls = document.querySelectorAll('.hawk-copilot-container, .hawk-launcher-btn');
-        hawkEls.forEach(el => {
-          el.style.display = isActive ? 'none' : '';
-        });
+        // Team Chat and HawkAI are both floating windows now: neither hides the other.
+        if (this.unfloat) { this.unfloat(); this.unfloat = null; }
+        if (this.isOpen) this.$nextTick(() => { const w = this.$el && this.$el.querySelector && this.$el.querySelector('.partner-chat-window'); if (w) this.unfloat = floatWindow(w, w.querySelector('.mac-title-bar') || w, 'hh-float:teamchat'); });
       }
     },
     handleGlobalKeydown(e) {
@@ -2515,5 +2515,16 @@ export default {
   .mac-active-layer-pill {
     max-width: 75px;
   }
+}
+</style>
+
+<style>
+/* Floating windows: Team Chat and HawkAI can be open together. Until one is dragged, they sit side by side
+   in the bottom-right corner, and each launcher moves aside so it is never hidden under the other window. */
+@media (min-width: 769px) {
+  body.hawk-ai-open .partner-chat-window:not(.hh-moved) { right: max(12px, min(510px, calc(100vw - 604px))); }
+  body.hawk-ai-open .partner-launcher-btn { right: max(12px, min(510px, calc(100vw - 260px))); bottom: 24px; }
+  body.partner-chat-active .hawk-launcher-btn { right: max(12px, min(620px, calc(100vw - 160px))); }
+  .partner-chat-window.hh-dragging, .hawk-copilot-drawer.hh-dragging { transition: none !important; user-select: none; box-shadow: 0 34px 80px rgba(0, 0, 0, .9), 0 0 0 1px rgba(212, 175, 55, .6); }
 }
 </style>

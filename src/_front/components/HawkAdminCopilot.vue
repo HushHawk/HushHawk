@@ -27,9 +27,9 @@
 
     <!-- Slide-out Drawer Panel -->
     <transition name="hawk-slide">
-      <div v-if="isOpen" class="hawk-copilot-drawer">
+      <div v-if="isOpen" ref="drawer" class="hawk-copilot-drawer">
         <!-- Header -->
-        <div class="hawk-drawer-header">
+        <div ref="drawerHead" class="hawk-drawer-header" title="Drag to move · double-click to put back">
           <div class="hawk-header-left">
             <div class="hawk-logo-icon">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor">
@@ -48,7 +48,7 @@
                 <span class="hawk-role-pill">ENTERPRISE</span>
               </div>
               <div class="hawk-subtitle">
-                <span class="hawk-status-dot"></span> Connected to your live records
+                <span class="hawk-status-dot"></span> Connected to your live records<template v-if="aiStatus"> · <span :title="aiStatus.aiModel ? 'Answers are written by ' + aiStatus.model + ' from your live records.' : 'No AI key on the server yet, so HawkAI uses its built-in answers.'">{{ aiStatus.aiModel ? aiStatus.model : 'Built-in answers' }}</span></template>
               </div>
             </div>
           </div>
@@ -180,6 +180,7 @@
 </template>
 
 <script>
+import { floatWindow } from './floatingWindow.js';
 export default {
   name: 'HawkAdminCopilot',
   data() {
@@ -223,11 +224,11 @@ export default {
       ],
       messages: [],
       isSuppressedByPartnerChat: false,
+      aiStatus: null,
     };
   },
   computed: {
     shouldShowCopilot() {
-      if (this.isSuppressedByPartnerChat) return false;
       if (typeof window === 'undefined') return false;
       const path = (this.$route?.path || window.location.pathname || '').toLowerCase();
       if (path === '/login' || path.startsWith('/login') || path === '/signup' || path.startsWith('/signup') || path === '/forgot-password' || path.startsWith('/forgot-password')) {
@@ -242,6 +243,13 @@ export default {
     }
   },
   watch: {
+    // A floating window: draggable by its header, and it stays open alongside Team Chat.
+    isOpen(open) {
+      if (open && !this.aiStatus) fetch('/api/v1/ai/status').then(r => (r.ok ? r.json() : null)).then(j => { this.aiStatus = j; }).catch(() => {});
+      if (typeof document !== 'undefined') document.body.classList.toggle('hawk-ai-open', !!open);
+      if (this.unfloat) { this.unfloat(); this.unfloat = null; }
+      if (open) this.$nextTick(() => { this.unfloat = floatWindow(this.$refs.drawer, this.$refs.drawerHead, 'hh-float:hawkai'); });
+    },
     '$route'() {
       this.checkAuthStatus();
     },
@@ -268,6 +276,8 @@ export default {
     this.authCheckInterval = setInterval(this.checkAuthStatus, 500);
   },
   beforeUnmount() {
+    if (this.unfloat) this.unfloat();
+    if (typeof document !== 'undefined') document.body.classList.remove('hawk-ai-open');
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('storage', this.checkAuthStatus);
     window.removeEventListener('popstate', this.checkAuthStatus);
@@ -445,6 +455,7 @@ export default {
           headers,
           body: JSON.stringify({
             query: q,
+            history: this.messages.slice(-7, -1).filter(m => m.sender === 'user' || m.sender === 'ai').map(m => ({ role: m.sender === 'user' ? 'user' : 'assistant', text: String(m.text || '').slice(0, 600) })),
             clientHour: new Date().getHours(),
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             clientTime: new Date().toISOString()

@@ -482,14 +482,17 @@
     }
 }
 
-/* 13. Guaranteed Complete Suppression of HawkAI when Partner Chat is Active */
-body.partner-chat-active .hawk-copilot-container,
-body.partner-chat-active .hawk-launcher-btn,
-body.partner-chat-active .hawk-copilot-drawer {
-    display: none !important;
-    visibility: hidden !important;
-    opacity: 0 !important;
-    pointer-events: none !important;
+/* 13. On phones both windows are full-screen sheets, so HawkAI steps aside while Team Chat is open.
+   On larger screens they are floating windows and stay open together. */
+@media (max-width: 768px) {
+    body.partner-chat-active .hawk-copilot-container,
+    body.partner-chat-active .hawk-launcher-btn,
+    body.partner-chat-active .hawk-copilot-drawer {
+        display: none !important;
+        visibility: hidden !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+    }
 }
 
 /* 14. Guaranteed Complete Suppression of Partner Chat & Inbound Popups on Login / Auth Views */

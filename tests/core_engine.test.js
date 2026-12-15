@@ -1441,3 +1441,72 @@ test('BatchLeads: a pushed lead is saved and sent to Podio with fields Podio kno
         delete process.env.PODIO_CLIENT_ID; delete process.env.PODIO_APP_TOKEN;
     }
 });
+
+// ---------------------------------------------------------------- client update notes (Dec 15)
+test('property types: one shared list, saved with a subtype, and old values are read into it', async () => {
+    const fs = await import('node:fs');
+    const backendCopy = fs.readFileSync(new URL('../backend/src/services/propertyTypes.js', import.meta.url), 'utf8');
+    const frontendCopy = fs.readFileSync(new URL('../src/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/views/propertyTypes.js', import.meta.url), 'utf8');
+    assert.equal(frontendCopy, backendCopy, 'the frontend copy of propertyTypes.js must match the backend one');
+    const { PROPERTY_TYPES, propertyTypeOf, typesInText } = await import('../backend/src/services/propertyTypes.js');
+    assert.deepEqual(PROPERTY_TYPES.map(t => t.label), ['Single-Family', 'Multifamily', 'Condo / Townhome', 'Mobile / Manufactured', 'Commercial', 'Industrial', 'Mixed-Use', 'Land']);
+    assert.ok(PROPERTY_TYPES.every(t => t.subtypes.length >= 4));
+    assert.deepEqual(propertyTypeOf({ property_type: 'SFH' }), { type: 'Single-Family', subtype: 'Detached house', chosen: false });
+    assert.equal(propertyTypeOf({ property_type: 'Multi-Family (Duplex)' }).subtype, 'Duplex');
+    assert.equal(propertyTypeOf({ metadata: { land_use_code: '004' } }).type, 'Condo / Townhome');
+    assert.deepEqual(typesInText('SFR, duplex / land'), ['Single-Family', 'Multifamily', 'Land']);
+
+    const p = await makeProperty(`${run}-PT1`);
+    const bad = await asJson(await json('PATCH', `/properties/${p.property_id}/facts`, { property_class: 'Multifamily', property_subtype: 'Warehouse' }));
+    assert.equal(bad.status, 400);
+    const ok = await asJson(await json('PATCH', `/properties/${p.property_id}/facts`, { property_class: 'Multifamily', property_subtype: 'Triplex' }));
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.property_type, 'Multifamily');
+    assert.equal(ok.body.metadata.property_subtype, 'Triplex');
+    assert.deepEqual(propertyTypeOf({ property_type: ok.body.property_type, metadata: ok.body.metadata }), { type: 'Multifamily', subtype: 'Triplex', chosen: true });
+});
+
+test('county data: priority counties are chosen by the team, and the registry carries update times and cities', async () => {
+    const first = await asJson(await json('GET', '/county-data/overview'));
+    assert.equal(first.status, 200);
+    assert.ok(first.body.generatedAt);
+    assert.ok(Array.isArray(first.body.focus));
+    const saved = await asJson(await json('PUT', '/county-data/focus', { codes: ['DUV', 'NOPE'] }));
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.body.focus, ['DUV']);
+    const after = await asJson(await json('GET', '/county-data/overview'));
+    assert.deepEqual(after.body.focus, ['DUV']);
+    const duval = after.body.registry.find(c => c.code === 'DUV');
+    assert.ok(duval && 'last_update' in duval && Array.isArray(duval.cities));
+    assert.equal((await json('PUT', '/county-data/focus', {})).status, 400);
+});
+
+test('calendar links: iCal feeds are read with time zones, repeats and exclusions; unsafe links are refused', async () => {
+    const { parseIcs, normalizeUrl, sourceOf } = await import('../backend/src/services/calendarLinkService.js');
+    const ics = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Open house\\, Soutel\r\nDTSTART;TZID=America/New_York:20261218T100000\r\nDTEND;TZID=America/New_York:20261218T113000\r\nEND:VEVENT\r\n'
+        + 'BEGIN:VEVENT\r\nUID:w\r\nSUMMARY:Team call\r\nDTSTART:20261201T150000Z\r\nDURATION:PT30M\r\nRRULE:FREQ=WEEKLY;BYDAY=TU,TH;COUNT=6\r\nEXDATE:20261203T150000Z\r\nEND:VEVENT\r\n'
+        + 'BEGIN:VEVENT\r\nUID:c\r\nSTATUS:CANCELLED\r\nSUMMARY:Gone\r\nDTSTART:20261219T150000Z\r\nEND:VEVENT\r\nEND:VCALENDAR';
+    const ev = parseIcs(ics, { from: Date.UTC(2026, 10, 1), to: Date.UTC(2027, 0, 1), source: 'Facebook', linkId: 't' });
+    assert.equal(ev.find(e => e.title === 'Open house, Soutel').start, '2026-12-18T15:00:00.000Z');
+    assert.equal(ev.filter(e => e.title === 'Team call').length, 5);
+    assert.ok(!ev.some(e => e.title === 'Gone'));
+    assert.equal(sourceOf('www.facebook.com'), 'Facebook');
+    assert.equal(normalizeUrl('webcal://www.facebook.com/events/ical/upcoming/?uid=1&key=k').protocol, 'https:');
+    assert.throws(() => normalizeUrl('http://example.com/cal.ics'));
+    const local = await asJson(await json('POST', '/calendar-links', { name: 'x', url: 'https://127.0.0.1/cal.ics' }));
+    assert.equal(local.status, 400);
+    const list = await asJson(await json('GET', '/calendar-links'));
+    assert.equal(list.status, 200);
+    assert.ok(Array.isArray(list.body.links));
+});
+
+test('HawkAI says which engine answered, and uses its built-in answers when no AI key is set', async () => {
+    delete process.env.GEMINI_API_KEY; delete process.env.OPENAI_API_KEY;
+    const st = await asJson(await json('GET', '/ai/status'));
+    assert.equal(st.status, 200);
+    assert.equal(st.body.aiModel, false);
+    const r = await asJson(await json('POST', '/ai/query', { query: 'What tasks are pending?', history: [{ role: 'user', text: 'hi' }] }));
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.engine, 'built-in');
+    assert.ok(r.body.answer);
+});
