@@ -77,7 +77,7 @@
       <div class="dm-right">
         <div class="cx-panel">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="map" /></span><div><h3>Geographic Coverage – Mailing</h3><p>Where the letters went, by county and property ZIP</p></div></div>
-          <svg viewBox="0 0 200 175" class="dm-map" role="img" aria-label="Map of letters by county"><path :d="flPath" /><circle v-for="c in mapDots" :key="c.code" :cx="c.x" :cy="c.y" :r="c.r" :style="{ fill: c.fill }"><title>{{ c.name }}: {{ c.pieces }} letters, {{ c.responded }} responses</title></circle></svg>
+          <svg :viewBox="flView" class="dm-map" role="img" aria-label="Map of letters by Florida county"><path v-for="c in mapCounties" :key="c.fips" :d="c.d" :style="{ fill: c.fill }"><title>{{ c.name }} County: {{ c.pieces }} letters, {{ c.responded }} responses</title></path></svg>
           <template v-if="coverage.zips.length"><div class="dm-legend"><span>Fewer</span><i></i><span>More letters</span></div>
             <div class="dm-zips"><span v-for="z in coverage.zips.slice(0, 18)" :key="z.code" :style="{ background: heat(z.pieces, maxZip) }" :title="z.pieces + ' letters, ' + z.scanned + ' scanned, ' + z.responded + ' responded'"><b>{{ z.code }}</b>{{ z.pieces }}</span></div>
             <ul class="dm-rows"><li v-for="c in coverage.counties" :key="c.code"><HhIcon name="mapPin" class="cx-gold" />{{ c.name || c.code }}<small>{{ c.mailed }} mailed · {{ c.responded }} responded</small><em>{{ c.pieces }}</em></li></ul></template>
@@ -132,7 +132,8 @@
 
 <script>
 import InHouseMailing from './InHouseMailing.vue';
-import { FL_PATH, FL_DOTS } from './floridaMap.js';
+import { FL_CODE_NAMES, countyKey } from './floridaMap.js';
+import { FL_COUNTIES, FL_VIEWBOX } from './flCounties.js';
 const EMPTY = () => ({ pillars: [], excludePillars: [], counties: [], propertyTypes: [], minValue: '', maxValue: '', ownedYears: '', ownerType: '', ownerPlace: '', excludeContactedDays: '' });
 const isSet = v => (Array.isArray(v) ? v.length > 0 : v !== '' && v != null);
 const MAIN = ['ABS', 'OOS', 'FC', 'PFC', 'TAX', 'CODE', 'ML', 'PRB', 'VAC'];
@@ -141,7 +142,7 @@ export default {
   name: 'DirectMailClientView',
   components: { InHouseMailing },
   emits: ['navigate'],
-  data: () => ({ status: null, runs: [], tracking: null, pillarStats: {}, auds: {}, touch: 1, runTab: 'active', leads: [], contracts: [], spend: null, flPath: FL_PATH, flt: EMPTY(), lists: [], listId: '', audBusy: false, coverage: { counties: [], zips: [] }, follow: { assign: false, assignTo: '', tasks: false, leads: false }, followLoaded: false, team: [], notice: '', busy: false }),
+  data: () => ({ status: null, runs: [], tracking: null, pillarStats: {}, auds: {}, touch: 1, runTab: 'active', leads: [], contracts: [], spend: null, flt: EMPTY(), lists: [], listId: '', audBusy: false, coverage: { counties: [], zips: [] }, follow: { assign: false, assignTo: '', tasks: false, leads: false }, followLoaded: false, team: [], notice: '', busy: false }),
   computed: {
     aud() { return this.auds[this.touch] || null; },
     sentFilters() { return JSON.parse(JSON.stringify(this.flt)); },
@@ -149,9 +150,12 @@ export default {
     choices() { return (this.aud && this.aud.choices) || { counties: [], propertyTypes: [], signals: [] }; },
     signalChoices() { const have = this.choices.signals, n = k => (have.find(x => x.key === k) || { count: 0 }).count; return [...MAIN, ...have.map(x => x.key).filter(k => !MAIN.includes(k))].map(key => ({ key, label: PILLARS[key] || key, count: n(key) })); },
     maxZip() { return Math.max(1, ...this.coverage.zips.map(z => z.pieces)); },
-    mapDots() {
+    flView: () => FL_VIEWBOX,
+    // Real county outlines (U.S. Census), shaded by how many letters went to each county.
+    mapCounties() {
       const max = Math.max(1, ...this.coverage.counties.map(c => c.pieces));
-      return Object.entries(FL_DOTS).filter(([k]) => k !== 'FLA').map(([code, [x, y]]) => { const c = this.coverage.counties.find(z => z.code === code) || { name: code, pieces: 0, responded: 0 }; return { ...c, code, x, y, r: c.pieces ? 4 + 6 * (c.pieces / max) : 2.5, fill: c.pieces ? this.heat(c.pieces, max) : '#48617f' }; });
+      const by = new Map(this.coverage.counties.map(c => [countyKey(c.name || FL_CODE_NAMES[c.code] || c.code), c]));
+      return FL_COUNTIES.map(f => { const c = by.get(countyKey(f.name)) || { pieces: 0, responded: 0 }; return { ...f, pieces: c.pieces, responded: c.responded, fill: c.pieces ? this.heat(c.pieces, max) : '#1a3d6e' }; });
     },
     channelCards() {
       const c = (this.tracking && this.tracking.channels) || {};
@@ -257,7 +261,7 @@ export default {
 .dm-ck { display: flex; gap: 7px; align-items: center; padding: 3px 0; font-size: 12.5px; color: #dbe5f5; cursor: pointer; } .dm-ck em { margin-left: auto; font-style: normal; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: rgba(110, 170, 240, .15); color: #cfe2ff; font-size: 11.5px; } .dm-ck input { accent-color: #d6a446; }
 .dm-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .dm-two label, .dm-fl { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; font-size: 11.5px; color: var(--cx-sub); } .dm-two input { min-width: 0; width: 100%; }
 .dm-msg { margin: 0; font-size: 12.5px; color: #f3d27c; } .dm-h5 { margin: 10px 0 4px; font-size: 12.5px; color: #fff; }
-.dm-map { display: block; width: 100%; max-height: 230px; } .dm-map path { fill: rgba(70, 130, 200, .16); stroke: #4f86c6; stroke-width: 1; } .dm-map circle { stroke: #fff; stroke-width: .6; }
+.dm-map { display: block; width: 100%; max-height: 230px; } .dm-map path { stroke: #5d8fcf; stroke-width: .5; stroke-linejoin: round; } .dm-map path:hover { stroke: #fff; stroke-width: 1; }
 .dm-legend { display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 11px; color: var(--cx-sub); } .dm-legend i { width: 110px; height: 7px; border-radius: 99px; background: linear-gradient(90deg, rgb(38, 92, 150), rgb(228, 152, 50)); }
 .dm-zips { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 4px; margin: 8px 0; } .dm-zips span { display: flex; justify-content: space-between; padding: 5px 7px; border-radius: 6px; font-size: 11.5px; color: #fff; } .dm-bysig { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--cx-line); }
 .dm-sw { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--cx-line); cursor: pointer; } .dm-sw b { display: block; font-size: 12.5px; color: #fff; } .dm-sw small { font-size: 11px; color: var(--cx-sub); }

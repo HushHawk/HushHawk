@@ -38,10 +38,13 @@
                 <p class="co-big"><b>{{ k.counties ?? '—' }}</b> Counties</p>
                 <ul class="cx-list"><li><span class="cx-up"><HhIcon name="check" /></span>{{ k.activeCounties ?? 0 }} with records</li><li><span class="cx-up"><HhIcon name="check" /></span>{{ priority.length }} Priority Counties</li><li><span class="cx-up"><HhIcon name="check" /></span>Statewide parcel roll available</li></ul>
               </div>
-              <svg viewBox="0 0 200 175" class="co-fl-svg" aria-label="Florida map">
-                <path d="M3,3 L68,3 L71,11 L105,13 L138,15 L156,11 L160,22 L166,45 L178,73 L179,87 L190,115 L192,129 L190,148 L182,165 L170,168 L162,160 L149,143 L145,126 L135,115 L126,101 L123,87 L125,64 L120,55 L110,42 L100,32 L90,28 L78,34 L65,40 L57,34 L45,25 L30,20 L12,21 L5,22 Z" />
-                <circle v-for="d in dots" :key="d.code" :cx="d.x" :cy="d.y" r="5" :class="{ on: d.active }"><title>{{ d.code }}</title></circle>
-              </svg>
+              <div class="co-fl-wrap">
+                <svg :viewBox="flView" class="co-fl-svg" role="img" aria-label="Map of Florida's 67 counties">
+                  <path v-for="c in mapCounties" :key="c.fips" :d="c.d" :class="c.state"><title>{{ c.name }} County: {{ c.label }}</title></path>
+                  <text v-for="c in mapCounties.filter(x => x.state === 'on')" :key="'t' + c.fips" :x="c.cx" :y="c.cy" class="co-fl-lbl">{{ c.name }}</text>
+                </svg>
+                <div class="co-fl-key"><span><i class="on"></i>Has records</span><span><i class="reg"></i>Set up, no records yet</span><span><i></i>Not set up</span></div>
+              </div>
             </div>
           </div>
         </div>
@@ -113,10 +116,11 @@
 
 <script>
 import { toCsv, downloadCsv } from '../csv.js';
-import { FL_DOTS as DOTS } from './floridaMap.js';
+import { countyKey } from './floridaMap.js';
+import { FL_COUNTIES, FL_VIEWBOX } from './flCounties.js';
 // Every Florida county, so the registry shows what is not set up yet.
 const FLORIDA = 'Alachua,Baker,Bay,Bradford,Brevard,Broward,Calhoun,Charlotte,Citrus,Clay,Collier,Columbia,DeSoto,Dixie,Duval,Escambia,Flagler,Franklin,Gadsden,Gilchrist,Glades,Gulf,Hamilton,Hardee,Hendry,Hernando,Highlands,Hillsborough,Holmes,Indian River,Jackson,Jefferson,Lafayette,Lake,Lee,Leon,Levy,Liberty,Madison,Manatee,Marion,Martin,Miami-Dade,Monroe,Nassau,Okaloosa,Okeechobee,Orange,Osceola,Palm Beach,Pasco,Pinellas,Polk,Putnam,St. Johns,St. Lucie,Santa Rosa,Sarasota,Seminole,Sumter,Suwannee,Taylor,Union,Volusia,Wakulla,Walton,Washington'.split(',');
-const plain = n => String(n || '').toLowerCase().replace(/ county$/, '').replace(/^saint /, 'st. ').replace(/[^a-z]/g, '');
+const plain = countyKey;
 const SHORT = { FC: 'Foreclosure', PRB: 'Probate', TAX: 'Tax Delinq.', CODE: 'Code/Muni.', PERMIT: 'Permits', OWN: 'Ownership', EVI: 'Evictions', VAC: 'Vacant', DIV: 'Divorce', INH: 'Inherited' };
 export default {
   name: 'CountyOpsView',
@@ -128,7 +132,13 @@ export default {
     k() { return this.d.kpis || {}; },
     last() { return this.d.lastScan; },
     priority() { return (this.d.registry || []).filter(c => c.records > 0).slice(0, 6); },
-    dots() { const active = new Set(this.priority.map(c => c.code)); return Object.entries(DOTS).map(([code, [x, y]]) => ({ code, x, y, active: active.has(code) })); },
+    flView: () => FL_VIEWBOX,
+    // Real county outlines (U.S. Census), coloured from the registry: records, set up with none yet, or not set up.
+    mapCounties() {
+      const reg = new Map((this.d.registry || []).map(c => [plain(c.name), c]));
+      return FL_COUNTIES.map(f => { const r = reg.get(plain(f.name)); const state = r ? (r.records > 0 ? 'on' : 'reg') : 'off';
+        return { ...f, state, label: r ? (r.records > 0 ? this.num(r.records) + (r.records === 1 ? ' record' : ' records') : 'set up, no records yet') : 'not set up' }; });
+    },
     shortCats() { return Object.entries(SHORT).map(([key, short]) => ({ key, short })); },
     everyCounty() { const have = new Set((this.d.registry || []).map(c => plain(c.name))); return [...(this.d.registry || []), ...FLORIDA.filter(n => !have.has(plain(n))).map(n => ({ code: 'x-' + n, name: n + ' County', records: 0, pillars: {}, missing: true }))]; },
     rows() { const q = this.q.trim().toLowerCase(); return (this.all67 || q ? this.everyCounty : this.d.registry || []).filter(c => !q || c.name.toLowerCase().includes(q)); },
@@ -182,10 +192,13 @@ export default {
 .co-prio li { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 8px; color: #fff; font-size: 14px; }
 .co-prio li.on { border: 1px solid #f1c75b; background: rgba(241, 199, 91, .12); }
 .co-prio em { font-style: normal; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 7px; background: rgba(255, 255, 255, .1); } .co-prio li.on em { background: #f1c75b; color: #18130a; }
-.co-map-body { display: grid; grid-template-columns: 1fr 1.1fr; gap: 8px; align-items: center; }
+.co-map-body { display: grid; grid-template-columns: 1fr; gap: 6px; } .co-map-body > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; } .co-map-body .co-big { margin: 0; } .co-map-body .cx-list { margin: 0; }
 .co-big { margin: 0 0 6px; color: #fff; font-size: 16px; } .co-big b { font-size: 28px; color: #f1c75b; }
-.co-fl-svg { width: 100%; height: auto; } .co-fl-svg path { fill: #1f5fae; stroke: #6fb3ff; stroke-width: 1.2; filter: drop-shadow(0 0 6px rgba(80, 160, 255, .6)); }
-.co-fl-svg circle { fill: #7d8aa3; stroke: #fff; stroke-width: .8; } .co-fl-svg circle.on { fill: #f1c75b; }
+.co-fl-wrap { min-width: 0; } .co-fl-svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 0 8px rgba(80, 160, 255, .35)); }
+.co-fl-svg path { fill: #1a3d6e; stroke: #5d8fcf; stroke-width: .5; stroke-linejoin: round; transition: fill .15s; } .co-fl-svg path:hover { fill: #2d63a8; }
+.co-fl-svg path.reg { fill: #3a6fb4; } .co-fl-svg path.on { fill: #f1c75b; stroke: #fff3c4; } .co-fl-svg path.on:hover { fill: #ffd977; }
+.co-fl-lbl { font-size: 11px; font-weight: 700; fill: #fff; text-anchor: middle; paint-order: stroke; stroke: #0b1a33; stroke-width: 2px; pointer-events: none; }
+.co-fl-key { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 11px; color: #9fb0c8; } .co-fl-key i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; background: #1a3d6e; border: 1px solid #5d8fcf; vertical-align: -1px; } .co-fl-key i.on { background: #f1c75b; border-color: #fff3c4; } .co-fl-key i.reg { background: #3a6fb4; }
 .co-scan-row { display: grid; grid-template-columns: 1.1fr 1fr 1fr 1fr; gap: 8px; align-items: end; }
 .co-run { padding: 12px; font-size: 15px; } .co-white { background: #fff !important; color: #13213a !important; }
 .co-note { margin: 8px 0 0; color: #6fe0ae; font-size: 12.5px; }
