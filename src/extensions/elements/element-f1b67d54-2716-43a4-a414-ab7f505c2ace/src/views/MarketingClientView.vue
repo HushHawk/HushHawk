@@ -80,18 +80,26 @@
 </template>
 
 <script>
-import { PROPERTY_TYPES } from './propertyTypes.js';
+import { PROPERTY_TYPES, propertyTypeOf } from './propertyTypes.js';
+// Signal codes → the County Data categories the audience builder uses (same grouping as the server's COUNTY_PILLARS).
+const CATEGORY_OF = { PFC: 'FC', TCERT: 'TAX', TDEED: 'TAX', ML: 'CODE', ABS: 'OWN', OOS: 'OWN', CIV: 'EVI' };
 const AUD_KEY = 'hh-marketing-audience';
 export default {
   name: 'MarketingClientView',
   emits: ['navigate'],
-  data: () => ({ campaigns: [], channelStats: [], analytics: null, settings: null, county: null, automations: [], aud: { county: '', type: 'All property types', signals: [] }, audSaved: false, cf: { status: '', period: '' }, w: { channel: '', name: '', template: '', start: '', budget: '', consent: false }, notice: '', busy: false }),
+  data: () => ({ campaigns: [], channelStats: [], analytics: null, settings: null, county: null, automations: [], props: null, aud: { county: '', type: 'All property types', signals: [] }, audSaved: false, cf: { status: '', period: '' }, w: { channel: '', name: '', template: '', start: '', budget: '', consent: false }, notice: '', busy: false }),
   computed: {
     propTypes: () => PROPERTY_TYPES,
     counties() { return (this.county && this.county.registry) || []; },
     categories() { return (this.county && this.county.categories) || []; },
+    // Signals on properties that fit the audience: county, property type and the chosen signal categories.
     audienceSize() {
       const cats = this.aud.signals.length ? this.aud.signals : this.categories.map(c => c.key);
+      if (this.props) {
+        const type = this.aud.type && this.aud.type !== 'All property types' ? this.aud.type : '';
+        return this.props.filter(p => (!this.aud.county || p.county_code === this.aud.county) && (!type || propertyTypeOf(p).type === type))
+          .reduce((a, p) => a + (p.events || []).filter(e => e.verification_status !== 'REJECTED' && cats.includes(CATEGORY_OF[e.pillar_code] || e.pillar_code)).length, 0);
+      }
       if (this.aud.county) { const c = this.counties.find(x => x.code === this.aud.county); return c ? cats.reduce((a, k) => a + (Number((c.pillars || {})[k]) || 0), 0) : 0; }
       return this.categories.filter(c => cats.includes(c.key)).reduce((a, c) => a + (Number(c.count) || 0), 0);
     },
@@ -132,8 +140,8 @@ export default {
   async mounted() {
     try { const s = JSON.parse(localStorage.getItem(AUD_KEY) || 'null'); if (s) { this.aud = { ...this.aud, ...s }; if (!PROPERTY_TYPES.some(t => t.label === this.aud.type)) this.aud.type = 'All property types'; this.audSaved = true; } } catch (e) { /* ignore */ }
     const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    const [m, a, s, c, au] = await Promise.all([J('/api/v1/marketing'), J('/api/v1/analytics'), J('/api/v1/settings'), J('/api/v1/county-data/overview'), J('/api/v1/automations')]);
-    this.campaigns = (m && m.campaigns) || []; this.channelStats = (m && m.channelStats) || []; this.analytics = a; this.settings = s; this.county = c; this.automations = (au && au.automations) || [];
+    const [m, a, s, c, au, pr] = await Promise.all([J('/api/v1/marketing'), J('/api/v1/analytics'), J('/api/v1/settings'), J('/api/v1/county-data/overview'), J('/api/v1/automations'), J('/api/v1/properties?limit=2000')]);
+    this.campaigns = (m && m.campaigns) || []; this.channelStats = (m && m.channelStats) || []; this.analytics = a; this.settings = s; this.county = c; this.automations = (au && au.automations) || []; this.props = pr && Array.isArray(pr.properties) ? pr.properties : null;
   },
   methods: {
     go(p) { this.$emit('navigate', p); },
