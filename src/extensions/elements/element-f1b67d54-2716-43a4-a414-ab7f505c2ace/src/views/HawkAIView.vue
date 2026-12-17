@@ -58,9 +58,11 @@
           <div v-if="thinking" class="hk-msg hk-a"><img class="hk-avatar img" src="/images/brand/hushhawk-mark.png" alt=""><div class="hk-bubble"><span class="hk-typing"><i></i><i></i><i></i></span></div></div>
         </div>
         <form class="hk-input" @submit.prevent="ask(question)">
-          <input v-model="question" class="cx-input" placeholder="Ask about leads, properties, tasks, mail, county data…" :disabled="thinking" />
+          <input v-model="question" class="cx-input" :placeholder="listening ? 'Listening… speak your question' : 'Ask about leads, properties, tasks, mail, county data…'" :disabled="thinking" />
+          <button type="button" class="cx-btn hk-mic" :class="{ on: listening }" :disabled="thinking" :title="listening ? 'Stop listening' : 'Speak your question'" :aria-label="listening ? 'Stop listening' : 'Speak your question'" @click="toggleMic"><HhIcon name="mic" /></button>
           <button class="cx-btn gold" :disabled="thinking || !question.trim()" :title="question.trim() ? '' : 'Type a question first'">Ask</button>
         </form>
+        <p v-if="micNote" class="hk-micnote">{{ micNote }}</p>
         <div class="hk-ask-actions">
           <button class="cx-btn" @click="newConversation"><HhIcon name="plus" /> New Conversation</button>
           <button class="cx-btn" @click="ask('What should our company focus on today?')">Today's Focus</button>
@@ -129,6 +131,8 @@
 
 <script>
 import { icons } from '../icons.js';
+import { taskDueDay } from './taskDue.js';
+import { startDictation } from '@/_front/helpers/voiceInput.js';
 
 const API = '/api/v1';
 const fmtTime = d => { try { return new Date(d).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } };
@@ -138,6 +142,7 @@ export default {
   data() {
     return {
       icons,
+      listening: false, micNote: '', stopMic: null,
       aiConnected: false,
       scope: 'Entire Company', sources: ['Properties', 'Leads', 'County Data'],
       agentIndex: 0,
@@ -193,8 +198,10 @@ export default {
       }
       if (tasks.status === 'fulfilled') {
         const list = Array.isArray(tasks.value) ? tasks.value : (tasks.value.tasks || []);
-        const open = list.filter(t => !t.is_completed && !t.completed);
-        const overdue = open.filter(t => t.dueStatus === 'overdue' || (t.due_date && new Date(t.due_date).getTime() < Date.now() - 86400000));
+        const open = list.filter(t => !t.is_completed && !t.completed && !t.done);
+        // Same rule as Team & Operations: an open task whose due day is before today.
+        const today = new Date(); today.setHours(0, 0, 0, 0);
+        const overdue = open.filter(t => { const d = taskDueDay(t); return d != null && d < today.getTime(); });
         this.kpiData.tasks = open.length;
         this.briefing.deadlines = overdue.length ? `${overdue.length} overdue task${overdue.length === 1 ? '' : 's'}` : 'Nothing overdue';
         this.briefing.blockers = open.filter(t => /inspection|title|doc/i.test(t.title || '')).length + ' waiting on documents or inspections';
@@ -211,6 +218,14 @@ export default {
       if (!a || /could not|unauthorized|no answer/i.test(a.text)) return;
       const blob = new Blob(['HawkAI Executive Report – ' + new Date().toLocaleString('en-US') + '\n\n' + a.text], { type: 'text/plain' });
       const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'hawkai-report-' + new Date().toISOString().slice(0, 10) + '.txt'; link.click();
+    },
+    toggleMic() {
+      if (this.listening) { this.stopMic && this.stopMic(); return; }
+      this.micNote = ''; this.listening = true;
+      this.stopMic = startDictation({
+        onText: (text, final) => { this.question = text; if (final) this.stopMic && this.stopMic(); },
+        onEnd: err => { this.listening = false; this.stopMic = null; if (err) this.micNote = err; else if (this.question.trim()) this.ask(this.question); }
+      });
     },
     async ask(q) {
       q = String(q || '').trim(); if (!q || this.thinking) return;
@@ -268,6 +283,8 @@ export default {
 .hk-suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .hk-suggest .cx-btn { background: #e9eef7; color: #13213a; border-color: #b9c7dd; }
 .hk-input { display: flex; gap: 8px; margin-top: 10px; }
+.hk-mic { flex: none; padding-left: 12px; padding-right: 12px; } .hk-mic.on { border-color: #ff6b6b; color: #ff8f8f; box-shadow: 0 0 0 3px rgba(255, 107, 107, .25); }
+.hk-micnote { margin: 6px 0 0; font-size: 12px; color: #f6dc95; }
 .hk-ask-actions { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 8px; margin-top: 10px; }
 .hk-typing { display: inline-flex; gap: 4px; } .hk-typing i { width: 7px; height: 7px; border-radius: 50%; background: #5a7fb5; animation: hk-b 1s infinite; } .hk-typing i:nth-child(2) { animation-delay: .15s; } .hk-typing i:nth-child(3) { animation-delay: .3s; }
 @keyframes hk-b { 50% { opacity: .2; } }

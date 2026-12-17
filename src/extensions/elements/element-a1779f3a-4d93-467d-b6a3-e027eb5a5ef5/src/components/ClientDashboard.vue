@@ -50,7 +50,7 @@
         <div class="cx-head"><span class="cx-ico"><HhIcon name="handshake" /></span><div><h3>Deals in Progress</h3><p>Track every active deal from contract to closing.</p></div></div>
         <div class="cd-deal-tiles">
           <div class="cd-dt green"><span><HhIcon name="folderOpen" /></span><b>{{ d.deals.counts.inEscrow }}</b><small>In Escrow</small></div>
-          <div class="cd-dt blue"><span><HhIcon name="landmark" /></span><b>{{ d.deals.counts.inTitle }}</b><small>In Title</small></div>
+          <div class="cd-dt blue"><span><HhIcon name="landmark" /></span><b>{{ d.deals.counts.inTitle }}</b><small>Dispositions</small></div>
           <div class="cd-dt gold"><span><HhIcon name="file" /></span><b>{{ d.deals.counts.underContract }}</b><small>Under Contract</small></div>
           <div class="cd-dt purple"><span><HhIcon name="calendar" /></span><b>{{ d.deals.counts.closingSoon }}</b><small>Closing Soon (≤ 30 Days)</small></div>
           <div class="cd-dt red"><span><HhIcon name="alert" /></span><b>{{ d.deals.counts.stalled }}</b><small>Stalled</small></div>
@@ -202,7 +202,7 @@ export default {
         { label: 'Active Deals', value: v(k.activeDeals), icon: 'upload', path: '/acquisitions' },
         { label: 'Under Contract', value: v(k.underContract), icon: 'handshake', path: '/contracts' },
         { label: 'In Escrow', value: v(k.inEscrow), icon: 'edit', path: '/contracts' },
-        { label: 'In Title', value: v(k.inTitle), icon: 'folderOpen', path: '/contracts' },
+        { label: 'Dispositions', value: v(k.inTitle), icon: 'folderOpen', path: '/dispositions' },
         { label: 'Closing (30 Days)', value: v(k.closing30), icon: 'checkCircle', path: '/contracts' },
         { label: 'Total Value', value: k.totalValue != null ? this.money(k.totalValue) : '—', icon: 'barChart', path: '/properties' },
         { label: 'Total Equity', value: k.totalEquity != null ? this.money(k.totalEquity) : '—', icon: 'wallet', path: '/analytics' }
@@ -286,7 +286,7 @@ export default {
     catIcon(label) { const c = this.liveCats.find(x => x.re && x.re.test(label)); return c ? c.icon : 'signal'; },
     money(n) { n = Number(n) || 0; return n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'K' : '$' + n; },
     prioClass(p) { return p === 'Urgent' ? 'red' : p === 'High' ? 'orange' : 'yellow'; },
-    stageClass(s) { return s === 'In Escrow' ? 'green' : s === 'In Title' ? 'blue' : 'yellow'; },
+    stageClass(s) { return s === 'In Escrow' ? 'green' : s === 'Dispositions' || s === 'Assignment' ? 'blue' : 'yellow'; },
     srcIcon(s) { s = String(s || ''); return /face/i.test(s) ? 'facebook' : /social|insta/i.test(s) ? 'users' : /sms|text/i.test(s) ? 'message' : /call|phone/i.test(s) ? 'phone' : /direct mail/i.test(s) ? 'inbox' : /mail/i.test(s) ? 'mail' : /podio|crm/i.test(s) ? 'database' : /web/i.test(s) ? 'globe' : 'dot'; },
     actIcon(a) { return /reply|offer/i.test(a) ? 'mail' : /text/i.test(a) ? 'message' : 'phone'; },
     date(v) { try { return new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return ''; } },

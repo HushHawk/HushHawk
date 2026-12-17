@@ -96,7 +96,7 @@ import { dial } from '../dial.js';
 const COLS = [
   { key: 'new', label: 'New', icon: 'plus', match: ['New'] },
   { key: 'contacted', label: 'Contacted', icon: 'phone', match: ['Contacted', 'Follow Up'] },
-  { key: 'qualified', label: 'Qualified', icon: 'check', match: ['Appointment'] },
+  { key: 'qualified', label: 'Qualified', icon: 'check', match: ['Qualified', 'Appointment'] },
   { key: 'negotiating', label: 'Negotiating', icon: 'handshake', match: ['Offer Made'] },
   { key: 'converted', label: 'Converted', icon: 'checkCircle', match: ['Under Contract', 'Closed'] }
 ];
@@ -107,7 +107,7 @@ export default {
   computed: {
     sellers() { return this.leads.filter(l => !l.leadKind || ['SELLER', 'NEEDS_REVIEW'].includes(l.leadKind)); },
     newLeads() { const wk = Date.now() - 7 * 86400000; return this.sellers.filter(l => l.date && new Date(l.date).getTime() >= wk).length; },
-    hot() { return this.sellers.filter(l => ['Appointment', 'Offer Made'].includes(l.status)); },
+    hot() { return this.sellers.filter(l => ['Qualified', 'Appointment', 'Offer Made'].includes(l.status)); },
     overdue() { return this.followUps.filter(f => f.dueUrgency === 'urgent').length; },
     pipelineValue() { return this.sellers.reduce((s, l) => s + (Number(l.arv) || 0), 0); },
     inPeriod() { if (this.period === 'all') return this.sellers; const now = new Date(), from = this.period === 'month' ? new Date(now.getFullYear(), now.getMonth(), 1).getTime() : Date.now() - Number(this.period) * 86400000; return this.sellers.filter(l => l.date && new Date(l.date + 'T00:00:00').getTime() >= from); },
@@ -176,8 +176,8 @@ export default {
     go(path) { this.$emit('navigate', path); },
     select(l) { this.sel = l; this.notice = ''; },
     money(n) { n = Number(n) || 0; return n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : '$' + Math.round(n).toLocaleString('en-US'); },
-    chip(l) { const s = l.status; return s === 'Offer Made' ? { label: 'Negotiating', cls: 'yellow' } : s === 'Appointment' ? { label: 'Qualified', cls: 'orange' } : s === 'Contacted' ? { label: 'Contacted', cls: 'blue' } : s === 'Follow Up' ? { label: 'Follow-Up', cls: 'purple' } : ['Under Contract', 'Closed'].includes(s) ? { label: 'Converted', cls: 'green' } : s === 'Lost' ? { label: 'Lost', cls: 'gray' } : { label: 'New', cls: 'yellow' }; },
-    temp(l) { return ['Appointment', 'Offer Made'].includes(l.status) ? { label: 'Hot', cls: 'red' } : ['Contacted', 'Follow Up'].includes(l.status) ? { label: 'Warm', cls: 'orange' } : { label: 'New', cls: 'gray' }; },
+    chip(l) { const s = l.status; return s === 'Offer Made' ? { label: 'Negotiating', cls: 'yellow' } : s === 'Appointment' ? { label: 'Appointment', cls: 'orange' } : s === 'Qualified' ? { label: 'Qualified', cls: 'orange' } : s === 'Contacted' ? { label: 'Contacted', cls: 'blue' } : s === 'Follow Up' ? { label: 'Follow-Up', cls: 'purple' } : ['Under Contract', 'Closed'].includes(s) ? { label: 'Converted', cls: 'green' } : s === 'Lost' ? { label: 'Lost', cls: 'gray' } : { label: 'New', cls: 'yellow' }; },
+    temp(l) { return ['Qualified', 'Appointment', 'Offer Made'].includes(l.status) ? { label: 'Hot', cls: 'red' } : ['Contacted', 'Follow Up'].includes(l.status) ? { label: 'Warm', cls: 'orange' } : { label: 'New', cls: 'gray' }; },
     dt(v) { if (!v) return ''; const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); },
     async post(url, body, ok) {
       this.notice = '';

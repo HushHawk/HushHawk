@@ -414,9 +414,9 @@ onBeforeUnmount(()=>{
     document.removeEventListener('click',clickOutsideHandler);
   }
 });
-const statuses=['New','Contacted','Appointment','Offer Made','Under Contract','Follow Up','Closed','Lost'];
+const statuses=['New','Contacted','Qualified','Appointment','Offer Made','Under Contract','Follow Up','Closed','Lost'];
 const columns=[{key:'name',label:'Name'},{key:'address',label:'Address'},{key:'city',label:'City'},{key:'zip',label:'Zip'},{key:'phone',label:'Phone'},{key:'source',label:'Source'},{key:'status',label:'Status'},{key:'date',label:'Date Added'}];
-function normalizeStatus(v){const t=String(v||'New').toLowerCase();return({'new lead':'New','new':'New','contacted':'Contacted','qualified':'Contacted','appointment':'Appointment','appointment set':'Appointment','offer sent':'Offer Made','offer made':'Offer Made','under contract':'Under Contract','closed':'Closed','closed won':'Closed','lost':'Lost','follow up':'Follow Up','follow-up':'Follow Up'})[t]||String(v);}
+function normalizeStatus(v){const t=String(v||'New').toLowerCase();return({'new lead':'New','new':'New','contacted':'Contacted','qualified':'Qualified','appointment':'Appointment','appointment set':'Appointment','offer sent':'Offer Made','offer made':'Offer Made','under contract':'Under Contract','closed':'Closed','closed won':'Closed','lost':'Lost','follow up':'Follow Up','follow-up':'Follow Up'})[t]||String(v);}
 const read=(r,key,fallback)=>wwLib.wwUtils.resolveObjectPropertyPath(r,props.content?.[key+'Property']||fallback);
 const savedRows=computed(()=>(Array.isArray(props.content?.records)?props.content?.records:[]).map((r,i)=>({id:String(read(r,'id','id')??'saved-'+i),name:read(r,'name','seller_name')||'Unnamed seller',address:read(r,'address','property_address')||'No address',city:read(r,'city','city')||'—',zip:String(read(r,'zip','zip_code')||''),phone:String(read(r,'phone','phone')||''),email:read(r,'email','email')||'',source:read(r,'source','source')||'Other',status:normalizeStatus(read(r,'status','lead_status')),date:read(r,'date','createdAt'),type:read(r,'type','property_type'),score:read(r,'score','lead_score'),assignee:read(r,'assignee','assigned_to'),notes:read(r,'notes','notes'),photo:read(r,'photo','image_url'),arv:read(r,'arv','arv'),repairs:read(r,'repairs','repairs'),mao:read(r,'mao','mao'),equity:read(r,'equity','equity'),tags:[]})));
 const kindFilter=ref('active');
@@ -434,7 +434,7 @@ async function changeKind(kind){
     if(live){live.leadKind=kind;live.leadKindSetBy='you';live.leadKindReason='Set by you.';live.tags=(live.tags||[]).filter(t=>t!=='Needs review');if(kind==='NEEDS_REVIEW')live.tags.push('Needs review');}
   }catch(e){window.alert('The lead type could not be saved: '+e.message);}
 }
-const tabStatus={new:'New',contacted:'Contacted',appointments:'Appointment',offers:'Offer Made',contract:'Under Contract',closed:'Closed'};
+const tabStatus={new:'New',contacted:'Contacted',qualified:'Qualified',appointments:'Appointment',offers:'Offer Made',contract:'Under Contract',closed:'Closed'};
 const filtered=computed(()=>{const q=query.value.trim().toLowerCase();return rows.value.filter(r=>(!q||[r.name,r.address,r.city,r.zip,r.phone,r.email,r.source].join(' ').toLowerCase().includes(q))&&(stage.value==='all'||r.status===tabStatus[stage.value])&&(!statusFilter.value||r.status===statusFilter.value)&&(!sourceFilter.value||r.source===sourceFilter.value)&&(!zipFilter.value||r.zip.includes(zipFilter.value))).slice().sort((a,b)=>{const av=String(a[sortKey.value]??''),bv=String(b[sortKey.value]??'');return av.localeCompare(bv,undefined,{numeric:true})*(sortAscending.value?1:-1);});});
 const selected=computed(()=>filtered.value.find(r=>r.id===selectedId.value)||null),selectedIndex=computed(()=>filtered.value.findIndex(r=>r.id===selectedId.value));
 watch(filtered,r=>{if(!r.some(x=>x.id===selectedId.value))selectedId.value=r[0]?.id||'';checked.value=checked.value.filter(id=>rows.value.some(x=>x.id===id));},{immediate:true});
@@ -445,7 +445,7 @@ function countStage(key){
   const target = tabStatus[key];
   return rows.value.filter(r=>r.status===target).length;
 }
-const tabs=computed(()=>[['all','All Leads'],['new','New'],['contacted','Contacted'],['appointments','Appointments'],['offers','Offers'],['contract','Under Contract'],['closed','Closed']].map(([key,label])=>({key,label,count:countStage(key)})));
+const tabs=computed(()=>[['all','All Leads'],['new','New'],['contacted','Contacted'],['qualified','Qualified'],['appointments','Appointments'],['offers','Offers'],['contract','Under Contract'],['closed','Closed']].map(([key,label])=>({key,label,count:countStage(key)})));
 const metrics=computed(()=>[
   {label:'Total Seller Leads',value:number(countStage('all')),icon:'users',change:'Live'},
   {label:'New This Week',value:number(countStage('new')),icon:'plus',change:'Live'},
