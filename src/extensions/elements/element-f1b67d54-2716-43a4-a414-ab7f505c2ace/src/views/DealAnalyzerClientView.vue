@@ -5,7 +5,18 @@
       <div class="da-title-text"><h1>Deal Analyzer</h1><p>Analyze • Calculate • Compare • Profit</p></div>
       <div class="da-divider"></div>
       <div class="da-actions">
-        <select v-model="propertyId" class="cx-input da-select" @change="pickProperty"><option value=""><HhIcon name="search" /> Select Property</option><option v-for="p in properties" :key="p.property_id" :value="p.property_id">{{ p.address_line1 || p.crownKey }}</option></select>
+        <div class="da-find" @focusout="blurFind">
+          <span class="da-find-ico"><HhIcon name="search" :size="15" /></span>
+          <input v-model="findQ" class="cx-input da-select" placeholder="Type any address or pick a deal" @focus="findOpen = true" @input="findOpen = true" @keydown.enter.prevent="pickFirst" @keydown.esc="findOpen = false" />
+          <ul v-if="findOpen" class="da-find-list" tabindex="-1">
+            <li v-if="dealHits.length" class="da-find-head">Current deals</li>
+            <li v-for="d in dealHits" :key="'d' + d.id" tabindex="-1" @mousedown.prevent="pickDeal(d)"><b>{{ d.address }}</b><small>{{ d.stage || 'Deal' }}{{ d.buyPrice ? ' · ' + m(d.buyPrice) : '' }} · {{ d.code }}</small></li>
+            <li v-if="propHits.length" class="da-find-head">Properties</li>
+            <li v-for="p in propHits" :key="'p' + p.property_id" tabindex="-1" @mousedown.prevent="pickProp(p)"><b>{{ p.address_line1 || p.crownKey }}</b><small>{{ [p.city, p.postal_code].filter(Boolean).join(', ') }}</small></li>
+            <li v-if="findQ.trim()" class="da-find-manual" tabindex="-1" @mousedown.prevent="useTyped">Analyze "{{ findQ.trim() }}" as a new address</li>
+            <li v-if="!dealHits.length && !propHits.length && !findQ.trim()" class="da-find-head">No deals or properties yet</li>
+          </ul>
+        </div>
         <button class="cx-btn" @click="manual"><HhIcon name="plus" /> Manual Deal</button>
         <button class="cx-btn" @click="save"><HhIcon name="save" /> Save Scenario</button>
         <button class="cx-btn" @click="exportCsv"><HhIcon name="arrowUpRight" /> Export Analysis</button>
@@ -100,10 +111,11 @@
     <div class="cx-panel da-review">
       <img class="da-hawk" src="/images/brand/hushhawk-mark.png" alt="">
       <div class="da-review-title"><h3>HawkAI™ Deal Review</h3><p>Key items to review before moving forward.</p></div>
-      <ul class="da-checks"><li v-for="c in review" :key="c"><span class="cx-up"><HhIcon name="check" /></span>{{ c }}</li></ul>
+      <ul class="da-checks"><li v-for="c in review" :key="c.text" :class="{ done: c.done }"><span :class="c.done ? 'cx-up' : 'da-open'"><HhIcon :name="c.done ? 'checkCircle' : 'dot'" /></span>{{ c.text }}<em>{{ c.done ? 'Done' : 'To do' }}</em></li></ul>
       <div class="da-review-actions">
-        <button class="cx-btn" :disabled="!propertyId" :title="propertyId ? '' : 'Choose a property at the top first'" @click="go('/properties')"><HhIcon name="home" /> Open Property</button>
-        <button class="cx-btn gold" @click="go('/acquisitions')"><HhIcon name="file" /> Create Offer</button>
+        <button class="cx-btn" :disabled="!propertyId" :title="propertyId ? '' : 'Choose a property at the top first'" @click="go('/properties?id=' + encodeURIComponent(propertyId))"><HhIcon name="home" /> Open Property</button>
+        <button class="cx-btn gold" @click="go(deal ? '/acquisitions?deal=' + encodeURIComponent(deal.id) : '/acquisitions')"><HhIcon name="file" /> Create Offer</button>
+        <button class="cx-btn gold" :disabled="!prop.address" :title="prop.address ? 'Start a contract with these numbers' : 'Pick a deal, property or address first'" @click="createContract"><HhIcon name="fileSign" /> Create Contract</button>
         <button class="cx-btn" @click="save"><HhIcon name="save" /> Save Analysis</button>
       </div>
     </div>
@@ -119,7 +131,7 @@ export default {
   name: 'DealAnalyzerClientView',
   data() {
     return {
-      properties: [], propertyId: '', prop: {}, photoUrl: '', f: EMPTY(), strategy: 'Fix & Flip', compTab: 'sales', comps: [], estimate: null, compsNote: '',
+      properties: [], deals: [], deal: null, findQ: '', findOpen: false, propertyId: '', prop: {}, photoUrl: '', f: EMPTY(), strategy: 'Fix & Flip', compTab: 'sales', comps: [], estimate: null, compsNote: '',
       strategies: [{ name: 'Wholesale', icon: 'tag' }, { name: 'Fix & Flip', icon: 'gavel' }, { name: 'Rental', icon: 'home' }, { name: 'BRRRR', icon: 'library' }, { name: 'DSCR', icon: 'signal' }, { name: 'Owner Finance', icon: 'handshake' }, { name: 'Subject-To', icon: 'key' }, { name: 'More', icon: 'grid', more: true }, { name: 'Wholetail', icon: 'tag', extra: true }, { name: 'Novation', icon: 'handshake', extra: true }], showMore: false
     };
   },
@@ -163,25 +175,66 @@ export default {
     },
     sensitivity() { const a = this.n.arv; if (!a) return []; const t = this.totalCost || 0; return [-20000, 0, 20000].map(d => ({ arv: a + d, profit: a + d - t, base: d === 0 })); },
     review() {
-      const n = this.n, out = [];
-      out.push(this.estimate ? `Verify comparable sales (${this.estimate.count} comps support about ${this.m(this.estimate.arv)}).` : 'Load comparable sales to support the ARV.');
-      out.push(n.repairs ? `Confirm repair scope and the ${this.m(n.repairs)} estimate.` : 'Enter a repair estimate after a walkthrough.');
-      out.push(n.holding ? `Review financing terms and holding costs (${this.m(n.holding)}).` : 'Add financing and holding costs.');
-      return out;
+      const n = this.n;
+      return [
+        { done: Boolean(this.estimate || n.arv), text: this.estimate ? `Comparable sales loaded (${this.estimate.count} comps support about ${this.m(this.estimate.arv)}).` : n.arv ? `ARV entered (${this.m(n.arv)}). Load comps to back it up.` : 'Load comparable sales to support the ARV.' },
+        { done: Boolean(n.repairs), text: n.repairs ? `Repair estimate entered (${this.m(n.repairs)}). Confirm the scope on a walkthrough.` : 'Enter a repair estimate after a walkthrough.' },
+        { done: Boolean(n.holding || n.closing), text: n.holding || n.closing ? `Financing, holding and closing costs entered (${this.m(n.holding + n.closing)}).` : 'Add financing and holding costs.' }
+      ];
+    },
+    dealHits() {
+      const q = this.findQ.trim().toLowerCase();
+      return this.deals.filter(d => !q || [d.address, d.city, d.seller, d.code].join(' ').toLowerCase().includes(q)).slice(0, 8);
+    },
+    propHits() {
+      const q = this.findQ.trim().toLowerCase(), taken = new Set(this.dealHits.map(d => String(d.address || '').toLowerCase().trim()));
+      return this.properties.filter(p => (!q || [p.address_line1, p.city, p.postal_code, p.parcel_raw, p.crownKey].join(' ').toLowerCase().includes(q)) && !taken.has(String(p.address_line1 || '').toLowerCase().trim())).slice(0, q ? 12 : 8);
     }
   },
   async mounted() {
-    try { const r = await fetch('/api/v1/properties?limit=2000'); this.properties = (await r.json()).properties || []; } catch (e) { this.properties = []; }
-    // Opened from a property's "Create Offer": start with that property loaded.
-    const pid = new URLSearchParams(window.location.search).get('property');
-    if (pid && this.properties.some(p => p.property_id === pid)) { this.propertyId = pid; this.pickProperty(); }
+    const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const [props, funnel] = await Promise.all([J('/api/v1/properties?limit=2000'), J('/api/v1/deal-funnel')]);
+    this.properties = (props && props.properties) || [];
+    // Open deals first (not closed), the newest stage first.
+    this.deals = ((funnel && funnel.milestones) || []).flatMap(ms => (ms.deals || []).map(d => ({ ...d, stage: d.stage || ms.name, milestoneIndex: d.milestoneIndex != null ? d.milestoneIndex : ms.index })))
+      .filter(d => d.milestoneIndex < 11).sort((a, b) => b.milestoneIndex - a.milestoneIndex);
+    // Opened from a property's "Create Offer" or a deal: start with it loaded.
+    const qs = new URLSearchParams(window.location.search), pid = qs.get('property'), did = qs.get('deal');
+    const d = did && this.deals.find(x => x.id === did || x.code === did);
+    if (d) this.pickDeal(d);
+    else if (pid) { const p = this.properties.find(x => x.property_id === pid); if (p) this.pickProp(p); }
   },
   methods: {
     m(v) { if (v == null || v === '' || !Number.isFinite(Number(v))) return '—'; const x = Math.round(Number(v)); return (x < 0 ? '–$' : '$') + Math.abs(x).toLocaleString('en-US'); },
     go(path) { if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
-    manual() { this.propertyId = ''; this.prop = {}; this.photoUrl = ''; this.f = EMPTY(); this.comps = []; this.estimate = null; this.compsNote = ''; },
+    manual() { this.propertyId = ''; this.deal = null; this.findQ = ''; this.prop = {}; this.photoUrl = ''; this.f = EMPTY(); this.comps = []; this.estimate = null; this.compsNote = ''; },
+    blurFind(e) { if (!e.currentTarget.contains(e.relatedTarget)) this.findOpen = false; },
+    pickFirst() { if (this.dealHits[0]) this.pickDeal(this.dealHits[0]); else if (this.propHits[0]) this.pickProp(this.propHits[0]); else this.useTyped(); },
+    async pickProp(p) { this.deal = null; this.findOpen = false; this.findQ = p.address_line1 || p.crownKey || ''; this.propertyId = p.property_id; await this.pickProperty(); },
+    async pickDeal(d) {
+      this.findOpen = false; this.findQ = d.address || '';
+      const norm = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const p = this.properties.find(x => (d.propertyId && x.property_id === d.propertyId) || (norm(x.address_line1) && norm(x.address_line1) === norm(d.address)));
+      if (p) { this.propertyId = p.property_id; await this.pickProperty(); }
+      else { this.manual(); this.findQ = d.address || ''; this.prop = { address: [d.address, d.city].filter(Boolean).join(', ') }; }
+      this.deal = d;
+      const num = v => (Number(v) > 0 ? Number(v) : null);
+      this.f.purchase = num(d.buyPrice) || this.f.purchase; this.f.arv = num(d.arv) || this.f.arv; this.f.repairs = num(d.repairs) || this.f.repairs; this.f.fee = num(d.fee) || this.f.fee;
+    },
+    useTyped() {
+      const a = this.findQ.trim(); if (!a) return;
+      this.manual(); this.findQ = a; this.findOpen = false; this.prop = { address: a };
+    },
+    createContract() {
+      const q = new URLSearchParams({ new: '1' });
+      if (this.deal) q.set('deal', this.deal.id);
+      else { q.set('address', this.prop.address || ''); if (this.propertyId) q.set('property', this.propertyId); }
+      if (this.n.purchase) q.set('price', String(this.n.purchase));
+      this.go('/contracts?' + q.toString());
+    },
     async pickProperty() {
       const p = this.properties.find(x => x.property_id === this.propertyId); if (!p) return this.manual();
+      this.findQ = p.address_line1 || this.findQ;
       const meta = p.metadata || {};
       this.prop = { address: [p.address_line1, p.city].filter(Boolean).join(', '), sqft: Number(meta.living_area_sqft) || null, beds: meta.bedrooms || null, baths: meta.bathrooms || null };
       this.f = EMPTY(); this.comps = []; this.estimate = null; this.compsNote = 'Finding nearby qualified sales…'; this.photoUrl = '';
@@ -190,7 +243,7 @@ export default {
       try { const r = await fetch(`/api/v1/properties/${p.property_id}/photos`); const j = await r.json(); const ph = (j.photos || [])[0]; if (ph) { const u = await (await fetch(`/api/v1/properties/${p.property_id}/photos/${ph.id}/download-url`)).json(); this.photoUrl = u.download_url || ''; } } catch (e) { /* no photo */ }
     },
     async save() {
-      const body = { address: this.prop.address || 'Manual deal', strategy: this.strategy, propertyId: this.propertyId || null, ...this.n, totalCost: this.totalCost, projected: this.selectedResult.value };
+      const body = { address: this.prop.address || 'Manual deal', strategy: this.strategy, propertyId: this.propertyId || null, dealId: this.deal ? this.deal.id : null, ...this.n, totalCost: this.totalCost, projected: this.selectedResult.value };
       try { const r = await fetch('/api/v1/deal-analysis', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json(); if (!r.ok) throw new Error(j.error); if (window.showHushHawkToast) window.showHushHawkToast('Scenario saved', `${j.id} saved for ${body.address}.`, 'success'); }
       catch (e) { if (window.showHushHawkToast) window.showHushHawkToast('Not saved', e.message, 'error'); }
     },
@@ -207,7 +260,14 @@ export default {
 .da-house { font-size: 44px; line-height: 1; } .da-title-text h1 { margin: 0; font-size: 30px; font-weight: 800; color: #fff; } .da-title-text p { margin: 0; color: #dbe5f5; font-size: 15px; font-weight: 600; }
 .da-divider { width: 2px; align-self: stretch; background: linear-gradient(180deg, transparent, #f1c75b, transparent); }
 .da-actions { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.da-select { width: 220px; background: linear-gradient(180deg, #f8d66c, #dfa835); color: #18130a; font-weight: 800; border-color: #f1c75b; }
+.da-find { position: relative; } .da-find-ico { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: #18130a; pointer-events: none; z-index: 1; }
+.da-find .da-select { padding-left: 32px; } .da-find .da-select::placeholder { color: #3b2f12; font-weight: 700; }
+.da-find-list { position: absolute; z-index: 40; top: calc(100% + 4px); left: 0; width: 340px; max-height: 360px; overflow: auto; list-style: none; margin: 0; padding: 6px; border-radius: 10px; border: 1px solid var(--cx-line); background: #0d1d38; box-shadow: 0 12px 30px rgba(0, 0, 0, .45); }
+.da-find-list li { display: flex; flex-direction: column; padding: 7px 8px; border-radius: 7px; cursor: pointer; color: #fff; font-size: 13px; } .da-find-list li:hover { background: rgba(233, 196, 106, .14); } .da-find-list li small { color: #9fb2cf; font-size: 11.5px; }
+.da-find-list li.da-find-head { cursor: default; padding: 6px 8px 2px; font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--cx-gold); } .da-find-list li.da-find-head:hover { background: none; }
+.da-find-list li.da-find-manual { color: #8cc0ff; font-weight: 600; }
+.da-checks li { display: flex; align-items: center; gap: 6px; } .da-checks li em { margin-left: auto; font-style: normal; font-size: 11px; font-weight: 700; color: #8a6d1a; } .da-checks li.done em { color: #1d9a55; } .da-open { color: #8a96ab; }
+.da-select { width: 260px; background: linear-gradient(180deg, #f8d66c, #dfa835); color: #18130a; font-weight: 800; border-color: #f1c75b; }
 .da-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .da-kpi { display: flex; align-items: center; gap: 12px; padding: 12px 16px; } .da-kpi > span { font-size: 34px; } .da-kpi small { display: block; font-size: 14px; color: #dbe5f5; font-weight: 700; } .da-kpi b { display: block; font-size: 26px; color: #fff; font-weight: 800; }
 .da-kpi.hot { border: 2px solid #f1c75b; box-shadow: 0 0 18px rgba(241, 199, 91, .35); }
