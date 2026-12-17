@@ -52,6 +52,7 @@
     "pinia": "3.0.4",
     "qrcode": "^1.5.4",
     "short-unique-id": "5.3.2",
+    "tesseract.js": "^5.1.1",
     "tiny-emitter": "2.1.0",
     "twilio": "^6.3.0",
     "uuid": "14.0.0",

@@ -164,6 +164,8 @@ export default {
     // Links from Acquisitions, Properties and the Deal Analyzer: ?id= opens a contract, ?sign=1 opens Send for Signature, ?new=1 starts a contract.
     const qs = new URLSearchParams(window.location.search), id = qs.get('id'), dealId = qs.get('deal');
     if (id) { const c = this.contracts.find(x => x.id === id || x.code === id); if (c) { this.pick(c); if (qs.get('sign') === '1') this.openSig(); if (qs.get('template')) this.openTemplate(qs.get('template'), c); } else this.notice = 'That contract was not found. It may not be signed or saved yet.'; }
+    // A template picked in Document Center with no deal opens blank, ready to fill in.
+    else if (qs.get('template')) this.openTemplate(qs.get('template'), null);
     if (qs.get('new') === '1') {
       const f = blankForm(), deal = dealId ? await this.loadDeal(dealId) : null;
       const existing = deal && this.contracts.find(x => x.id === deal.id);
