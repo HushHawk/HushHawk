@@ -1,0 +1,99 @@
+name: Deploy API to EC2
+
+# Runs only after the CI workflow has passed on a push to main (that is, after a PR is merged).
+# Pull requests, forks and other branches never start it, so they never see the secrets below.
+# The website itself is deployed by Vercel from main; this workflow updates the API server.
+#
+# Repository secrets it needs (Settings > Secrets and variables > Actions):
+#   EC2_HOST             public IP or DNS name of the API server
+#   EC2_USER             SSH user on the server (ec2-user on Amazon Linux)
+#   EC2_SSH_KEY          the private SSH key (.pem contents) for that user
+#   EC2_SSH_KNOWN_HOSTS  the server's host key line, from: ssh-keyscan -t ed25519 <EC2_HOST>
+# Production settings (DATABASE_URL, WEBHOOK_SECRET, PUBLIC_API_URL, API keys) stay in the
+# server's own .env and are never sent through GitHub.
+
+on:
+  workflow_run:
+    workflows: ["HushHawk CI & Core Foundation Checks"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-api-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy API
+    if: >-
+      github.repository == 'HushHawk/HushHawk' &&
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' ||
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    steps:
+      - name: Check the deploy secrets are set
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_SSH_KNOWN_HOSTS: ${{ secrets.EC2_SSH_KNOWN_HOSTS }}
+        run: |
+          missing=0
+          for name in EC2_HOST EC2_USER EC2_SSH_KEY EC2_SSH_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then echo "::error::Repository secret $name is not set."; missing=1; fi
+          done
+          exit $missing
+
+      - name: Set up SSH
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_SSH_KNOWN_HOSTS: ${{ secrets.EC2_SSH_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$EC2_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Update the code and restart the API on the server
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 \
+            "$EC2_USER@$EC2_HOST" "DEPLOY_SHA=$DEPLOY_SHA bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd ~/hushhawk
+          git fetch origin main
+          git reset --hard origin/main
+          echo "Server is now at $(git rev-parse --short HEAD) (merge that started this deploy: ${DEPLOY_SHA:0:7})"
+          bash deploy-ec2.sh
+          REMOTE
+
+      - name: Check the API answers
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes "$EC2_USER@$EC2_HOST" \
+                 "curl -fsS http://localhost:3001/api/v1/health" | grep -q '"status":"ONLINE"'; then
+              echo "API is online."; exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::The API did not report ONLINE after the deploy. Check 'pm2 logs hushhawk-api' on the server."
+          exit 1
+
+      - name: Remove the SSH key from the runner
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
