@@ -1129,7 +1129,7 @@ test('contract milestones stay ticked until the deal moves, and moves are record
     assert.equal((await contract()).milestones.length, 8);
     assert.deepEqual(await done(), ['purchase']);
     await tick({ milestoneIndex: 2, completed: true });
-    assert.deepEqual(await done(), ['purchase', 'title_search'], 'the old position numbers still work');
+    assert.deepEqual(await done(), ['purchase', 'title_opened', 'title_search'], 'the old position numbers still work, and a finished title search means title is open');
     assert.equal((await tick({ stepKey: 'nope', completed: true })).status, 400);
     assert.equal((await tick({ stepKey: 'closing_date', completed: true })).status, 400, 'the date itself completes this step');
 
@@ -1599,4 +1599,46 @@ test('county lead finder: a pull that stops part way continues from the last par
         const { rows: [{ n }] } = await pool.query(`SELECT count(*)::int AS n FROM intel.county_parcels WHERE county_code = 'CLY' AND parcel_id LIKE $1 AND on_roll`, [`R${run}%`]);
         assert.equal(n, 1200);
     } finally { globalThis.fetch = realFetch; Object.assign(pullSettings, retry); }
+});
+
+test('go-live fixes: one stage list, lead property link, bulk actions only queue messages, follow-up without phone, disposition settings', async () => {
+    const { stageGroupOf, STAGE_GROUPS } = await import('../backend/src/services/closingSteps.js');
+    assert.deepEqual(STAGE_GROUPS.map(g => g.name), ['New Lead', 'Contacted', 'Appointment Set', 'Offer Sent', 'Under Contract', 'In Escrow', 'Dispositions', 'Assignment', 'Closed']);
+    assert.equal(stageGroupOf(5).name, 'Under Contract');
+    assert.equal(stageGroupOf(11).name, 'Closed');
+
+    const prop = await makeProperty(`GL-${run}`);
+    const lead = await asJson(await json('POST', '/leads', { name: `Golive ${run}`, phone: '9045550177', email: `golive-${run.toLowerCase()}@example.com`, address: '7 Golive Rd', source: 'Facebook' }));
+    assert.equal(lead.status, 201);
+    const leadId = lead.body.lead_id;
+
+    const linked = await asJson(await json('PATCH', `/leads/${leadId}/property`, { propertyId: prop.property_id }));
+    assert.equal(linked.status, 200);
+    const { rows: [l1] } = await pool.query('SELECT property_id FROM core.leads WHERE lead_id = $1', [leadId]);
+    assert.equal(l1.property_id, prop.property_id);
+    assert.equal((await json('PATCH', `/leads/${leadId}/property`, { propertyId: crypto.randomUUID() })).status, 404, 'unknown property is refused');
+
+    const staged = await asJson(await json('POST', '/seller-leads/bulk', { action: 'stage', stage: 'QUALIFIED', ids: [leadId] }));
+    assert.equal(staged.status, 200);
+    assert.equal(staged.body.done, 1);
+    assert.equal((await json('POST', '/seller-leads/bulk', { action: 'stage', stage: 'NOT_A_STAGE', ids: [leadId] })).status, 400);
+
+    const texted = await asJson(await json('POST', '/seller-leads/bulk', { action: 'text', message: 'Hi {first_name}, about {address}', ids: [leadId] }));
+    assert.equal(texted.status, 200);
+    assert.equal(texted.body.queuedOnly, true, 'bulk text is only queued for review');
+    const { rows: queued } = await pool.query("SELECT status, recommended_template FROM core.outreach_texts WHERE phone LIKE '%5550177%' ORDER BY created_at DESC LIMIT 1");
+    assert.equal(queued.length, 1);
+    assert.match(queued[0].recommended_template, /^Hi Golive, about /);
+    assert.notEqual(String(queued[0].status).toUpperCase(), 'SENT');
+
+    const fu = await asJson(await json('POST', '/follow-ups', { seller: `Golive ${run}`, address: '7 Golive Rd', notes: 'Call back about the offer' }));
+    assert.equal(fu.status, 201, 'a follow-up does not need a phone number');
+
+    const saved = await asJson(await json('PUT', '/dispositions/settings', { defaultFee: 12000, blastScope: 'all', onlyPof: true, closeDays: 14, blastSubject: 'New deal', blastMessage: 'Details inside' }));
+    assert.equal(saved.status, 200);
+    const read = await asJson(await json('GET', '/dispositions/settings'));
+    assert.equal(read.body.settings.defaultFee, 12000);
+    assert.equal(read.body.settings.blastScope, 'all');
+    const ready = await asJson(await json('GET', '/dispositions/blast/ready'));
+    assert.equal(typeof ready.body.ready, 'boolean');
 });

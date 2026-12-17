@@ -159,6 +159,17 @@
               :disabled="isLoading"
             />
             <button
+              type="button"
+              class="hawk-send-btn hawk-mic-btn"
+              :class="{ on: listening }"
+              :disabled="isLoading"
+              :title="listening ? 'Stop listening' : 'Speak your question'"
+              :aria-label="listening ? 'Stop listening' : 'Speak your question'"
+              @click="toggleMic"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>
+            </button>
+            <button
               type="submit"
               class="hawk-send-btn"
               :disabled="!inputQuery.trim() || isLoading"
@@ -170,6 +181,7 @@
               </svg>
             </button>
           </form>
+          <div v-if="micNote" class="hawk-shortcut-hint hawk-micnote">{{ micNote }}</div>
           <div class="hawk-shortcut-hint">
             <span>Press <strong>Enter</strong> to send · <strong>Cmd+K</strong> to toggle · Supports follow-up memory</span>
           </div>
@@ -181,6 +193,7 @@
 
 <script>
 import { floatWindow } from './floatingWindow.js';
+import { startDictation } from '../helpers/voiceInput.js';
 export default {
   name: 'HawkAdminCopilot',
   data() {
@@ -188,6 +201,9 @@ export default {
       isOpen: false,
       isLoading: false,
       inputQuery: '',
+      listening: false,
+      micNote: '',
+      stopMic: null,
       isLoggedIn: false,
       authCheckInterval: null,
       quickPrompts: [
@@ -427,6 +443,15 @@ export default {
       if (navigator && navigator.clipboard) {
         navigator.clipboard.writeText(text);
       }
+    },
+    toggleMic() {
+      if (this.listening) { if (this.stopMic) this.stopMic(); return; }
+      this.micNote = '';
+      this.listening = true;
+      this.stopMic = startDictation({
+        onText: (text, final) => { this.inputQuery = text; if (final && this.stopMic) this.stopMic(); },
+        onEnd: err => { this.listening = false; this.stopMic = null; if (err) this.micNote = err; else if (this.inputQuery.trim()) this.sendMessage(); }
+      });
     },
     async sendMessage() {
       const q = this.inputQuery.trim();
@@ -974,6 +999,8 @@ export default {
   box-shadow: var(--hh-floating-focus, 0 0 10px rgba(212, 175, 55, 0.3));
 }
 
+.hawk-mic-btn.on { background: #ff6b6b !important; color: #fff !important; }
+.hawk-micnote { color: #f6dc95; }
 .hawk-send-btn {
   width: 38px;
   height: 38px;

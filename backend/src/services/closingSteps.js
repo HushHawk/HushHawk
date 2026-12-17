@@ -51,5 +51,25 @@ export function closingSteps(deal, history) {
         return { key: s.key, name: s.name, detail: completed ? s.detail : blocked || s.missing || null, completed, fixed: Boolean(s.fixed), blocked: Boolean(blocked) };
     };
     const milestones = CLOSING_STEPS.map(build);
+    // A cleared title search means title was opened: the two rows can never disagree.
+    const opened = milestones.find(m => m.key === 'title_opened'), search = milestones.find(m => m.key === 'title_search');
+    if (search.completed && !opened.completed) Object.assign(opened, { completed: true, blocked: false, detail: 'Title agency engaged' });
     return { milestones, insurance: build(INSURANCE), readyToClose: !closed && hasBuyer && milestones.filter(m => m.key !== 'final_docs').every(m => m.completed) };
 }
+
+/**
+ * One name for each stage, used by the Dashboard, Acquisitions, Contracts, Dispositions and Team & Operations,
+ * so the same deal never shows two different stages. Pass the stage the deal has reached (reachedStage).
+ */
+export const STAGE_GROUPS = [
+    { key: 'new', name: 'New Lead', from: 0, to: 0 },
+    { key: 'contacted', name: 'Contacted', from: 1, to: 1 },
+    { key: 'appointment', name: 'Appointment Set', from: 2, to: 2 },
+    { key: 'offer', name: 'Offer Sent', from: 3, to: 3 },
+    { key: 'contract', name: 'Under Contract', from: 4, to: 5 },
+    { key: 'escrow', name: 'In Escrow', from: 6, to: 7 },
+    { key: 'dispo', name: 'Dispositions', from: 8, to: 9 },
+    { key: 'assignment', name: 'Assignment', from: 10, to: 10 },
+    { key: 'closed', name: 'Closed', from: 11, to: 11 }
+];
+export const stageGroupOf = index => STAGE_GROUPS.find(g => Number(index) >= g.from && Number(index) <= g.to) || STAGE_GROUPS[0];

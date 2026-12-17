@@ -9,19 +9,20 @@
         </div>
         <div class="pc-search"><input v-model="q" class="cx-input" placeholder="Search properties..." /></div>
         <div class="pc-filters">
-          <select v-model="signal" class="cx-input"><option value="">All Statuses</option><option v-for="s in signalOptions" :key="s" :value="s">{{ s }}</option></select>
+          <select v-model="signal" class="cx-input"><option value="">All Statuses</option><option v-for="s in signalOptions" :key="s" :value="s">{{ s }} ({{ signalCount(s) }})</option></select>
           <select v-model="ptype" class="cx-input"><option value="">All Property Types</option><option v-for="t in propTypes" :key="t.key" :value="t.label">{{ t.label }} ({{ typeCount(t.label) }})</option></select>
           <select v-model="county" class="cx-input"><option value="">All Markets</option><option v-for="c in counties" :key="c" :value="c">{{ c }}</option></select>
           <select v-model="sort" class="cx-input pc-sort" title="Sort the list"><option v-for="o in sorts" :key="o.k" :value="o.k">Sort: {{ o.l }}</option></select>
         </div>
         <ul class="pc-list">
-          <li v-for="p in pageItems" :key="p.property_id" :class="{ on: sel && sel.property_id === p.property_id }" @click="select(p)">
+          <li v-for="p in pageItems" :key="p.property_id" :class="{ on: sel && sel.property_id === p.property_id }" @click="select(p, true)">
             <span class="pc-thumb"><HhIcon name="home" /></span>
             <div><b>{{ p.address_line1 || p.crownKey }}</b><small>{{ [p.city, p.state_code, p.postal_code].filter(Boolean).join(', ') }}</small>
               <small class="pc-val">{{ p.assessed_value ? 'Value ' + money(p.assessed_value) : 'Value —' }} <span v-if="p.events_count">• {{ p.events_count }} signal{{ p.events_count === 1 ? '' : 's' }}</span></small></div>
             <span class="pc-star" :class="{ on: starred.includes(p.property_id) }" @click.stop="toggleStar(p)"><HhIcon name="star" /></span>
           </li>
         </ul>
+        <p v-if="linkNote" class="cx-muted pc-linknote">{{ linkNote }}</p>
         <div v-if="!filtered.length" class="cx-empty">{{ loaded ? 'No properties match.' : 'Loading…' }}</div>
         <div class="pc-pages" v-if="pages > 1">
           <button class="cx-btn sm" :disabled="page === 1" @click="page--"><HhIcon name="arrowLeft" :size="13" /></button>
@@ -50,13 +51,13 @@
           <div class="pc-media">
             <div class="cx-panel pc-photo">
               <div class="pc-photo-main">
-                <img v-if="photoUrls[photoIndex]" :src="photoUrls[photoIndex]" alt="Property photo" />
-                <div v-else class="pc-photo-empty"><span><HhIcon name="home" /></span><small>{{ photos.length ? 'Loading photo…' : 'No photos yet' }}</small></div>
+                <img v-if="photoUrls[photoIndex] && !badPhoto[photoIndex]" :src="photoUrls[photoIndex]" alt="Property photo" @error="photoFailed(photoIndex)" />
+                <div v-else class="pc-photo-empty"><span><HhIcon name="home" /></span><small>{{ photoMessage }}</small></div>
                 <span class="pc-photo-count">{{ photos.length ? photoIndex + 1 : 0 }} / {{ photos.length }}</span>
                 <button v-if="photos.length > 1" class="pc-photo-next" @click="nextPhoto"><HhIcon name="arrowRight" /></button>
               </div>
               <div class="pc-thumbs">
-                <span v-for="(u, i) in photoUrls.slice(0, 3)" :key="i" class="pc-th" :class="{ on: i === photoIndex }" @click="photoIndex = i"><img v-if="u" :src="u" alt=""></span>
+                <span v-for="(u, i) in photoUrls.slice(0, 3)" :key="i" class="pc-th" :class="{ on: i === photoIndex }" @click="photoIndex = i"><img v-if="u && !badPhoto[i]" :src="u" alt="" @error="photoFailed(i)"><HhIcon v-else name="home" :size="14" /></span>
                 <label class="pc-th more">{{ photos.length > 3 ? '+' + (photos.length - 3) : '+' }}<input type="file" accept="image/*" multiple @change="uploadPhotos" /></label>
               </div>
             </div>
@@ -119,7 +120,47 @@
               <ul class="pc-notes"><li v-for="n in summaryNotes" :key="n">{{ n }}</li></ul>
             </div>
           </div>
-          <div class="cx-panel pc-tabbody1" v-else-if="tab === 'Map'"><iframe class="pc-map big" :src="mapSrc(mapType)" loading="lazy" title="Map"></iframe></div>
+          <div class="cx-panel pc-tabbody1" v-else-if="tab === 'Photos'">
+            <div class="pc-rec-head"><h3><HhIcon name="home" /> Photos ({{ photos.length }})</h3><label class="cx-btn gold sm"><HhIcon name="upload" /> Add Photos<input type="file" accept="image/*" multiple hidden @change="uploadPhotos" /></label></div>
+            <div v-if="photos.length" class="pc-gallery">
+              <span v-for="(ph, i) in photos" :key="ph.id || i" class="pc-gal" :class="{ on: i === photoIndex }" @click="showPhoto(i)">
+                <img v-if="photoUrls[i] && !badPhoto[i]" :src="photoUrls[i]" alt="" @error="photoFailed(i)" />
+                <small v-else>{{ badPhoto[i] ? 'Could not load' : 'Loading…' }}</small>
+                <em>{{ ph.tag || ph.filename || 'Photo' }}</em>
+              </span>
+            </div>
+            <div v-else class="cx-empty">No photos yet. Use Add Photos to upload them here.</div>
+          </div>
+          <div class="cx-panel pc-tabbody1" v-else-if="tab === 'Expenses'">
+            <div class="pc-rec-head"><h3><HhIcon name="receipt" /> Expenses <small>Total {{ money(expenseTotal) }}</small></h3><button class="cx-btn gold sm" @click="startExpense"><HhIcon :name="expForm ? 'x' : 'plus'" /> {{ expForm ? 'Cancel' : 'Add Expense' }}</button></div>
+            <form v-if="expForm" class="pc-facts" @submit.prevent="saveExpense">
+              <label>Category<select v-model="expForm.category" class="cx-input"><option v-for="c in expenseCategories" :key="c" :value="c">{{ c }}</option></select></label>
+              <label>Amount ($)<input v-model="expForm.amount" class="cx-input" type="number" min="0" step="0.01" required /></label>
+              <label>Vendor<input v-model="expForm.vendor" class="cx-input" placeholder="Home Depot" /></label>
+              <label>Date<input v-model="expForm.expense_date" class="cx-input" type="date" /></label>
+              <label class="pc-span">Description<input v-model="expForm.description" class="cx-input" placeholder="What it was for" /></label>
+              <button class="cx-btn gold" :disabled="savingWork"><HhIcon name="save" /> Save Expense</button>
+            </form>
+            <div v-if="expenses.length" class="cx-table-wrap"><table class="cx-table"><thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Vendor</th><th>Amount</th></tr></thead>
+              <tbody><tr v-for="x in expenses" :key="x.id"><td>{{ dayText(x.expense_date) }}</td><td>{{ x.category }}</td><td class="pc-ellip">{{ x.description || '—' }}</td><td>{{ x.vendor || '—' }}</td><td>{{ money(x.amount) }}</td></tr></tbody></table></div>
+            <div v-else-if="!expForm" class="cx-empty">No expenses recorded for this property.</div>
+            <p v-if="workNote" class="cx-muted">{{ workNote }}</p>
+          </div>
+          <div class="cx-panel pc-tabbody1" v-else-if="tab === 'Contractors'">
+            <div class="pc-rec-head"><h3><HhIcon name="wrench" /> Contractors ({{ contractors.length }})</h3><button class="cx-btn gold sm" @click="startContractor"><HhIcon :name="conForm ? 'x' : 'plus'" /> {{ conForm ? 'Cancel' : 'Add Contractor' }}</button></div>
+            <form v-if="conForm" class="pc-facts" @submit.prevent="saveContractor">
+              <label>Name<input v-model="conForm.name" class="cx-input" required /></label>
+              <label>Trade<input v-model="conForm.trade" class="cx-input" placeholder="Roofing" required /></label>
+              <label>Phone<input v-model="conForm.phone" class="cx-input" type="tel" /></label>
+              <label>Status<select v-model="conForm.status" class="cx-input"><option v-for="st in contractorStatuses" :key="st">{{ st }}</option></select></label>
+              <button class="cx-btn gold" :disabled="savingWork"><HhIcon name="save" /> Save Contractor</button>
+            </form>
+            <div v-if="contractors.length" class="cx-table-wrap"><table class="cx-table"><thead><tr><th>Name</th><th>Trade</th><th>Phone</th><th>Status</th></tr></thead>
+              <tbody><tr v-for="c in contractors" :key="c.id"><td>{{ c.name }}</td><td>{{ c.trade }}</td><td>{{ c.phone || '—' }}</td><td><span class="cx-chip">{{ c.status }}</span></td></tr></tbody></table></div>
+            <div v-else-if="!conForm" class="cx-empty">No contractors on this property yet.</div>
+            <p v-if="workNote" class="cx-muted">{{ workNote }}</p>
+          </div>
+          <div class="cx-panel pc-tabbody1" v-else-if="tab === 'Map'"><iframe class="pc-map big" :src="mapSrc(mapType)" title="Map" referrerpolicy="no-referrer-when-downgrade"></iframe><a class="pc-maplink" :href="mapLink" target="_blank" rel="noopener noreferrer">Open in Google Maps <HhIcon name="arrowRight" :size="12" /></a></div>
           <div class="cx-panel pc-tabbody1" v-else-if="tab === 'Comps'"><comps-table /></div>
           <div class="cx-panel pc-tabbody1" v-else-if="tab === 'Calculator'"><p class="cx-muted">Use the Property Calculator on the right, or open the full Deal Analyzer.</p><button class="cx-btn gold" @click="go(sel ? '/deal-analyzer?property=' + sel.property_id : '/deal-analyzer')">Open Deal Analyzer <HhIcon name="arrowRight" /></button></div>
           <div class="cx-panel pc-tabbody1" v-else-if="tab === 'Notes'">
@@ -146,7 +187,8 @@
 
           <div class="cx-panel pc-mapbox">
             <div class="pc-rec-head"><h3><HhIcon name="mapPin" /> Map View</h3><div class="pc-maptabs"><button :class="{ on: mapType === 'm' }" @click="mapType = 'm'">Map</button><button :class="{ on: mapType === 'k' }" @click="mapType = 'k'">Satellite</button><button :disabled="!sel || !sel.parcel_raw" :title="sel && sel.parcel_raw ? 'Open parcel ' + sel.parcel_raw + ' in the county property appraiser map' : 'No parcel number on this property'" @click="openParcel">Parcels</button></div></div>
-            <iframe class="pc-map" :src="mapSrc(mapType)" loading="lazy" title="Property map"></iframe>
+            <iframe :key="sel.property_id + mapType" class="pc-map" :src="mapSrc(mapType)" title="Property map" referrerpolicy="no-referrer-when-downgrade"></iframe>
+            <a class="pc-maplink" :href="mapLink" target="_blank" rel="noopener noreferrer">Open in Google Maps <HhIcon name="arrowRight" :size="12" /></a>
           </div>
 
           <div class="pc-two">
@@ -230,9 +272,10 @@
           <button class="cx-btn" @click="go(sel ? '/deal-analyzer?property=' + sel.property_id : '/deal-analyzer')"><HhIcon name="tag" /> Create Offer</button>
           <button class="cx-btn" @click="go('/direct-mail')"><HhIcon name="megaphone" /> Add to Campaign</button>
           <button class="cx-btn" @click="go('/skip-tracing')"><HhIcon name="target" /> Order Skip Trace</button>
+          <button class="cx-btn gold pc-wide" @click="createContract"><HhIcon name="fileSign" /> Create Contract</button>
           <button class="cx-btn gold pc-wide" @click="go('/direct-mail')"><HhIcon name="mail" /> Start Mailer</button>
         </div>
-        <a class="pc-classic" href="/properties?classic=1" @click="go('/properties?classic=1', $event)">Open the classic property workspace (photos, expenses, contractors) <HhIcon name="arrowRight" /></a>
+        <a class="pc-classic" href="/properties?classic=1" @click="go('/properties?classic=1', $event)">Photos, expenses and contractors are in the tabs above. Open the classic workspace <HhIcon name="arrowRight" /></a>
       </div>
     </div>
   </div>
@@ -261,10 +304,15 @@ export default {
         const rows = (st.data && st.data.comps) || [];
         if (!rows.length) return h('div', { class: 'cx-empty' }, (st.data && st.data.reason) || 'No qualified nearby sales found.');
         const m = v => pc.money(v);
+        const est = st.data.estimate, arvText = est ? m(est.arv || est.value || est) : '—';
+        if (this.limit < 10) {
+          return h('div', { class: 'pc-complist' }, [...rows.slice(0, this.limit).map(c => h('div', { class: 'pc-comp' }, [h('b', c.address || c.parcelId), h('span', [h('strong', m(c.soldPrice || c.salePrice || c.price)), ' · sold ' + pc.soldText(c.soldDate || c.saleDate), c.sqft ? ' · ' + Number(c.sqft).toLocaleString() + ' SF' : ''])])),
+            h('div', { class: 'pc-comp avg' }, [h('b', 'Comp Avg / ARV'), h('span', [h('strong', arvText), est && est.count ? ' · from ' + est.count + ' sales' : ''])])]);
+        }
         return h('div', { class: 'cx-table-wrap' }, [h('table', { class: 'cx-table' }, [
           h('thead', [h('tr', ['Address', 'SF', 'Sale Price', '$/SF', 'Sold'].map(c => h('th', c)))]),
-          h('tbody', [...rows.slice(0, this.limit).map(c => h('tr', [h('td', c.address || c.parcelId), h('td', c.sqft ? Number(c.sqft).toLocaleString() : '—'), h('td', m(c.soldPrice || c.salePrice || c.price)), h('td', c.pricePerSqft ? '$' + Math.round(c.pricePerSqft) : '—'), h('td', c.soldDate || c.saleDate || '—')])),
-            st.data.estimate ? h('tr', { class: 'pc-compavg' }, [h('td', 'Comp Avg / ARV'), h('td', ''), h('td', m(st.data.estimate.arv || st.data.estimate.value || st.data.estimate)), h('td', ''), h('td', '')]) : null])
+          h('tbody', [...rows.slice(0, this.limit).map(c => h('tr', [h('td', c.address || c.parcelId), h('td', c.sqft ? Number(c.sqft).toLocaleString() : '—'), h('td', m(c.soldPrice || c.salePrice || c.price)), h('td', c.pricePerSqft ? '$' + Math.round(c.pricePerSqft) : '—'), h('td', pc.soldText(c.soldDate || c.saleDate))])),
+            h('tr', { class: 'pc-compavg' }, [h('td', 'Comp Avg / ARV'), h('td', ''), h('td', arvText), h('td', est && est.medianPricePerSqft ? '$' + est.medianPricePerSqft : ''), h('td', '')])])
         ])]);
       }
     }
@@ -274,16 +322,22 @@ export default {
       loaded: false, all: [], q: '', signal: '', county: '', ptype: '', sort: 'new', facts: null, factNote: '', savingFacts: false, page: 1, sel: null, starred: [],
       photos: [], photoUrls: [], photoIndex: 0, docs: [], owner: { contacts: [] }, timelineRaw: [], tasks: [],
       compsState: { loading: false, error: '', data: null },
-      tabs: ['Overview', 'Map', 'Comps', 'Calculator', 'Analysis', 'Notes'], tab: 'Overview',
+      tabs: ['Overview', 'Photos', 'Expenses', 'Contractors', 'Map', 'Comps', 'Calculator', 'Analysis', 'Notes'], tab: 'Overview',
+      badPhoto: {}, linkNote: '', expenses: [], contractors: [], expForm: null, conForm: null, workNote: '', savingWork: false,
       recTabs: ['Records', 'Intelligence', 'HawkRadar™', 'Connected'], recTab: 'Records', mapType: 'k',
       calc: { arv: null, purchase: null, repairs: null, holding: null }, noteDraft: '', texting: false, textNote: ''
     };
   },
   computed: {
     meta() { return (this.sel && this.sel.metadata) || {}; },
+    mapLink() { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(this.fullAddress); },
+    photoMessage() { return !this.photos.length ? 'No photos yet' : this.badPhoto[this.photoIndex] ? 'This photo could not be loaded. Try uploading it again.' : 'Loading photo…'; },
+    expenseTotal() { return this.expenses.reduce((t, x) => t + (Number(x.amount) || 0), 0); },
+    expenseCategories: () => ['Demolition', 'Materials', 'Permits', 'Labor', 'Electrical', 'Plumbing', 'HVAC', 'Roofing', 'Painting', 'Other'],
+    contractorStatuses: () => ['Active On Site', 'Scheduled', 'In Progress', 'Completed'],
     fullAddress() { const p = this.sel || {}; return [p.address_line1, p.city, [p.state_code, p.postal_code].filter(Boolean).join(' ')].filter(Boolean).join(', ') || p.crownKey; },
     counties() { return [...new Set(this.all.map(p => p.county_name || p.county_code).filter(Boolean))]; },
-    signalOptions() { return [...new Set(this.all.flatMap(p => (p.events || []).map(e => this.pillar(e.pillar_code))))]; },
+    signalOptions() { const seen = new Set(this.all.flatMap(p => (p.events || []).map(e => this.pillar(e.pillar_code)))); return [...new Set([...Object.values(PILLARS), ...seen])]; },
     filtered() {
       const q = this.q.trim().toLowerCase();
       return this.all.filter(p => (!q || [p.address_line1, p.city, p.parcel_raw, p.crownKey, p.postal_code].join(' ').toLowerCase().includes(q))
@@ -356,7 +410,17 @@ export default {
     try { this.starred = JSON.parse(localStorage.getItem('hh_starred_props') || '[]'); } catch (e) { this.starred = []; }
     try { const r = await fetch('/api/v1/properties?limit=2000'); const j = await r.json(); this.all = j.properties || []; } catch (e) { /* empty */ }
     this.loaded = true;
-    if (this.all.length) this.select(this.all[0]);
+    const qs = new URLSearchParams(window.location.search), id = qs.get('id') || qs.get('property'), addr = qs.get('address'), zip = qs.get('zip');
+    let pick = null;
+    if (id) pick = this.all.find(p => p.property_id === id) || null;
+    if (!pick && addr) {
+      const norm = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, ''), want = norm(addr.split(',')[0]);
+      const same = this.all.filter(p => norm(p.address_line1) === want);
+      pick = same.find(p => !zip || String(p.postal_code || '').startsWith(zip)) || same[0] || this.all.find(p => want && norm(p.address_line1).startsWith(want)) || null;
+    }
+    if ((id || addr) && !pick) { this.linkNote = 'No property in the directory matches ' + (addr || 'that link') + (zip ? ' ' + zip : '') + '. Use the + button to add it.'; if (addr) this.q = addr.split(',')[0]; }
+    if (pick) { const i = this.filtered.indexOf(pick); if (i >= 0) this.page = Math.floor(i / PER_PAGE) + 1; this.select(pick, Boolean(id || addr)); }
+    else if (this.all.length && !this.linkNote) this.select(this.all[0]);
   },
   methods: {
     editFacts() { this.factNote = ''; if (this.facts) { this.facts = null; return; } const m = this.meta, t = propertyTypeOf(this.sel); this.facts = { property_class: t.type, property_subtype: t.subtype, ...Object.fromEntries(this.factFields.map(f => [f.k, m[f.k] == null ? '' : f.t === 'date' && String(m[f.k]).length === 7 ? m[f.k] + '-01' : m[f.k]])) }; },
@@ -388,6 +452,39 @@ export default {
     },
     go(path, e) { if (e) e.preventDefault(); if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
     pillar(c) { return PILLARS[c] || c; },
+    signalCount(label) { return this.all.filter(p => (p.events || []).some(e => this.pillar(e.pillar_code) === label)).length; },
+    soldText(v) { const s = String(v || ''); const m = /^(\d{4})-(\d{1,2})/.exec(s); if (!m) return s || '—'; return new Date(+m[1], +m[2] - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }); },
+    dayText(v) { const s = String(v || '').slice(0, 10); const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); return m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'; },
+    photoFailed(i) { this.badPhoto = { ...this.badPhoto, [i]: true }; },
+    showPhoto(i) { this.photoIndex = i; },
+    createContract() {
+      const p = this.sel; if (!p) return;
+      const seller = this.owner.ownerOfRecord || (this.owner.contacts[0] && this.owner.contacts[0].name) || '';
+      const qs = new URLSearchParams({ new: '1', property: p.property_id, address: this.fullAddress });
+      if (seller) qs.set('seller', seller);
+      if (this.calc.purchase) qs.set('price', String(this.calc.purchase));
+      this.go('/contracts?' + qs.toString());
+    },
+    async loadWork(p) {
+      const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
+      const [e, c] = await Promise.all([J(`/api/v1/properties/${p.property_id}/expenses`), J(`/api/v1/properties/${p.property_id}/contractors`)]);
+      if (this.sel !== p) return;
+      this.expenses = (e && e.expenses) || []; this.contractors = (c && c.contractors) || [];
+    },
+    startExpense() { this.workNote = ''; this.expForm = this.expForm ? null : { category: 'Materials', amount: '', vendor: '', description: '', expense_date: new Date().toLocaleDateString('en-CA') }; },
+    startContractor() { this.workNote = ''; this.conForm = this.conForm ? null : { name: '', trade: '', phone: '', status: 'Active On Site' }; },
+    async saveExpense() {
+      const p = this.sel; this.savingWork = true; this.workNote = '';
+      try { await apiSend(`/api/v1/properties/${p.property_id}/expenses`, 'POST', { ...this.expForm, amount: Number(this.expForm.amount) }); this.expForm = null; this.workNote = 'Expense saved.'; await this.loadWork(p); }
+      catch (e) { this.workNote = 'Not saved: ' + e.message; }
+      this.savingWork = false;
+    },
+    async saveContractor() {
+      const p = this.sel; this.savingWork = true; this.workNote = '';
+      try { await apiSend(`/api/v1/properties/${p.property_id}/contractors`, 'POST', this.conForm); this.conForm = null; this.workNote = 'Contractor saved.'; await this.loadWork(p); }
+      catch (e) { this.workNote = 'Not saved: ' + e.message; }
+      this.savingWork = false;
+    },
     money(n) { n = Number(n); if (!Number.isFinite(n)) return '—'; return '$' + Math.round(n).toLocaleString('en-US'); },
     date(v) { try { return v ? new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'; } catch (e) { return '—'; } },
     size(b) { b = Number(b) || 0; return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b ? Math.round(b / 1024) + ' KB' : '—'; },
@@ -397,10 +494,11 @@ export default {
       const url = /duval/.test(c) || !c ? 'https://paopropertysearch.coj.net/Basic/Detail.aspx?RE=' + encodeURIComponent(String(p.parcel_raw).replace(/[^0-9]/g, '')) : 'https://www.google.com/search?q=' + encodeURIComponent(p.parcel_raw + ' ' + (p.county_name || '') + ' county property appraiser parcel');
       window.open(url, '_blank', 'noopener');
     },
-    mapSrc(t) { return `https://maps.google.com/maps?q=${encodeURIComponent(this.fullAddress)}&t=${t}&z=18&output=embed`; },
+    mapSrc(t) { return `https://www.google.com/maps?q=${encodeURIComponent(this.fullAddress)}&t=${t}&z=18&output=embed`; },
     nextPhoto() { this.photoIndex = (this.photoIndex + 1) % Math.max(1, this.photoUrls.length || this.photos.length); },
-    async select(p) {
-      this.sel = p; this.photos = []; this.photoUrls = []; this.photoIndex = 0; this.docs = []; this.owner = { contacts: [] }; this.timelineRaw = []; this.tasks = [];
+    async select(p, reveal) {
+      this.sel = p; this.photos = []; this.photoUrls = []; this.photoIndex = 0; this.badPhoto = {}; this.expenses = []; this.contractors = []; this.expForm = null; this.conForm = null; this.workNote = '';
+      if (reveal) this.$nextTick(() => { const el = this.$el && this.$el.querySelector && this.$el.querySelector('.pc-center'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }); this.docs = []; this.owner = { contacts: [] }; this.timelineRaw = []; this.tasks = [];
       this.calc = { arv: null, purchase: null, repairs: null, holding: null };
       try { this.noteDraft = localStorage.getItem('hh_note_' + p.property_id) || ''; } catch (e) { this.noteDraft = ''; }
       const id = p.property_id; const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
@@ -411,11 +509,11 @@ export default {
       if (owner) this.owner = { contacts: [], ...owner };
       this.tasks = (detail && detail.tasks) || [];
       this.timelineRaw = Array.isArray(tl && tl.events) ? tl.events.map(e => ({ at: e.at || e.date || e.created_at, text: e.text || e.title || e.label })) : [];
-      this.loadPhotos(p); this.loadComps(false);
+      this.loadPhotos(p); this.loadComps(false); this.loadWork(p);
     },
     async loadPhotos(p) {
       const urls = [];
-      for (const ph of this.photos.slice(0, 4)) {
+      for (const ph of this.photos.slice(0, 24)) {
         if (ph.data_url && !ph.object_key) { urls.push(ph.data_url); continue; }
         try { const r = await fetch(`/api/v1/properties/${p.property_id}/photos/${ph.id}/download-url`); const j = await r.json(); urls.push(j.download_url || ''); } catch (e) { urls.push(''); }
         if (this.sel !== p) return;
@@ -426,7 +524,7 @@ export default {
     async loadComps(refresh) {
       const p = this.sel; if (!p) return;
       this.compsState = { loading: true, error: '', data: null };
-      try { const r = await fetch(`/api/v1/properties/${p.property_id}/comps${refresh ? '?refresh=1' : ''}`); const j = await r.json(); if (this.sel !== p) return; this.compsState = { loading: false, error: r.ok ? '' : (j.error || 'Comps unavailable'), data: r.ok ? j : null }; }
+      try { const r = await fetch(`/api/v1/properties/${p.property_id}/comps${refresh ? '?refresh=1' : ''}`); const j = await r.json(); if (this.sel !== p) return; this.compsState = { loading: false, error: r.ok ? '' : (j.error || 'Comps unavailable'), data: r.ok ? j : null }; const est = r.ok && j.estimate, v = est && (est.arv || est.value); if (v && (!this.calc.arv || refresh)) this.calc.arv = Number(v); }
       catch (e) { this.compsState = { loading: false, error: 'Comps unavailable right now.', data: null }; }
     },
     async uploadPhotos(evt) {
@@ -448,6 +546,11 @@ export default {
 </script>
 
 <style scoped>
+.pc-linknote { font-size: 12px; margin: 4px 0; color: #f0c674; }
+.pc-maplink { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 12px; font-weight: 600; color: #8cc0ff; }
+.pc-complist { display: flex; flex-direction: column; } .pc-comp { display: flex; flex-direction: column; gap: 2px; padding: 7px 2px; border-bottom: 1px solid var(--cx-line); font-size: 12.5px; } .pc-comp b { color: #fff; font-weight: 700; } .pc-comp span { color: var(--cx-sub); } .pc-comp strong { color: #f0c674; } .pc-comp.avg b { color: var(--cx-gold); }
+.pc-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; } .pc-gal { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: rgba(255, 255, 255, .04); border: 1px solid var(--cx-line); cursor: pointer; } .pc-gal.on { border-color: var(--cx-gold); } .pc-gal img { width: 100%; height: 100%; object-fit: cover; } .pc-gal small { color: var(--cx-sub); font-size: 11.5px; } .pc-gal em { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 6px; font-style: normal; font-size: 11px; background: rgba(0, 0, 0, .55); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-span { grid-column: 1 / -1; }
 .pc-filters .pc-sort { grid-column: 1 / -1; flex: 1 1 100%; }
 .pc-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .pc-facts label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--cx-sub); min-width: 0; } .pc-facts .cx-input { width: 100%; min-width: 0; } .pc-facts button { grid-column: 1 / -1; }
 .pc-fema { font-size: 11px; font-weight: 600; color: #8cc0ff; }

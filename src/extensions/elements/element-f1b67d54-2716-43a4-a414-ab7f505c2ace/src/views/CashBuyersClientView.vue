@@ -13,7 +13,23 @@
           </div>
         </div>
 
-        <label class="cx-panel cb-search"><HhIcon name="search" /><input v-model="q" placeholder="Search buyers, companies, ZIP codes, criteria, or notes…" /><button class="cx-btn sm" @click="go('/hawkai')"><HhIcon name="sparkles" /> HawkAI Search</button></label>
+        <label class="cx-panel cb-search"><HhIcon name="search" /><input v-model="q" placeholder="Search buyers, companies, ZIP codes, criteria, or notes…  Try: cash buyers for a 3 bed in 32210 under $150k" @keyup.enter="hawkSearch" /><button class="cx-btn sm" @click="hawkSearch"><HhIcon name="sparkles" /> HawkAI Search</button></label>
+
+        <div v-if="ai" class="cx-panel cb-ai">
+          <div class="cb-ai-head"><b><HhIcon name="sparkles" /> HawkAI found {{ ai.rows.length }} buyer{{ ai.rows.length === 1 ? '' : 's' }} for “{{ ai.query }}”</b>
+            <span class="cb-ai-btns"><button class="cx-btn sm" :disabled="!ai.rows.length" @click="picked = [...new Set([...picked, ...ai.rows.map(r => r.b.id)])]; notice = ai.rows.length + ' buyer(s) selected – choose the property on the right and send.'"><HhIcon name="userCheck" /> Select All Results</button><button class="cx-btn sm" @click="go('/hawkai?q=' + encodeURIComponent(ai.query))" title="Open the full HawkAI chat with this question"><HhIcon name="message" /> Ask HawkAI Chat</button><button class="cx-btn sm" @click="ai = null"><HhIcon name="x" /> Close</button></span></div>
+          <p class="cb-ai-read">Read your search as: {{ ai.read.length ? ai.read.join(' · ') : 'words to match in buyer names, notes and criteria' }}</p>
+          <div v-if="ai.rows.length" class="cb-ai-list">
+            <div v-for="r in ai.rows.slice(0, 12)" :key="r.b.id" class="cb-ai-row" :class="{ on: picked.includes(r.b.id) }">
+              <span class="cb-logo">{{ initials(r.b) }}</span>
+              <div class="cb-ai-who"><b>{{ r.b.name }}</b><small>{{ r.b.types || 'Any type' }} · {{ range(r.b) }}{{ r.b.location ? ' · ' + r.b.location : '' }}</small><small class="cb-ai-why">{{ r.why.join(' · ') || 'General match' }}</small></div>
+              <span class="cx-chip" :class="r.score >= 70 ? 'green' : r.score >= 40 ? 'yellow' : 'red'">{{ r.score }}% fit</span>
+              <button class="cx-btn blue sm" @click="toggle(r.b.id)"><HhIcon :name="picked.includes(r.b.id) ? 'check' : 'send'" /> {{ picked.includes(r.b.id) ? 'Selected' : 'Select' }}</button>
+            </div>
+            <small v-if="ai.rows.length > 12" class="cx-muted">Showing the best 12. The table below lists all {{ ai.rows.length }}.</small>
+          </div>
+          <p v-else class="cx-muted">No buyer on file matches all of that. Try fewer words, or a wider price range.</p>
+        </div>
 
         <div class="cb-kpis">
           <div class="cb-kpi green"><HhIcon name="userCheck" :size="30" /><div><strong>{{ verified.length }}</strong><span>Verified Buyers (POF)</span></div></div>
@@ -52,7 +68,7 @@
           </table></div>
           <div class="cb-foot"><span>Showing {{ filtered.length ? (page - 1) * per + 1 : 0 }}–{{ Math.min(page * per, filtered.length) }} of {{ filtered.length }} buyers</span>
             <span class="cb-pages"><button class="cx-btn sm" :disabled="page === 1" @click="page--"><HhIcon name="arrowLeft" /></button><b>{{ page }}</b><button class="cx-btn sm" :disabled="page * per >= filtered.length" @click="page++"><HhIcon name="arrowRight" /></button></span>
-            <span class="cb-foot-btns"><button class="cx-btn sm" @click="exportCsv"><HhIcon name="download" /> Export List</button><button class="cx-btn sm" @click="go('/marketing')"><HhIcon name="send" /> Add to Campaign</button><button class="cx-btn gold sm" @click="go('/document-center')"><HhIcon name="layers" /> Create Buyer Package</button></span></div>
+            <span class="cb-foot-btns"><button class="cx-btn sm" @click="exportCsv"><HhIcon name="download" /> Export List</button><button class="cx-btn sm" @click="go('/marketing')"><HhIcon name="send" /> Add to Campaign</button><button class="cx-btn gold sm" @click="go(packagePath())"><HhIcon name="layers" /> Create Buyer Package</button></span></div>
         </div>
       </div>
 
@@ -92,7 +108,7 @@ const strategiesOf = b => { const t = [b.types, b.notes].join(' '); return STRAT
 export default {
   name: 'CashBuyersClientView',
   emits: ['navigate'],
-  data: () => ({ buyers: [], deals: [], blasts: [], loaded: false, q: '', tab: 'dir', f: { loc: '', type: '', price: '', pof: '', act: '', strat: '' }, page: 1, per: 8, picked: [], dealId: '', notice: '', busy: false }),
+  data: () => ({ buyers: [], deals: [], blasts: [], loaded: false, q: '', tab: 'dir', f: { loc: '', type: '', price: '', pof: '', act: '', strat: '' }, page: 1, per: 8, picked: [], dealId: '', notice: '', busy: false, ai: null }),
   computed: {
     tabs() { return [{ key: 'dir', label: `Buyer Directory (${this.buyers.length})`, icon: 'users' }, { key: 'crit', label: 'Buyer Criteria', icon: 'filter' }, { key: 'match', label: this.deal ? `Deal Matches (${this.matches.length})` : 'Deal Matches', icon: 'target' }, { key: 'hist', label: 'Purchase History', icon: 'database', go: '/dispositions' }, { key: 'map', label: 'Buyer Map', icon: 'mapPin', go: '/county-data' }, { key: 'act', label: 'Activity & Follow-Up', icon: 'calendar', go: '/follow-ups' }]; },
     verified() { return this.buyers.filter(b => b.pofVerified); },
@@ -110,8 +126,9 @@ export default {
     strategies() { return [...STRATEGIES.map(([k]) => ({ k, n: this.buyers.filter(b => strategiesOf(b).includes(k)).length })), { k: 'Not stated', n: this.buyers.filter(b => !strategiesOf(b).length).length }].filter(s => s.n); },
     types() { return PROPERTY_TYPES.map(t => ({ label: t.label, n: this.buyers.filter(b => typesInText(b.types).includes(t.label)).length })); },
     filtered() {
-      const q = this.q.trim().toLowerCase(), f = this.f;
-      return (this.tab === 'match' ? this.matches : this.buyers).filter(b => (!q || [b.name, b.company, b.email, b.phone, b.location, b.types, b.notes, (b.zips || []).join(' ')].join(' ').toLowerCase().includes(q))
+      const q = this.ai ? '' : this.q.trim().toLowerCase(), f = this.f;
+      const base = this.ai ? this.ai.rows.map(r => r.b) : (this.tab === 'match' ? this.matches : this.buyers);
+      return base.filter(b => (!q || [b.name, b.company, b.email, b.phone, b.location, b.types, b.notes, (b.zips || []).join(' ')].join(' ').toLowerCase().includes(q))
         && (!f.loc || b.location === f.loc) && (!f.type || typesInText(b.types).includes(f.type)) && (!f.strat || (f.strat === 'Not stated' ? !strategiesOf(b).length : strategiesOf(b).includes(f.strat))) && (f.pof === '' || String(+!!b.pofVerified) === f.pof)
         && (!f.act || (f.act === 'closed' ? this.hist(b).closed > 0 : f.act === 'chosen' ? this.hist(b).chosen > 0 : !this.hist(b).chosen))
         && (!f.price || ((!b.min || b.min <= f.price) && (!b.max || b.max >= f.price))));
@@ -123,7 +140,7 @@ export default {
     sentCount() { const a = this.deal && this.deal.address; return this.blasts.filter(i => !a || (i.notes || '').includes(a)).length; },
     lastSent() { const a = this.deal && this.deal.address, l = this.blasts.filter(i => !a || (i.notes || '').includes(a)); return l.length ? l[0].occurred_at : null; }
   },
-  watch: { q() { this.page = 1; }, tab() { this.page = 1; }, dealId() { if (this.tab === 'match') this.page = 1; }, f: { deep: true, handler() { this.page = 1; } } },
+  watch: { q(v) { this.page = 1; if (this.ai && v.trim() !== this.ai.query) this.ai = null; }, tab() { this.page = 1; }, dealId() { if (this.tab === 'match') this.page = 1; }, f: { deep: true, handler() { this.page = 1; } } },
   async mounted() { await this.load(); this.stopLive = onLive(() => this.load()); },
   beforeUnmount() { if (this.stopLive) this.stopLive(); },
   methods: {
@@ -169,6 +186,57 @@ export default {
       if (!window.confirm('Text this to ' + list.length + ' buyer(s)?\n\n' + msg)) return;
       this.run(async () => { let ok = 0; for (const b of list) { try { await this.call('/api/v1/outreach-actions/texts/send', 'POST', { recipientPhone: b.phone, contactName: b.name, message: msg }); ok++; } catch (e) { /* counted below */ } } return ok; }, ok => 'Texts sent: ' + ok + ' of ' + list.length + '.');
     },
+    hawkSearch() {
+      const query = this.q.trim();
+      if (!query) { this.notice = 'Type what you are looking for first, for example: cash buyers in 32210 under $150k with proof of funds.'; return; }
+      const t = query.toLowerCase(), read = [];
+      const num = v => { const m = String(v).replace(/[$,\s]/g, '').match(/^(\d+(?:\.\d+)?)(k|m)?$/i); if (!m) return 0; return Number(m[1]) * (m[2] ? (/m/i.test(m[2]) ? 1e6 : 1e3) : 1); };
+      const zips = [...new Set(t.match(/\b3\d{4}\b|\b\d{5}\b/g) || [])];
+      if (zips.length) read.push('ZIP ' + zips.join(', '));
+      let lo = 0, hi = 0, at = 0;
+      const btw = t.match(/(?:between|from)\s*\$?([\d.,]+\s*[km]?)\s*(?:and|to|-)\s*\$?([\d.,]+\s*[km]?)/i);
+      if (btw) { lo = num(btw[1]); hi = num(btw[2]); }
+      const under = t.match(/(?:under|below|less than|max(?:imum)?|up to|<)\s*\$?([\d.,]+\s*[km]?)/i); if (under) hi = num(under[1]);
+      const over = t.match(/(?:over|above|more than|min(?:imum)?|at least|>)\s*\$?([\d.,]+\s*[km]?)/i); if (over) lo = num(over[1]);
+      if (!lo && !hi) { const p = t.match(/\$\s*([\d.,]+\s*[km]?)|\b(\d{2,4}(?:\.\d+)?\s*k)\b/i); if (p) at = num(p[1] || p[2]); }
+      if (lo || hi) read.push('Price ' + (lo ? this.money(lo) : '$0') + ' – ' + (hi ? this.money(hi) : 'any'));
+      if (at) read.push('Price about ' + this.money(at));
+      const types = typesInText(query); if (types.length) read.push('Type: ' + types.join(', '));
+      const strats = STRATEGIES.filter(([, re]) => re.test(t)).map(([k]) => k); if (strats.length) read.push('Strategy: ' + strats.join(', '));
+      const wantPof = /\bpof\b|proof of funds|verified/.test(t); if (wantPof) read.push('Proof of funds verified');
+      const wantClosed = /closed with us|repeat|vip|bought before|past buyer/.test(t); if (wantClosed) read.push('Has closed with us');
+      const wantEmail = /\bemail\b/.test(t), wantPhone = /\b(text|sms|phone|call)\b/.test(t);
+      if (wantEmail) read.push('Has email'); if (wantPhone) read.push('Has phone');
+      const loc = this.locations.find(l => t.includes(String(l).toLowerCase())); if (loc) read.push('Location: ' + loc);
+      const stop = new Set(['cash', 'buyer', 'buyers', 'for', 'a', 'an', 'the', 'in', 'with', 'and', 'or', 'of', 'who', 'that', 'want', 'wants', 'find', 'me', 'show', 'any', 'all', 'under', 'over', 'between', 'from', 'to', 'below', 'above', 'less', 'more', 'than', 'up', 'at', 'least', 'bed', 'beds', 'bath', 'baths', 'buy', 'buys', 'buying', 'looking', 'deal', 'deals', 'property', 'properties', 'house', 'home', 'homes', 'pof', 'proof', 'funds', 'verified', 'email', 'phone', 'text', 'near', 'around', 'about']);
+      const words = t.replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 2 && !stop.has(w) && !/^\d/.test(w) && !(loc && String(loc).toLowerCase().includes(w)));
+      const fits = (b, p) => (!b.min || b.min <= p) && (!b.max || b.max >= p);
+      const rows = this.buyers.map(b => {
+        let score = 0, max = 0; const why = [], hard = [];
+        const text = [b.name, b.company, b.location, b.types, b.notes, (b.zips || []).join(' ')].join(' ').toLowerCase();
+        if (zips.length) { max += 30; const z = (b.zips || []).map(String); if (z.some(x => zips.includes(x))) { score += 30; why.push('Buys in ' + zips.filter(x => z.includes(x)).join(', ')); } else if (!z.length) { score += 12; why.push('No ZIP limits on file'); } else hard.push(1); }
+        if (lo || hi) { max += 25; const okLo = !hi || !b.min || b.min <= hi, okHi = !lo || !b.max || b.max >= lo; if (okLo && okHi) { score += 25; why.push('Price range ' + this.range(b) + ' fits'); } else hard.push(1); }
+        if (at) { max += 25; if (fits(b, at)) { score += 25; why.push('Price range ' + this.range(b) + ' fits'); } else hard.push(1); }
+        if (types.length) { max += 20; const bt = typesInText(b.types); if (!bt.length) { score += 8; why.push('Takes any property type'); } else if (types.some(x => bt.includes(x))) { score += 20; why.push('Buys ' + types.filter(x => bt.includes(x)).join(', ')); } else hard.push(1); }
+        if (strats.length) { max += 15; const bs = strategiesOf(b); if (strats.some(x => bs.includes(x))) { score += 15; why.push('Strategy: ' + strats.filter(x => bs.includes(x)).join(', ')); } }
+        if (wantPof) { max += 20; if (b.pofVerified) { score += 20; why.push('Proof of funds verified'); } else hard.push(1); }
+        if (wantClosed) { max += 15; if (this.hist(b).closed) { score += 15; why.push('Closed ' + this.hist(b).closed + ' deal(s) with us'); } else hard.push(1); }
+        if (wantEmail) { max += 5; if (b.email) score += 5; else hard.push(1); }
+        if (wantPhone) { max += 5; if (b.phone) score += 5; else hard.push(1); }
+        if (loc) { max += 15; if (b.location === loc) { score += 15; why.push('Location ' + loc); } else hard.push(1); }
+        if (words.length) { max += 20; const hit = words.filter(w => text.includes(w)); if (hit.length) { score += Math.round(20 * hit.length / words.length); why.push('Mentions ' + hit.join(', ')); } else if (max === 20) hard.push(1); }
+        if (!max) { max = 1; score = 1; }
+        if (b.pofVerified && !wantPof) score += Math.min(5, max * 0.05);
+        return { b, score: Math.min(100, Math.round((score / max) * 100)), why, out: hard.length > 0 };
+      }).filter(r => !r.out && r.score > 0).sort((a, c) => c.score - a.score || (c.b.pofVerified - a.b.pofVerified));
+      this.ai = { query, read, rows };
+      this.tab = 'dir'; this.page = 1;
+    },
+    packagePath() {
+      const d = this.deal, qs = [];
+      if (d) { qs.push('deal=' + encodeURIComponent(d.id)); if (d.address) qs.push('address=' + encodeURIComponent(d.address)); if (d.propertyId) qs.push('property=' + encodeURIComponent(d.propertyId)); }
+      return '/document-center' + (qs.length ? '?' + qs.join('&') : '');
+    },
     exportCsv() {
       const cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
       const rows = [['Name', 'Company', 'Email', 'Phone', 'Types', 'Min', 'Max', 'ZIPs', 'POF Verified'], ...this.filtered.map(b => [b.name, b.company, b.email, b.phone, b.types, b.min, b.max, (b.zips || []).join(' '), b.pofVerified ? 'Yes' : 'No'])];
@@ -183,6 +251,13 @@ export default {
 .cb-left { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .cb-search { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 16px; border-color: rgba(110, 170, 240, .55); color: var(--cx-gold); font-size: 18px; }
 .cb-search input { flex: 1; height: 38px; border: 0; background: transparent; color: #eef3fb; font: 500 14px 'Inter', sans-serif; outline: none; }
+.cb-ai { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-color: rgba(233, 196, 106, .55); }
+.cb-ai-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; color: #fff; } .cb-ai-head b { display: flex; align-items: center; gap: 6px; font-size: 14px; } .cb-ai-head .hh-icon { color: var(--cx-gold); }
+.cb-ai-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.cb-ai-read { margin: 0; color: var(--cx-sub); font-size: 12.5px; }
+.cb-ai-list { display: flex; flex-direction: column; gap: 6px; }
+.cb-ai-row { display: grid; grid-template-columns: 34px 1fr auto auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(130, 170, 230, .25); background: rgba(6, 18, 40, .7); } .cb-ai-row.on { border-color: rgba(47, 212, 122, .6); }
+.cb-ai-who b { display: block; color: #fff; font-size: 13px; } .cb-ai-who small { display: block; color: var(--cx-sub); font-size: 11.5px; } .cb-ai-who .cb-ai-why { color: #9fd3ff; }
 .cb-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .cb-kpi { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--cx-line); background: linear-gradient(180deg, rgba(16, 36, 70, .95), rgba(8, 20, 42, .95)); }
 .cb-kpi strong { display: block; font-size: 28px; font-weight: 800; color: #fff; line-height: 1.1; } .cb-kpi span { font-size: 12.5px; color: var(--cx-sub); } .cb-kpi span b { display: block; }

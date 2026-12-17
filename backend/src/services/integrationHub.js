@@ -109,6 +109,14 @@ export const ESign = {
         return ESign.shape(body.signature_request);
     },
 
+    /** The signed document as one PDF (only once every signer has signed). */
+    async files(requestId) {
+        requireEnv('E-signature (Dropbox Sign)', 'DROPBOX_SIGN_API_KEY');
+        const res = await fetch(`${DS_BASE}/signature_request/files/${encodeURIComponent(requestId)}?file_type=pdf`, { headers: { Authorization: dsAuth() }, signal: AbortSignal.timeout(60000) });
+        if (!res.ok) throw new HttpError(502, `Dropbox Sign did not return the signed file (HTTP ${res.status}).`);
+        return Buffer.from(await res.arrayBuffer());
+    },
+
     shape(r) {
         if (!r) return null;
         return {

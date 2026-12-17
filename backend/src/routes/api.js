@@ -17,7 +17,7 @@ import { CalendarLinks } from '../services/calendarLinkService.js';
 import { LeadImportService } from '../services/leadImportService.js';
 import { StorageService } from '../services/storageService.js';
 import { DirectMailTrackerService } from '../services/directMailTrackerService.js';
-import { closingSteps, stepKeyOf, isFixedStep, stepNeedsBuyer, reachedStage } from '../services/closingSteps.js';
+import { closingSteps, stepKeyOf, isFixedStep, stepNeedsBuyer, reachedStage, stageGroupOf } from '../services/closingSteps.js';
 import * as InHouseMail from '../services/inHouseMailService.js';
 import { SmrtPhoneService } from '../services/smrtPhoneService.js';
 import { DealFunnelService } from '../services/dealFunnelService.js';
@@ -1537,7 +1537,7 @@ apiRouter.get('/leads', async (req, res) => {
 });
 
 const SELLER_STATUS = {
-    NEW: 'New', CONTACTED: 'Contacted', QUALIFIED: 'Contacted', APPOINTMENT: 'Appointment', OFFER: 'Offer Made',
+    NEW: 'New', CONTACTED: 'Contacted', QUALIFIED: 'Qualified', APPOINTMENT: 'Appointment', OFFER: 'Offer Made',
     CONTRACT: 'Under Contract', CLOSED: 'Closed', FOLLOW_UP: 'Follow Up', LOST: 'Lost'
 };
 const numberOrNull = v => (v === undefined || v === null || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
@@ -1648,6 +1648,72 @@ apiRouter.post('/leads/purge-test-batch', async (req, res) => {
         if (!req.user?.isAdmin) return res.status(403).json({ error: 'Administrator access is required.' });
         const { lead_ids, property_ids, person_ids } = req.body || {};
         res.json(await LeadImportService.purgeBatch({ leadIds: lead_ids || [], propertyIds: property_ids || [], personIds: person_ids || [], actor: actorName(req) }));
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message });
+    }
+});
+
+// Link a lead to a property already in the directory (or unlink it with propertyId null).
+apiRouter.patch('/leads/:id/property', async (req, res) => {
+    try {
+        const propertyId = req.body?.propertyId || null;
+        if (propertyId && !/^[0-9a-f-]{36}$/i.test(String(propertyId))) return res.status(400).json({ error: 'Pick a property from the list.' });
+        if (propertyId) {
+            const { rows: [p] } = await pool.query('SELECT 1 FROM core.properties WHERE property_id = $1', [propertyId]);
+            if (!p) return res.status(404).json({ error: 'That property is not in the directory.' });
+        }
+        const { rows: [before] } = await pool.query('SELECT property_id FROM core.leads WHERE lead_id = $1', [req.params.id]).catch(() => ({ rows: [] }));
+        if (!before) return res.status(404).json({ error: 'Lead not found.' });
+        await pool.query('UPDATE core.leads SET property_id = $2, updated_at = now() WHERE lead_id = $1', [req.params.id, propertyId]);
+        await audit(pool, { actor: actorName(req), action: 'LEAD_PROPERTY_LINKED', entityType: 'LEAD', entityId: req.params.id, diff: { from: before.property_id, to: propertyId } });
+        res.json({ ok: true, leadId: req.params.id, propertyId });
+    } catch (err) {
+        res.status(err.code === '22P02' ? 400 : 500).json({ error: err.message });
+    }
+});
+
+// Bulk actions from the Seller Leads page. Texts and emails are only queued in Outreach for review; nothing is sent from here.
+apiRouter.post('/seller-leads/bulk', async (req, res) => {
+    try {
+        const b = req.body || {};
+        const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(String))].filter(id => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 500) : [];
+        if (!ids.length) return res.status(400).json({ error: 'Select at least one lead.' });
+        const { rows: leads } = await pool.query(
+            `SELECT l.lead_id, l.property_id, pe.full_name, pe.primary_phone, pe.primary_email, p.address_line1
+             FROM core.leads l LEFT JOIN core.people pe USING (person_id) LEFT JOIN core.properties p USING (property_id) WHERE l.lead_id = ANY($1::uuid[])`, [ids]);
+        const actor = actorName(req), done = [], skipped = [];
+        if (b.action === 'stage') {
+            for (const l of leads) {
+                try { await CrmService.updateLeadStage({ leadId: l.lead_id, newStage: String(b.stage || ''), reason: b.reason || 'Bulk change', actor }); done.push(l.lead_id); }
+                catch (e) { if (e.status === 400 && !done.length && /Invalid stage|lost reason/i.test(e.message)) return res.status(400).json({ error: e.message }); skipped.push({ id: l.lead_id, why: e.message }); }
+            }
+        } else if (b.action === 'assign') {
+            const userId = b.userId || null;
+            if (userId) {
+                const { rows: [u] } = await pool.query('SELECT 1 FROM core.users WHERE user_id::text = $1', [String(userId)]);
+                if (!u) return res.status(404).json({ error: 'That team member was not found.' });
+            }
+            const { rows } = await pool.query('UPDATE core.leads SET assigned_user_id = $2, updated_at = now() WHERE lead_id = ANY($1::uuid[]) RETURNING lead_id', [leads.map(l => l.lead_id), userId]);
+            rows.forEach(r => done.push(r.lead_id));
+        } else if (b.action === 'text' || b.action === 'email') {
+            const isText = b.action === 'text', msg = String(isText ? b.message || '' : b.body || '').trim(), subject = String(b.subject || '').trim();
+            if (!msg) return res.status(400).json({ error: isText ? 'Write the text first.' : 'Write the email first.' });
+            if (!isText && !subject) return res.status(400).json({ error: 'Add a subject.' });
+            for (const l of leads) {
+                const to = isText ? l.primary_phone : l.primary_email;
+                if (!to) { skipped.push({ id: l.lead_id, why: isText ? 'no phone' : 'no email' }); continue; }
+                const name = l.full_name || '', first = name.split(/\s+/)[0] || 'there';
+                const fill = t => t.replace(/\{first_name\}/gi, first).replace(/\{name\}/gi, name || 'there').replace(/\{address\}/gi, l.address_line1 || 'your property');
+                const id = (isText ? 'txt-' : 'em-') + crypto.randomUUID();
+                if (isText) await pool.query(`INSERT INTO core.outreach_texts (id, contact_name, phone, property_address, property_id, recommended_template, status, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,'QUEUED',now(),now())`,
+                    [id, name, to, l.address_line1 || null, l.property_id || null, fill(msg).slice(0, 1000)]);
+                else await pool.query(`INSERT INTO core.outreach_emails (id, recipient_name, recipient_role, email, subject, property_address, property_id, body_snippet, status, created_at, updated_at) VALUES ($1,$2,'Seller',$3,$4,$5,$6,$7,'QUEUED',now(),now())`,
+                    [id, name, to, fill(subject).slice(0, 300), l.address_line1 || null, l.property_id || null, fill(msg).slice(0, 4000)]);
+                done.push(l.lead_id);
+            }
+        } else return res.status(400).json({ error: 'Pick a bulk action.' });
+        await audit(pool, { actor, action: 'SELLER_LEADS_BULK_' + String(b.action).toUpperCase(), entityType: 'LEAD', entityId: crypto.randomUUID(), diff: { count: done.length, skipped: skipped.length, stage: b.stage, userId: b.userId } });
+        res.json({ ok: true, action: b.action, done: done.length, skipped, queuedOnly: b.action === 'text' || b.action === 'email' });
     } catch (err) {
         res.status(err.status || 500).json({ error: err.message });
     }
@@ -2130,6 +2196,54 @@ apiRouter.post('/integrations/podio/connect', async (req, res) => {
 });
 
 // Interactions
+// Everything said and done with one seller, newest first: texts and emails from the conversation desk, logged calls and notes,
+// and (for a deal) its offers and stage moves. Matched by phone (last 10 digits), email, address, lead or deal.
+apiRouter.get('/activity', async (req, res) => {
+    try {
+        const digits = v => String(v || '').replace(/\D/g, '').slice(-10);
+        const q = req.query || {};
+        const phone = digits(q.phone).length === 10 ? digits(q.phone) : null;
+        const email = String(q.email || '').trim().toLowerCase().includes('@') ? String(q.email).trim().toLowerCase() : null;
+        const address = String(q.address || '').trim().toLowerCase() || null;
+        const leadId = /^[0-9a-f-]{36}$/i.test(String(q.leadId || '')) ? q.leadId : null;
+        const limit = Math.min(Number(q.limit) || 100, 300);
+        if (!phone && !email && !address && !leadId && !q.dealId) return res.json({ items: [] });
+        const items = [];
+        const { rows: msgs } = await pool.query(
+            `SELECT m.id, m.sender_type, m.sender_name, m.content, m.sent_at, t.platform_id, t.contact_name
+               FROM core.conversation_desk_messages m JOIN core.conversation_desk_threads t ON t.id = m.thread_id
+              WHERE ($1::text IS NOT NULL AND right(regexp_replace(coalesce(t.contact_phone, ''), '[^0-9]', '', 'g'), 10) = $1)
+                 OR ($2::text IS NOT NULL AND lower(t.contact_email) = $2)
+                 OR ($3::text IS NOT NULL AND lower(t.property_address) = $3)
+              ORDER BY m.sent_at DESC LIMIT $4`, [phone, email, address, limit]);
+        msgs.forEach(m => items.push({ id: 'msg-' + m.id, at: m.sent_at, kind: m.platform_id === 'email' ? 'email' : /sms|text|podio/i.test(m.platform_id) ? 'text' : m.platform_id || 'message',
+            direction: /agent|user|team|outbound/i.test(m.sender_type) ? 'out' : 'in', from: m.sender_name, text: m.content }));
+        const { rows: acts } = await pool.query(
+            `SELECT i.interaction_id, i.method, i.direction, i.actor_id, i.result, i.notes, i.occurred_at
+               FROM core.interactions i LEFT JOIN core.people pe ON pe.person_id = i.person_id
+              WHERE ($1::uuid IS NOT NULL AND i.lead_id = $1)
+                 OR ($2::text IS NOT NULL AND right(regexp_replace(coalesce(pe.primary_phone, ''), '[^0-9]', '', 'g'), 10) = $2)
+                 OR ($3::text IS NOT NULL AND lower(pe.primary_email) = $3)
+              ORDER BY i.occurred_at DESC LIMIT $4`, [leadId, phone, email, limit]);
+        acts.forEach(a => items.push({ id: 'int-' + a.interaction_id, at: a.occurred_at, kind: String(a.method).toLowerCase(), direction: a.direction === 'OUTBOUND' ? 'out' : 'in',
+            from: a.actor_id, text: [a.result, a.notes].filter(Boolean).join(' – ') || (a.method + (a.direction === 'OUTBOUND' ? ' sent' : ' received')) }));
+        if (q.dealId) {
+            const { rows: [deal] } = await pool.query('SELECT history, offers FROM crm.deal_funnel WHERE id = $1', [q.dealId]);
+            (deal?.history || []).forEach((h, i) => {
+                const at = h.timestamp || h.at; if (!at) return;
+                const text = h.action === 'SELLER_OFFER' ? `${h.by === 'seller' ? 'Seller countered' : 'Offer ' + String(h.status || 'sent').toLowerCase()} at $${Number(h.amount).toLocaleString('en-US')}${h.note ? ' – ' + h.note : ''}`
+                    : h.toMilestone ? `Moved to ${h.toMilestone}${h.notes ? ' – ' + h.notes : ''}` : h.action === 'MILESTONE_TOGGLE' ? `${h.stepName || h.stepKey || 'Closing step'} ${h.completed ? 'completed' : 'reopened'}` : (h.notes || h.action || 'Update');
+                items.push({ id: 'h-' + i, at, kind: h.action === 'SELLER_OFFER' ? 'offer' : h.toMilestone ? 'stage' : 'checklist', direction: h.by === 'seller' ? 'in' : 'out', from: h.actor || '', text, amount: h.amount || null, status: h.status || null });
+            });
+            (deal?.offers || []).forEach(o => items.push({ id: 'bo-' + o.id, at: o.receivedAt, kind: 'buyer-offer', direction: 'in', from: o.buyer, text: `Buyer offer from ${o.buyer}: $${Number(o.amount).toLocaleString('en-US')} (${o.status})` }));
+        }
+        items.sort((a, b) => new Date(b.at) - new Date(a.at));
+        res.json({ items: items.slice(0, limit) });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 apiRouter.get('/interactions', async (req, res) => {
     try {
         res.json({ interactions: await CrmService.listInteractions({ leadId: req.query.leadId || null, limit: req.query.limit }) });
@@ -2229,12 +2343,35 @@ apiRouter.post('/calls/dispatch', async (req, res) => {
 });
 
 // Tasks
+// Day a task is due (YYYY-MM-DD), from its stored date or a date typed into its due text; time-only text means the day it was made.
+const BUSINESS_TZ = 'America/New_York';
+const ymdIn = d => new Intl.DateTimeFormat('en-CA', { timeZone: BUSINESS_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+const businessToday = () => ymdIn(new Date());
+function parseDueDay(value) {
+    const raw = String(value || '').trim();
+    if (!raw || !/\d/.test(raw)) return null;
+    let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(raw);
+    if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; const mo = +m[1], d = +m[2]; if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`; return null; }
+    if (/^(today\s+)?\d{1,2}:\d{2}/i.test(raw)) return null;
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : ymdIn(d);
+}
+function taskDueOn(r) {
+    if (r.due_date) return ymdIn(new Date(r.due_date));
+    const typed = parseDueDay(r.due_time);
+    if (typed) return typed;
+    return /today|^\d{1,2}:\d{2}/i.test(String(r.due_time || '')) && r.created_at ? ymdIn(new Date(r.created_at)) : null;
+}
+
 apiRouter.get('/tasks', async (req, res) => {
     try {
         try {
             const { rows } = await pool.query(`
                 SELECT t.task_id, t.title, t.due_date, t.status, t.owner_id, t.category, t.priority,
                        t.is_completed, t.due_time, t.linked_entity_type, t.linked_entity_id, t.created_at, t.completed_at,
+                       t.description AS task_description, t.deal_ref,
                        p.address_line1 as property_address, p.city as property_city, p.parcel_raw,
                        pe.full_name as rep_name
                 FROM core.tasks t
@@ -2245,9 +2382,11 @@ apiRouter.get('/tasks', async (req, res) => {
             if (rows && rows.length > 0) {
                 const formatted = rows.map(r => {
                     const dueDateStr = r.due_time || (r.due_date ? new Date(r.due_date).toLocaleDateString() : 'Today 5:00 PM');
-                    const dueStatus = dueDateStr.toLowerCase().includes('today')
-                        ? 'today'
-                        : (dueDateStr.toLowerCase().includes('overdue') ? 'overdue' : 'normal');
+                    // One rule for "overdue" everywhere (Team & Operations, HawkAI, Tasks): the due day is before today.
+                    const dueOn = taskDueOn(r);
+                    const done = Boolean(r.is_completed || r.status === 'COMPLETED' || r.status === 'Done');
+                    const today = businessToday();
+                    const dueStatus = !dueOn ? 'normal' : done ? 'done' : dueOn < today ? 'overdue' : dueOn === today ? 'today' : 'normal';
                     const dealAddress = r.property_address
                         ? `${r.property_address}${r.property_city ? ', ' + r.property_city : ''}`
                         : '';
@@ -2258,7 +2397,7 @@ apiRouter.get('/tasks', async (req, res) => {
                         id: r.task_id,
                         task_id: r.task_id,
                         title: r.title || 'Untitled Task',
-                        description: r.linked_entity_type ? `${r.linked_entity_type} Task` : '',
+                        description: r.task_description || (r.linked_entity_type ? `${r.linked_entity_type} Task` : ''),
                         status: r.status || 'PENDING',
                         is_completed: Boolean(r.is_completed || r.status === 'COMPLETED' || r.status === 'Done'),
                         done: Boolean(r.is_completed || r.status === 'COMPLETED' || r.status === 'Done'),
@@ -2266,11 +2405,12 @@ apiRouter.get('/tasks', async (req, res) => {
                         priority: r.priority || 'High',
                         dueDate: dueDateStr,
                         dueStatus: dueStatus,
-                        deal: dealAddress,
+                        deal: r.deal_ref || dealAddress,
+                        dealRef: r.deal_ref || null,
                         parcel: parcelNumber,
                         assignee: assignee,
                         repInitials: initials,
-                        dueOn: r.due_date ? new Date(r.due_date).toISOString().slice(0, 10) : null,
+                        dueOn,
                         dueTime: r.due_time || null,
                         completedAt: r.completed_at || null,
                         created_at: r.created_at
@@ -2292,16 +2432,21 @@ apiRouter.post('/tasks', async (req, res) => {
         const { title, deal, description, category, dueDate, priority, assignee } = req.body || {};
         if (!title || !String(title).trim()) return res.status(400).json({ error: 'Task title is required' });
         const rep = assignee || actorName(req);
+        // A real calendar date is kept as a date too, so every page can tell when the task is due.
+        const dueDay = parseDueDay(dueDate);
+        if (dueDate && String(dueDate).trim() && /\d/.test(String(dueDate)) && !dueDay && !/^(today\s+)?\d{1,2}:\d{2}/i.test(String(dueDate).trim())) {
+            return res.status(400).json({ error: 'The due date is not a valid date.' });
+        }
         const { rows: [row] } = await pool.query(
-            `INSERT INTO core.tasks (title, status, category, priority, is_completed, due_time, owner_id)
-             VALUES ($1, 'PENDING', $2, $3, false, $4, $5) RETURNING *`,
-            [String(title).trim(), category || 'General', priority || 'Medium', dueDate || null, rep]);
+            `INSERT INTO core.tasks (title, status, category, priority, is_completed, due_time, due_date, owner_id, description, deal_ref)
+             VALUES ($1, 'PENDING', $2, $3, false, $4, $5::timestamptz, $6, $7, $8) RETURNING *`,
+            [String(title).trim(), category || 'General', priority || 'Medium', dueDate || null, dueDay ? dueDay + 'T12:00:00Z' : null, rep, description ? String(description).trim() : null, deal ? String(deal).trim() : null]);
         await audit(pool, { actor: actorName(req), action: 'TASK_CREATED', entityType: 'TASK', entityId: row.task_id, diff: { title: row.title, assignee: rep } });
         const due = row.due_time || '';
         res.status(201).json({
-            id: row.task_id, task_id: row.task_id, title: row.title, description: description || '', deal: deal || '', parcel: '',
+            id: row.task_id, task_id: row.task_id, title: row.title, description: description || '', deal: deal || '', dealRef: row.deal_ref || null, dueOn: dueDay, parcel: '',
             status: row.status, done: false, is_completed: false, category: row.category, priority: row.priority,
-            dueDate: due, dueStatus: due.toLowerCase().includes('overdue') ? 'overdue' : due.toLowerCase().includes('today') ? 'today' : 'normal',
+            dueDate: due, dueStatus: !dueDay ? 'normal' : dueDay < businessToday() ? 'overdue' : dueDay === businessToday() ? 'today' : 'normal',
             assignee: rep, repInitials: rep.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase(), created_at: row.created_at
         });
     } catch (err) {
@@ -2870,6 +3015,15 @@ apiRouter.post('/deal-funnel', async (req, res) => {
     }
 });
 
+// One deal, for pages that are opened with ?deal= (Contracts, Acquisitions).
+apiRouter.get('/deal-funnel/deals/:id', async (req, res) => {
+    try {
+        const { rows: [row] } = await pool.query('SELECT * FROM crm.deal_funnel WHERE id = $1 OR code = $1 LIMIT 1', [req.params.id]);
+        if (!row) return res.status(404).json({ ok: false, error: 'Deal not found.' });
+        res.json({ ok: true, deal: DealFunnelService.mapRow(row) });
+    } catch (err) { res.status(500).json({ ok: false, error: err.message }); }
+});
+
 apiRouter.put('/deal-funnel/deals/:id', async (req, res) => {
     try {
         const updated = await DealFunnelService.updateDeal(req.params.id, req.body);
@@ -3178,7 +3332,7 @@ apiRouter.get('/contracts', async (req, res) => {
         const pgContracts = await pool.query(`
             SELECT 
                 id, code, address, city, state, zip, county,
-                CASE WHEN milestone_index >= 10 THEN 'Assignment' ELSE 'PSA' END as type,
+                COALESCE(NULLIF(to_jsonb(d) ->> 'contract_type', ''), substring(d.notes from 'Contract type: ([A-Za-z -]+)'), CASE WHEN milestone_index >= 10 THEN 'Assignment' ELSE 'PSA' END) as type,
                 seller, 
                 COALESCE(buyer, '—') as buyer,
                 buy_price as "buyPrice",
@@ -3191,6 +3345,7 @@ apiRouter.get('/contracts', async (req, res) => {
                     WHEN milestone_index = 10 THEN 'Assignment Executed'
                     WHEN milestone_index >= 8 THEN 'Dispo Launched'
                     WHEN milestone_index >= 6 THEN 'EMD Confirmed'
+                    WHEN milestone_index < 4 THEN 'Draft – Not Signed'
                     ELSE 'In Escrow'
                 END as status,
                 CASE 
@@ -3215,13 +3370,14 @@ apiRouter.get('/contracts', async (req, res) => {
                 SELECT pr.property_id FROM core.properties pr
                  WHERE pr.property_id = d.property_id OR (d.property_id IS NULL AND lower(trim(pr.address_line1)) = lower(trim(d.address))) LIMIT 1
             ) prop ON TRUE
-            WHERE milestone_index >= 4
+            WHERE milestone_index >= 4 OR NULLIF(to_jsonb(d) ->> 'contract_type', '') IS NOT NULL
             ORDER BY milestone_index DESC, created_at DESC
         `);
 
         const contracts = pgContracts.rows.map(({ history, buyerPof, ...c }) => {
             const deal = { ...c, buyPrice: Number(c.buyPrice) || 0, fee: Number(c.fee) || 0 };
-            return { ...deal, ...closingSteps({ ...deal, buyerPof }, history) };
+            const stageIndex = reachedStage({ ...deal, buyerPof }, history), group = stageGroupOf(stageIndex);
+            return { ...deal, stageIndex, stage: group.name, stageKey: group.key, history, ...closingSteps({ ...deal, buyerPof }, history) };
         });
 
         res.json({ total: contracts.length, contracts });
@@ -3278,15 +3434,31 @@ apiRouter.get('/dispositions', async (req, res) => {
 
 apiRouter.post('/contracts', async (req, res) => {
     try {
-        const { address, type, seller, buyer, buyPrice, fee, emd, titleAgency, closingDate, fileNumber, city, state, zip, county } = req.body || {};
+        const { address, type, seller, buyer, buyPrice, fee, emd, titleAgency, closingDate, fileNumber, city, state, zip, county, dealId, propertyId, draft } = req.body || {};
         if (!address || !String(address).trim()) return res.status(400).json({ error: 'Property address is required' });
         if (!seller || !String(seller).trim()) return res.status(400).json({ error: 'Seller is required' });
         if (!(Number(buyPrice) > 0)) return res.status(400).json({ error: 'A purchase price greater than zero is required' });
+        const contractType = String(type || 'PSA').trim().slice(0, 60);
 
-        // A signed contract is milestone 4 of the deal funnel; the funnel is the single source of truth.
+        if (dealId) {
+            // The deal already exists (made from Acquisitions): record the contract on it rather than making a second deal.
+            const { rows: [row] } = await pool.query(
+                `UPDATE crm.deal_funnel SET contract_type = $2, buy_price = $3, seller = COALESCE(NULLIF(seller, ''), $4),
+                    closing_date = COALESCE($5::date, closing_date), title_agency = COALESCE($6, title_agency),
+                    milestone_index = CASE WHEN $7 THEN greatest(milestone_index, 4) ELSE milestone_index END,
+                    history = COALESCE(history, '[]'::jsonb) || $8::jsonb, updated_at = now()
+                 WHERE id = $1 RETURNING *`,
+                [dealId, contractType, Number(buyPrice), String(seller).trim(), closingDate || null, titleAgency || null, !draft,
+                 JSON.stringify([{ action: 'CONTRACT_CREATED', contractType, signed: !draft, actor: actorName(req), timestamp: new Date().toISOString() }])]);
+            if (!row) return res.status(404).json({ error: 'Deal not found' });
+            await audit(pool, { actor: actorName(req), action: 'CONTRACT_CREATED', entityType: 'DEAL', entityId: crypto.randomUUID(), diff: { dealId, contractType } });
+            return res.status(201).json({ ...DealFunnelService.mapRow(row), podio: { pushed: false } });
+        }
+
+        // A signed contract is milestone 4 of the deal funnel; the funnel is the single source of truth. A draft waits at Offer Sent (3).
         const deal = await DealFunnelService.createDeal({
-            milestoneIndex: 4, address, seller, buyer, buyPrice, fee, titleAgency, fileNumber, closingDate, city, state, zip, county,
-            source: 'Contract Desk', notes: type ? `Contract type: ${type}` : null
+            milestoneIndex: draft ? 3 : 4, address, seller, buyer, buyPrice, fee, titleAgency, fileNumber, closingDate, city, state, zip, county,
+            source: 'Contract Desk', notes: `Contract type: ${contractType}`, contractType, propertyId
         }, actorName(req));
 
         let podio = { pushed: false };
@@ -3380,19 +3552,54 @@ apiRouter.delete('/contracts/:id', async (req, res) => {
 
 // Sends the deal packet to cash buyers. Each buyer passes the compliance gate and the email transport individually;
 // the response reports exactly who was sent, blocked or failed, and nothing is logged as sent unless it was.
+// Whether a blast can go out at all, so the page can say so before anyone presses Send.
+apiRouter.get('/dispositions/blast/ready', (req, res) => {
+    const email = CarrierDispatchService.getCarrierStatus().email;
+    const podio = podioDelivers();
+    res.json({ ready: Boolean(email.configured || podio), via: email.configured ? email.provider : podio ? 'Podio Feeds' : '' });
+});
+
+const DISPO_SETTINGS_KEY = 'dispositions:settings';
+apiRouter.get('/dispositions/settings', async (req, res) => {
+    try {
+        const { rows: [r] } = await pool.query('SELECT value FROM ops.kv_store WHERE key = $1', [DISPO_SETTINGS_KEY]);
+        res.json({ settings: r ? r.value : {} });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+apiRouter.put('/dispositions/settings', async (req, res) => {
+    try {
+        const b = req.body || {}, text = (v, n) => String(v ?? '').slice(0, n);
+        const settings = {
+            defaultFee: Math.max(0, Number(b.defaultFee) || 0),
+            blastScope: b.blastScope === 'all' ? 'all' : 'matched',
+            onlyPof: b.onlyPof === true || b.onlyPof === 'true',
+            closeDays: [7, 14, 21, 30, 45].includes(Number(b.closeDays)) ? Number(b.closeDays) : '',
+            blastSubject: text(b.blastSubject, 200), blastMessage: text(b.blastMessage, 4000)
+        };
+        await pool.query(`INSERT INTO ops.kv_store (key, value, updated_at) VALUES ($1, $2::jsonb, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [DISPO_SETTINGS_KEY, JSON.stringify(settings)]);
+        await audit(pool, { actor: actorName(req), action: 'DISPOSITION_SETTINGS_SAVED', entityType: 'SETTINGS', entityId: crypto.randomUUID(), diff: settings });
+        res.json({ ok: true, settings });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 apiRouter.post('/dispositions/blast', async (req, res) => {
     try {
         const { address, fee, price, message, buyerIds } = req.body || {};
+        const customSubject = String(req.body?.subject || '').trim().slice(0, 200);
         if (!address || !String(address).trim()) return res.status(400).json({ error: 'The property address is required.' });
         const { rows: buyers } = await pool.query(
             `SELECT * FROM crm.cash_buyers WHERE email IS NOT NULL AND email <> '' AND ($1::text[] IS NULL OR id = ANY($1)) ORDER BY created_at LIMIT 200`,
             [Array.isArray(buyerIds) && buyerIds.length ? buyerIds : null]);
         if (!buyers.length) return res.status(400).json({ error: 'No cash buyers with an email address were found.' });
 
-        const lines = [`New off-market opportunity: ${address}`];
-        if (Number(price) > 0) lines.push(`Price: $${Number(price).toLocaleString('en-US')}`);
-        if (Number(fee) > 0) lines.push(`Assignment fee: $${Number(fee).toLocaleString('en-US')}`);
-        if (message) lines.push('', String(message));
+        const lines = customSubject && message ? [] : [`New off-market opportunity: ${address}`];
+        if (lines.length && Number(price) > 0) lines.push(`Price: $${Number(price).toLocaleString('en-US')}`);
+        if (lines.length && Number(fee) > 0) lines.push(`Assignment fee: $${Number(fee).toLocaleString('en-US')}`);
+        if (message) { if (lines.length) lines.push(''); lines.push(String(message).slice(0, 8000)); }
         const text = lines.join('\n');
 
         const results = [];
@@ -3402,7 +3609,7 @@ apiRouter.post('/dispositions/blast', async (req, res) => {
                 results.push({ buyerId: buyer.id, email: buyer.email, outcome: 'BLOCKED', reason: gate.checks.find(c => !c.passed)?.reason });
                 continue;
             }
-            const sent = await DeliveryService.email({ to: buyer.email, subject: `Off-market deal: ${address}`, text, leadName: buyer.company || buyer.full_name, propertyAddress: address });
+            const sent = await DeliveryService.email({ to: buyer.email, subject: customSubject || `Off-market deal: ${address}`, text, leadName: buyer.company || buyer.full_name, propertyAddress: address });
             if (!sent.success) {
                 results.push({ buyerId: buyer.id, email: buyer.email, outcome: 'FAILED', reason: sent.error });
                 continue;
@@ -3414,7 +3621,9 @@ apiRouter.post('/dispositions/blast', async (req, res) => {
         }
         const sentCount = results.filter(r => r.outcome === 'SENT').length;
         await audit(pool, { actor: actorName(req), action: 'DISPOSITION_BLAST', entityType: 'DISPOSITION', entityId: crypto.randomUUID(), diff: { address, attempted: buyers.length, sent: sentCount } });
-        res.status(sentCount ? 200 : 502).json({ success: sentCount > 0, attempted: buyers.length, sent: sentCount, results, dispatchedAt: new Date().toISOString() });
+        const firstWhy = results.find(r => r.outcome !== 'SENT')?.reason;
+        res.status(sentCount ? 200 : 502).json({ success: sentCount > 0, attempted: buyers.length, sent: sentCount, results, dispatchedAt: new Date().toISOString(),
+            ...(sentCount ? {} : { error: 'No email was sent. ' + (firstWhy || 'Check the email setup.') }) });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -3728,13 +3937,13 @@ apiRouter.post('/follow-ups', async (req, res) => {
         const seller = req.body.seller || req.body.name;
         const address = req.body.address || req.body.property_address;
         const { phone, cadenceStage, priority, notes, propertyId } = req.body || {};
-        if (!seller || !phone) return res.status(400).json({ error: 'A contact name and phone number are required.' });
+        if (!seller) return res.status(400).json({ error: 'A contact name is required.' });
         const due = followUpDate(req.body.dueDate);
         if (due === false) return res.status(400).json({ error: 'Enter the due date as MM/DD/YYYY.' });
         const { rows: [row] } = await pool.query(
             `INSERT INTO core.outreach_calls (id, contact_name, phone, property_address, property_id, cadence_stage, priority, notes, due_at, status, created_at)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING',NOW()) RETURNING *, ${FOLLOW_UP_DUE}`,
-            ['call-' + crypto.randomUUID(), seller, phone, address || null, propertyId || null, cadenceStage || null, ['High', 'Overdue', 'Normal'].includes(priority) ? priority : 'Normal', notes || null, due || null]);
+            ['call-' + crypto.randomUUID(), seller, phone || '', address || null, propertyId || null, cadenceStage || null, ['High', 'Overdue', 'Normal'].includes(priority) ? priority : 'Normal', notes || null, due || null]);
         await audit(pool, { actor: actorName(req), action: 'FOLLOW_UP_CREATED', entityType: 'FOLLOW_UP', entityId: crypto.randomUUID(), diff: { followUpId: row.id } });
         res.status(201).json(followUpDto(row));
     } catch (err) {
@@ -4246,8 +4455,9 @@ apiRouter.post('/county-data/scan', async (req, res) => {
     if (countyScanRunning) return res.status(409).json({ error: 'A county scan is already running.' });
     countyScanRunning = true;
     try {
-        const result = await CountyRollService.refreshAll({ actor: actorName(req) });
-        const summary = { at: new Date().toISOString(), checked: result.checked, eventsCreated: result.eventsCreated, eventsResolved: result.eventsResolved, notOnRoll: result.notOnRoll, failedCount: result.failed.length, by: actorName(req) };
+        const counties = Array.isArray(req.body?.counties) ? req.body.counties.filter(c => typeof c === 'string' && /^[A-Za-z]{2,6}$/.test(c)).slice(0, 67) : [];
+        const result = await CountyRollService.refreshAll({ actor: actorName(req), counties });
+        const summary = { at: new Date().toISOString(), counties: counties.length ? counties : 'all', checked: result.checked, eventsCreated: result.eventsCreated, eventsResolved: result.eventsResolved, notOnRoll: result.notOnRoll, failedCount: result.failed.length, by: actorName(req) };
         await pool.query(`INSERT INTO ops.kv_store (key, value, updated_at) VALUES ('county-scan:last', $1::jsonb, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(summary)]);
         await audit(pool, { actor: actorName(req), action: 'COUNTY_SCAN_RUN', entityType: 'COUNTY_DATA', entityId: crypto.randomUUID(), diff: summary });
         res.json(summary);
@@ -4431,7 +4641,7 @@ apiRouter.get('/communications/attachments/:fileId', async (req, res) => {
 });
 
 // One shared formatter: creating a new one per message cost about 70 ms per request.
-const deskTimeFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+const deskTimeFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'America/New_York' });
 
 apiRouter.get('/communications', async (req, res) => {
     try {
@@ -5402,7 +5612,8 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
         const title = D.filter(d => d.milestone_index >= 8 && d.milestone_index < 11);
         const closingSoon = open.filter(in30);
         const stalled = open.filter(d => d.milestone_index >= 4 && Number(d.days_in_stage) >= 14);
-        const stageOf = m => m >= 11 ? 'Closed' : m >= 8 ? 'In Title' : m >= 6 ? 'In Escrow' : m >= 4 ? 'Under Contract' : 'Pipeline';
+        // Same stage names as Acquisitions, Contracts and Dispositions (closingSteps.js).
+        const stageOf = m => stageGroupOf(m).name;
         const steps = d => [{ name: 'Contract', done: d.milestone_index >= 4 }, { name: 'Earnest', done: d.done.emd }, { name: 'Inspection', done: d.milestone_index >= 7 || Boolean(d.inspection_date && new Date(d.inspection_date).getTime() < now) }, { name: 'Title', done: d.done.title_search }, { name: 'Closing', done: d.milestone_index >= 11 }];
 
         // Work these first: newest sellers, most signals first. Priority is a plain rule, shown so the team can trust it.
@@ -5492,11 +5703,36 @@ apiRouter.post('/esign/send', async (req, res) => {
 apiRouter.get('/esign/:requestId/status', async (req, res) => {
     try {
         const result = await ESign.status(req.params.requestId);
-        const { rows: [contract] } = await pool.query("SELECT id, to_jsonb(d) -> 'signature' AS signature FROM crm.deal_funnel d WHERE to_jsonb(d) -> 'signature' ->> 'requestId' = $1", [req.params.requestId]);
-        if (contract) await saveContractSignature(contract.id, { ...(contract.signature || {}), ...result });
-        res.json({ ok: true, signature: result });
+        const { rows: [contract] } = await pool.query("SELECT id, code, address, property_id, to_jsonb(d) -> 'signature' AS signature FROM crm.deal_funnel d WHERE to_jsonb(d) -> 'signature' ->> 'requestId' = $1", [req.params.requestId]);
+        let saved = { ...((contract && contract.signature) || {}), ...result };
+        if (contract && result && result.complete && !saved.signedFileId) {
+            try {
+                const pdf = await ESign.files(req.params.requestId);
+                const fileId = await saveSignedCopy({ deal: contract, pdf, actor: actorName(req) });
+                saved = { ...saved, signedFileId: fileId, signedSavedAt: new Date().toISOString() };
+            } catch (e) { saved = { ...saved, signedFileError: e.message }; }
+        }
+        if (contract) await saveContractSignature(contract.id, saved);
+        res.json({ ok: true, signature: saved });
     } catch (err) { sendHttpError(res, err); }
 });
+
+// The signed PDF goes into the Document Center (Contracts folder), linked to the deal's property, and is noted in the deal history.
+async function saveSignedCopy({ deal, pdf, actor }) {
+    const safeAddr = String(deal.address || 'contract').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'contract';
+    const filename = `Signed-${safeAddr}-${deal.code || deal.id}.pdf`;
+    const objectKey = StorageService.buildObjectKey({ entityType: 'vault', entityId: 'admin', category: 'contracts', filename });
+    let stored = 'S3', dataUrl = null;
+    try { await StorageService.uploadBuffer({ objectKey, buffer: pdf, contentType: 'application/pdf', metadata: { category: 'Contracts', uploadedBy: actor, originalFilename: filename } }); }
+    catch (e) { stored = 'DATABASE'; dataUrl = 'data:application/pdf;base64,' + pdf.toString('base64'); }
+    const { rows: [file] } = await pool.query(
+        `INSERT INTO core.vault_files (filename, original_filename, file_size_bytes, mime_type, category, tag, description, object_key, storage_provider, data_url, linked_property_id, uploaded_by)
+         VALUES ($1, $1, $2, 'application/pdf', 'Contracts', 'Signed', $3, $4, $5, $6, $7, $8) RETURNING id`,
+        [filename, pdf.length, `Signed contract for ${deal.address} (deal ${deal.code || deal.id})`, objectKey, stored, dataUrl, deal.property_id || null, actor]);
+    await pool.query(`UPDATE crm.deal_funnel SET history = COALESCE(history, '[]'::jsonb) || $2::jsonb, updated_at = now() WHERE id = $1`,
+        [deal.id, JSON.stringify([{ action: 'SIGNED_COPY_SAVED', fileId: file.id, filename, actor, timestamp: new Date().toISOString() }])]);
+    return file.id;
+}
 
 apiRouter.post('/ocr/scan', async (req, res) => {
     try {
@@ -5674,6 +5910,27 @@ apiRouter.patch('/contracts/:id/details', async (req, res) => {
         if (!row) return res.status(404).json({ ok: false, error: 'Contract not found.' });
         await audit(pool, { actor: actorName(req), action: 'CONTRACT_DETAILS_UPDATED', entityType: 'DEAL', entityId: crypto.randomUUID(), diff: { dealId: row.id, fields: Object.keys(b) } });
         res.json({ ok: true, id: row.id, inspectionDate: row.inspection_date ? new Date(row.inspection_date).toISOString().slice(0, 10) : null, assignedTo: row.assigned_to });
+    } catch (e) { needsMigration(res, e); }
+});
+
+// Offers and counters with the seller. Each one is a version in the deal history; the latest accepted or sent amount is the deal's purchase price.
+const SELLER_OFFER_STATUS = ['Sent', 'Countered', 'Accepted', 'Declined', 'Withdrawn'];
+apiRouter.post('/deal-funnel/deals/:id/seller-offers', async (req, res) => {
+    try {
+        const b = req.body || {};
+        const amount = Number(String(b.amount ?? '').replace(/[$,]/g, ''));
+        const status = SELLER_OFFER_STATUS.includes(b.status) ? b.status : 'Sent';
+        if (!(amount > 0)) return res.status(400).json({ ok: false, error: 'Offer amount must be more than 0.' });
+        const by = b.by === 'seller' ? 'seller' : 'us';
+        const entry = { action: 'SELLER_OFFER', amount, status, by, note: String(b.note || '').slice(0, 500), timestamp: new Date().toISOString(), actor: actorName(req) };
+        const { rows: [row] } = await pool.query(
+            `UPDATE crm.deal_funnel SET history = COALESCE(history, '[]'::jsonb) || $2::jsonb,
+                buy_price = CASE WHEN $3 THEN $4 ELSE buy_price END, updated_at = now()
+             WHERE id = $1 RETURNING *`,
+            [req.params.id, JSON.stringify([entry]), by === 'us' && status !== 'Declined' && status !== 'Withdrawn' || status === 'Accepted', amount]);
+        if (!row) return res.status(404).json({ ok: false, error: 'Deal not found.' });
+        await audit(pool, { actor: actorName(req), action: 'SELLER_OFFER_RECORDED', entityType: 'DEAL', entityId: crypto.randomUUID(), diff: { dealId: req.params.id, amount, status, by } });
+        res.status(201).json({ ok: true, entry, deal: DealFunnelService.mapRow(row) });
     } catch (e) { needsMigration(res, e); }
 });
 
@@ -6214,7 +6471,7 @@ apiRouter.get('/analytics', async (req, res) => {
             avgSpread = Math.round(Number(fRow?.avg_spread) || 0);
             buyersCount = buyersStat.rows[0]?.count || 0;
             const { rows: [steps] } = await pool.query(
-                `SELECT (SELECT count(*) FROM core.leads WHERE lead_kind IN ('SELLER','NEEDS_REVIEW') AND status IN ('QUALIFIED','OFFER','CONTRACT','CLOSED'))::int AS qualified,
+                `SELECT (SELECT count(*) FROM core.leads WHERE lead_kind IN ('SELLER','NEEDS_REVIEW') AND status IN ('QUALIFIED','APPOINTMENT','OFFER','CONTRACT','CLOSED'))::int AS qualified,
                         (SELECT count(*) FROM core.leads WHERE lead_kind IN ('SELLER','NEEDS_REVIEW') AND status IN ('OFFER','CONTRACT','CLOSED'))::int AS offers,
                         (SELECT count(*) FROM crm.deal_funnel WHERE milestone_index >= 9)::int AS assigned,
                         ((SELECT count(*) FROM core.direct_mail_pieces WHERE mailed_at IS NOT NULL)
