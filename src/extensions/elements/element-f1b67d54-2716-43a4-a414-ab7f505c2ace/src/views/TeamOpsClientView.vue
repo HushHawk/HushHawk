@@ -70,6 +70,12 @@
 <script>
 import { taskDueDay } from './taskDue.js';
 const D = 864e5, sod = t => { const x = new Date(t); x.setHours(0, 0, 0, 0); return x.getTime(); };
+// Same stage names, in the same order, as Acquisitions, Contracts and the Dashboard (backend closingSteps.js).
+const STAGE_NAMES = ['New Lead', 'Contacted', 'Appointment Set', 'Offer Sent', 'Under Contract', 'In Escrow', 'Dispositions', 'Assignment', 'Closed'];
+const stageIdx = m => { m = Number(m) || 0; return m <= 3 ? m : m <= 5 ? 4 : m <= 7 ? 5 : m <= 9 ? 6 : m === 10 ? 7 : 8; };
+const stageCls = st => { const i = STAGE_NAMES.indexOf(st); return i < 0 ? 'yellow' : i <= 3 ? 'green' : i <= 5 ? 'blue' : i <= 7 ? 'purple' : 'gray'; };
+// A task with no deal is placed by what it is about.
+const TASK_STAGE = [[/clos|wire|disburs|funded/i, 'Closed'], [/assign/i, 'Assignment'], [/dispo|buyer|blast/i, 'Dispositions'], [/escrow|title|emd|earnest|inspect|survey/i, 'In Escrow'], [/contract|psa|sign/i, 'Under Contract'], [/offer|counter/i, 'Offer Sent'], [/appoint|walkthrough|walk-through|visit/i, 'Appointment Set'], [/follow|call|text|contact|reach/i, 'Contacted'], [/lead|skip|mail|market|county|research|new/i, 'New Lead']];
 export default {
   name: 'TeamOpsClientView',
   emits: ['navigate'],
@@ -102,12 +108,12 @@ export default {
     owners() { return [...new Set([...this.members.map(m => m.name), ...this.tasks.map(t => t.assignee).filter(Boolean)])]; },
     jobs() {
       const n = sod(Date.now()), next = ['Acquisitions', 'Acquisitions', 'Contracts', 'Contracts', 'Dispositions', 'Dispositions', 'Dispositions', 'Closing', 'Closing', 'Closing', 'Closing', 'Complete'];
-      const dl = this.live.map(d => { const due = d.closingDate ? sod(d.closingDate) : null; const ms = d.milestones || [], left = ms.find(m => !m.completed); return { id: d.id, code: d.code, title: d.address, stage: 'Contracts', dept: 'Contracts', stageCls: 'blue', owner: d.assignedTo || d.titleAgency || '', next: next[d.milestoneIndex] || 'Dispositions', due, deal: d, pct: ms.length ? Math.round((ms.filter(m => m.completed).length / ms.length) * 100) : 0, blocker: left ? 'Waiting on: ' + left.name : '' }; });
-      const tk = this.open.map(t => ({ id: t.id, code: 'TK-' + String(t.id).slice(-4).toUpperCase(), title: t.title, stage: t.category || 'Task', stageCls: /lead|acq/i.test(t.category) ? 'green' : /dispo/i.test(t.category) ? 'purple' : 'yellow', owner: t.assignee, next: t.status === 'IN_PROGRESS' ? 'Finish' : 'Start', due: t.due, dept: this.deptOf(t.category), pct: { PENDING: 0, IN_PROGRESS: 50, WAITING: 50, REVIEW: 80 }[t.status] || 0, blocker: t.status === 'WAITING' ? 'Waiting on someone' : t.status === 'REVIEW' ? 'In review' : (t.description || '').slice(0, 60) }));
+      const dl = this.live.map(d => { const due = d.closingDate ? sod(d.closingDate) : null; const ms = d.milestones || [], left = ms.find(m => !m.completed); const st = d.stage || STAGE_NAMES[Math.min(STAGE_NAMES.length - 1, stageIdx(d.milestoneIndex))]; return { id: d.id, code: d.code, title: d.address, stage: st, dept: this.deptOfStage(st), stageCls: stageCls(st), owner: d.assignedTo || d.titleAgency || '', next: next[d.milestoneIndex] || 'Dispositions', due, deal: d, pct: ms.length ? Math.round((ms.filter(m => m.completed).length / ms.length) * 100) : 0, blocker: left ? 'Waiting on: ' + left.name : '' }; });
+      const tk = this.open.map(t => { const st = this.taskStage(t); return { id: t.id, code: 'TK-' + String(t.id).slice(-4).toUpperCase(), title: t.title, stage: st, category: t.category || 'Task', stageCls: stageCls(st), owner: t.assignee, next: t.status === 'IN_PROGRESS' ? 'Finish' : 'Start', due: t.due, dept: this.deptOf(t.category), pct: { PENDING: 0, IN_PROGRESS: 50, WAITING: 50, REVIEW: 80 }[t.status] || 0, blocker: t.status === 'WAITING' ? 'Waiting on someone' : t.status === 'REVIEW' ? 'In review' : (t.description || '').slice(0, 60) }; });
       return [...(this.view === 'mine' ? [] : dl), ...tk].filter(j => (!this.fOwner || j.owner === this.fOwner) && (!this.fStage || j.stage === this.fStage) && (!this.fDept || j.dept === this.fDept)).map(j => ({ ...j, dueLabel: j.due == null ? '—' : new Date(j.due).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), sla: j.due == null ? 'On time' : j.due < n ? 'Overdue' : j.due < n + 2 * D ? 'Due soon' : 'On time' }))
         .sort((a, b) => ({ Overdue: 0, 'Due soon': 1, 'On time': 2 }[a.sla] - { Overdue: 0, 'Due soon': 1, 'On time': 2 }[b.sla]));
     },
-    stageList() { return [...new Set(['Contracts', ...this.open.map(t => t.category || 'Task')])]; },
+    stageList() { const extra = this.open.map(t => this.taskStage(t)).filter(x => !STAGE_NAMES.includes(x)); return [...STAGE_NAMES, ...new Set(extra)]; },
     scorecards() {
       const f = i => (this.funnel[i] ? this.funnel[i].value : 0), pc = (a, b) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0);
       const data = [...this.open, ...this.doneIn].filter(t => /data|research|verify|title|deed/i.test(t.category + ' ' + t.title)), dataDone = data.filter(t => t.done).length;
@@ -145,6 +151,14 @@ export default {
   },
   methods: {
     inSpan(v) { if (this.range === 'all') return true; const t = new Date(v || NaN).getTime(); return t >= this.span[0] && t < this.span[1]; },
+    taskStage(t) {
+      const ref = t.dealRef && this.deals.find(d => d.id === t.dealRef || d.code === t.dealRef);
+      if (ref && ref.stage) return ref.stage;
+      const c = [t.category, t.title].join(' ');
+      const hit = TASK_STAGE.find(([re]) => re.test(c));
+      return hit ? hit[1] : (t.category || 'Task');
+    },
+    deptOfStage(st) { return { 'New Lead': 'Marketing', Contacted: 'Acquisitions', 'Appointment Set': 'Acquisitions', 'Offer Sent': 'Acquisitions', 'Under Contract': 'Contracts', 'In Escrow': 'Contracts', Dispositions: 'Dispositions', Assignment: 'Dispositions', Closed: 'Closing' }[st] || 'Contracts'; },
     deptOf(c) { c = String(c || ''); return /market|mail|campaign/i.test(c) ? 'Marketing' : /lead|acq|offer|follow/i.test(c) ? 'Acquisitions' : /contract|title|escrow/i.test(c) ? 'Contracts' : /dispo|buyer/i.test(c) ? 'Dispositions' : /data|skip|county|research/i.test(c) ? 'Data' : /clos/i.test(c) ? 'Closing' : 'General'; },
     go(p) { this.$emit('navigate', p); },
     money(v) { v = Number(v) || 0; return v >= 1e6 ? '$' + (v / 1e6).toFixed(2) + 'M' : '$' + v.toLocaleString('en-US'); }

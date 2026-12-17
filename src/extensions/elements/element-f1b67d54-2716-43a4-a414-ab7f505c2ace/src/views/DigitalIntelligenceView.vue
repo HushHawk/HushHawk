@@ -1,5 +1,5 @@
 <template>
-  <div class="cx-page digitalintel">
+  <div class="cx-page digitalintel" :class="{ 'di-solo': solo }">
     <div class="cx-panel di-title">
       <span class="di-globe"><HhIcon name="globe" /></span>
       <div class="di-title-text"><h1>Digital Intelligence &amp; Growth Center</h1><p>Discover • Rank • Reach • Engage • Convert • Grow</p></div>
@@ -8,7 +8,7 @@
       <div class="di-actions">
         <button class="cx-btn gold" @click="go('/marketing')"><HhIcon name="plus" /> New Campaign</button>
         <button class="cx-btn" @click="go('/hawkai')"><HhIcon name="sparkles" /> AI Create Content</button>
-        <button class="cx-btn green" @click="go('/marketing')"><HhIcon name="play" /> Run Now</button>
+        <button class="cx-btn green" title="Run your manual workflows from Automations. You see what each one does and confirm before anything runs." @click="openRun"><HhIcon name="play" /> Run Now: Manual Workflows</button>
       </div>
     </div>
 
@@ -18,13 +18,15 @@
       </button>
     </div>
 
-    <div class="cx-panel cx-kpis di-kpis">
+    <div v-if="solo" class="cx-panel di-solo-head"><button class="cx-btn sm" @click="openSection(navTiles[0])"><HhIcon name="arrowLeft" /> Back to Overview</button><b><HhIcon :name="curTile.icon" /> {{ curTile.name }}</b><small v-if="curTile.sub">{{ curTile.sub }}</small></div>
+
+    <div v-show="!solo" class="cx-panel cx-kpis di-kpis">
       <button type="button" class="cx-kpi di-kpi" v-for="k in kpis" :key="k.label" :title="'Open ' + k.label" @click="go(k.to)"><span class="cx-kpi-ico"><HhIcon :name="k.icon" /></span><div><span>{{ k.label }}</span><strong>{{ k.value }}</strong></div></button>
     </div>
 
     <div class="cx-row di-main">
       <!-- platforms -->
-      <div class="cx-panel" data-sec="platforms">
+      <div class="cx-panel" data-sec="platforms" v-show="shown('platforms')">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="library" /></span><div><h3>32-Platform Command Center</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="go('/settings')">Manage Accounts</button></div></div>
         <div v-for="g in platformGroups" :key="g.name" class="di-pgroup">
           <div class="di-pgroup-head" @click="g.open = !g.open"><span><HhIcon :name="g.icon" /> {{ g.name }} ({{ g.items.length }})</span><span><HhIcon :name="g.open ? 'chevronDown' : 'chevronRight'" /></span></div>
@@ -36,7 +38,7 @@
       </div>
 
       <!-- live opportunities -->
-      <div class="cx-panel light" data-sec="listen">
+      <div class="cx-panel light" data-sec="listen" v-show="shown('listen')">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="alert" /></span><div><h3>Live Opportunities ({{ opportunities.length }})</h3></div><div class="cx-head-right"><select v-model="sourceFilter" class="cx-input di-select"><option value="">All Platforms</option><option v-for="s in sourceNames" :key="s">{{ s }}</option></select></div></div>
         <div v-if="filteredOpps.length" class="cx-table-wrap">
           <table class="cx-table light di-otable">
@@ -52,7 +54,7 @@
       </div>
 
       <!-- AI + sources -->
-      <div class="di-right">
+      <div v-show="!solo" class="di-right">
         <div class="cx-panel">
           <div class="cx-head"><img class="di-hawk" src="/images/brand/hushhawk-mark.png" alt=""><div><h3>HawkAI™ Lead Intelligence</h3></div></div>
           <ul class="cx-list di-checks"><li v-for="c in aiChecks" :key="c"><span class="cx-up"><HhIcon name="check" /></span>{{ c }}</li></ul>
@@ -69,25 +71,25 @@
     </div>
 
     <div class="cx-row di-bottom">
-      <div class="cx-panel light" data-sec="rank">
+      <div class="cx-panel light" data-sec="rank" v-show="shown('rank')">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="signal" /></span><div><h3>HawkRank™ — SEO &amp; Search Performance</h3></div></div>
         <div class="cx-empty">Connect Google Search Console (and Google Business Profile) to see your search health, rankings and keyword positions here.</div>
         <div class="di-links"><button class="cx-btn sm" @click="openByName('Google')"><HhIcon name="search" /> Google</button><button class="cx-btn sm" @click="openByName('Google Business')"><HhIcon name="mapPin" /> Google Business</button><a class="cx-btn sm" href="https://search.google.com/search-console" target="_blank" rel="noopener"><HhIcon name="arrowUpRight" /> Search Console</a></div>
       </div>
-      <div class="cx-panel light" data-sec="reach">
+      <div class="cx-panel light" data-sec="reach" v-show="shown('reach')">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="play" /></span><div><h3>HawkReach™ — Content Distribution Engine</h3></div></div>
         <ul class="cx-list di-checks"><li v-for="c in reachChecks" :key="c"><span class="cx-up"><HhIcon name="check" /></span>{{ c }}</li></ul>
         <div class="di-flow"><span><HhIcon name="edit" /> Create Content</span><i><HhIcon name="arrowRight" /></i><span><HhIcon name="library" /> Auto Adapt</span><i><HhIcon name="arrowRight" /></i><span><HhIcon name="upload" /> Publish</span><i><HhIcon name="arrowRight" /></i><span><HhIcon name="barChart" /> Track Results</span></div>
         <p class="cx-muted">Publishing needs the social accounts connected under Manage Accounts.</p>
         <button class="cx-btn gold" @click="go('/marketing')"><HhIcon name="megaphone" /> Open Marketing</button>
       </div>
-      <div class="cx-panel light" data-sec="competitor">
+      <div class="cx-panel light" data-sec="competitor" v-show="shown('competitor')">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="scan" /></span><div><h3>Competitor Intelligence</h3></div></div>
         <p class="cx-muted">See the ads other house buyers are running now, in the free public ad libraries.</p>
         <label class="di-q"><span>Search for</span><input v-model="adQuery" class="cx-input" /></label>
         <div class="di-links"><a class="cx-btn sm" :href="'https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&q=' + encodeURIComponent(adQuery)" target="_blank" rel="noopener"><HhIcon name="arrowUpRight" /> Facebook ads</a><a class="cx-btn sm" href="https://adstransparency.google.com/?region=US" target="_blank" rel="noopener"><HhIcon name="arrowUpRight" /> Google ads</a></div>
       </div>
-      <div class="cx-panel light" data-sec="revenue">
+      <div class="cx-panel light" data-sec="revenue" v-show="shown('revenue')">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="dollar" /></span><div><h3>Revenue &amp; Attribution</h3></div></div>
         <ul class="cx-list di-attr">
           <li><span>Leads to Appts.</span><b>{{ rate(metric('Appointments Set'), metric('Total Seller Leads')) }}</b></li>
@@ -99,12 +101,12 @@
     </div>
 
     <div class="cx-row di-two">
-      <div class="cx-panel light" data-sec="reputation">
+      <div class="cx-panel light" data-sec="reputation" v-show="shown('reputation')">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="star" /></span><div><h3>Reputation — Reviews &amp; Listings</h3></div></div>
         <p class="cx-muted">Open a review site to save our page link, see its leads, and go to our reviews.</p>
         <div class="di-links"><button v-for="n in ['Google Business', 'Yelp', 'BBB', 'Trustpilot', 'Facebook']" :key="n" class="cx-btn sm" @click="openByName(n)"><HhIcon :name="links[n] ? 'checkCircle' : 'star'" /> {{ n }}</button></div>
       </div>
-      <div class="cx-panel light" data-sec="aisearch">
+      <div class="cx-panel light" data-sec="aisearch" v-show="shown('aisearch')">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="sparkles" /></span><div><h3>AI Search — Are we recommended?</h3></div></div>
         <label class="di-q"><span>Question</span><input v-model="aiQuery" class="cx-input" /></label>
         <div class="di-links"><a v-for="a in aiSearch" :key="a.name" class="cx-btn sm" :href="a.url + encodeURIComponent(aiQuery)" target="_blank" rel="noopener"><HhIcon name="arrowUpRight" /> {{ a.name }}</a></div>
@@ -112,11 +114,25 @@
       </div>
     </div>
 
+    <div v-if="runBox" class="di-modal" @click.self="runBox = null">
+      <div class="cx-panel di-modal-card">
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="play" /></span><div><h3>Run Now: Manual Workflows</h3><p class="cx-muted">These are the workflows in Automations that run when you press Run. Pick the ones to run, then confirm.</p></div><div class="cx-head-right"><button class="cx-btn sm" @click="runBox = null"><HhIcon name="x" /></button></div></div>
+        <div v-if="runBox.loading" class="cx-empty">Loading workflows…</div>
+        <template v-else>
+          <div v-if="!runBox.rules.length" class="cx-empty">No manual workflows are turned on yet. Make one in Automations with the trigger “Run manually”.</div>
+          <label v-for="r in runBox.rules" :key="r.rule_id" class="di-run-row"><input v-model="runBox.pick" type="checkbox" :value="r.rule_id" /><div><b>{{ r.name }}</b><small>{{ runWhat(r) }}</small><small v-if="runSends(r)" class="di-run-warn"><HhIcon name="alert" /> This one sends messages to people.</small></div></label>
+          <p class="cx-muted di-run-note">{{ runBox.rules.some(runSends) ? 'Some of these send messages. You will be asked once more before they run.' : 'None of these send texts or emails. They only create alerts and follow-up tasks in HushHawk.' }} Campaigns are built and started in Marketing.</p>
+          <div v-if="runBox.result" class="di-run-result">{{ runBox.result }}</div>
+          <div class="di-run-btns"><button class="cx-btn" @click="go('/automations')"><HhIcon name="settings" /> Open Automations</button><button class="cx-btn" @click="go('/marketing')"><HhIcon name="megaphone" /> Open Marketing</button><button class="cx-btn green" :disabled="runBox.busy || !runBox.pick.length" @click="runPicked"><HhIcon name="play" /> {{ runBox.busy ? 'Running…' : 'Run ' + runBox.pick.length + ' workflow' + (runBox.pick.length === 1 ? '' : 's') }}</button></div>
+        </template>
+      </div>
+    </div>
+
     <PlatformDetails v-if="active" :key="active.name" :platform="active" :leads="leadsFor(active)" :live="isLive(active)" :note="noteFor(active)" :saved-link="links[active.name] || ''" @close="closePlatform" @go="go" @lead-added="loadLeads" @link-saved="u => (links = { ...links, [active.name]: u })">
       <template #logo><span class="di-picon" :style="{ background: BRAND[active.name] || '#2a4f86' }"><img v-if="LOGO[active.name]" :src="'/icons/platforms/' + LOGO[active.name]" alt="" :class="{ full: FULL_LOGO.includes(active.name), tall: active.name === 'BBB' }" /><HhIcon v-else :name="active.abbr" /></span></template>
     </PlatformDetails>
 
-    <div class="cx-footer-bar di-strip">
+    <div v-show="!solo" class="cx-footer-bar di-strip">
       <span><HhIcon name="library" /> 32 Channels</span><i>|</i><span><HhIcon name="radar" /> HawkListen™ Monitoring</span><i>|</i><span><HhIcon name="signal" /> HawkRank™ SEO Tracking</span><i>|</i><span><HhIcon name="upload" /> HawkReach™ Content Engine</span><i>|</i><span><HhIcon name="sparkles" /> AI Recommendations</span><i>|</i><span><HhIcon name="barChart" /> Full Revenue Attribution</span>
     </div>
   </div>
@@ -146,6 +162,7 @@ export default {
   data() {
     return {
       BRAND, LOGO, FULL_LOGO,
+      runBox: null, actionNames: {},
       loaded: false, leads: [], metrics: [], section: 'Overview', active: null, desk: [], links: {}, adQuery: 'we buy houses Jacksonville', aiQuery: 'Which companies buy houses for cash in Jacksonville, Florida?',
       aiSearch: [{ name: 'ChatGPT', url: 'https://chatgpt.com/?q=' }, { name: 'Perplexity', url: 'https://www.perplexity.ai/search?q=' }, { name: 'Google', url: 'https://www.google.com/search?q=' }, { name: 'Bing', url: 'https://www.bing.com/search?q=' }], sourceFilter: '',
       navTiles: [
@@ -164,6 +181,8 @@ export default {
     };
   },
   computed: {
+    curTile() { return this.navTiles.find(n => n.name === this.section) || this.navTiles[0]; },
+    solo() { return Boolean(this.curTile.at && this.curTile.at !== 'top'); },
     kpis() {
       return [
         { label: 'Total Leads', value: this.metricRaw('Total Seller Leads') ?? '—', icon: 'users', to: '/seller-leads' },
@@ -194,11 +213,15 @@ export default {
     }
   },
   async mounted() {
+    this.readSection();
+    this.onPop = () => this.readSection();
+    window.addEventListener('popstate', this.onPop);
     const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
     const [, m, d, st] = await Promise.all([this.loadLeads(), J('/api/v1/dashboard/metrics'), J('/api/v1/lead-desk/platforms'), J('/api/v1/settings')]);
     this.metrics = (m && m.metrics) || []; this.desk = (d && d.platforms) || []; this.links = (st && st.platformLinks) || {};
     this.loaded = true;
   },
+  beforeUnmount() { if (this.onPop) window.removeEventListener('popstate', this.onPop); },
   methods: {
     async loadLeads() { try { const r = await fetch('/api/v1/seller-leads'); if (r.ok) this.leads = (await r.json()).leads || []; } catch (e) { /* the list stays as it was */ } },
     openPlatform(p, g) { this.opener = document.activeElement; this.active = { ...p, ...(INFO[p.name] || {}), group: g.name }; },
@@ -224,7 +247,40 @@ export default {
       el.scrollIntoView({ behavior: 'smooth', block: key === 'top' ? 'start' : 'center' });
       if (key !== 'top') { el.classList.remove('di-flash'); void el.offsetWidth; el.classList.add('di-flash'); setTimeout(() => el.classList.remove('di-flash'), 1600); }
     },
-    openSection(n) { this.section = n.name; if (n.to) this.go(n.to); else this.scrollTo(n.at); },
+    // A menu box opens its own page (?section=...), so Back and links work; Overview shows the whole center.
+    openSection(n) {
+      if (n.to) { this.go(n.to); return; }
+      this.section = n.name;
+      try { const u = new URL(window.location.href); if (n.at === 'top') u.searchParams.delete('section'); else u.searchParams.set('section', n.at); window.history.pushState(window.history.state, '', u.pathname + u.search + u.hash); } catch (e) { /* stays on this view */ }
+      this.$nextTick(() => this.scrollTo('top'));
+    },
+    readSection() { let k = ''; try { k = new URLSearchParams(window.location.search).get('section') || ''; } catch (e) { /* none */ } const t = this.navTiles.find(n => n.at === k); this.section = t ? t.name : 'Overview'; },
+    shown(key) { return !this.solo || this.curTile.at === key; },
+    async openRun() {
+      this.runBox = { loading: true, rules: [], pick: [], busy: false, result: '' };
+      try {
+        const r = await fetch('/api/v1/automations'); const j = r.ok ? await r.json() : {};
+        this.actionNames = j.actions || {};
+        const rules = (j.automations || j.rules || []).filter(x => x.enabled && x.trigger_code === 'manual');
+        this.runBox = { ...this.runBox, loading: false, rules, pick: [] };
+      } catch (e) { this.runBox = { ...this.runBox, loading: false, result: 'Could not load workflows: ' + e.message }; }
+    },
+    runActions(r) { return [r.action_code, ...(r.steps || []).map(x => x.action)].filter(Boolean); },
+    runWhat(r) { const a = this.runActions(r).map(k => this.actionNames[k] || k); return (r.description ? r.description + ' · ' : '') + (a.length ? 'Does: ' + a.join(', then ') : 'No steps set'); },
+    runSends(r) { return this.runActions(r).some(k => !['task', 'notification'].includes(k)); },
+    async runPicked() {
+      const box = this.runBox, list = box.rules.filter(r => box.pick.includes(r.rule_id));
+      if (!list.length) return;
+      const sends = list.filter(this.runSends);
+      const q = 'Run ' + list.length + ' workflow' + (list.length === 1 ? '' : 's') + ' now?\n\n' + list.map(r => '• ' + r.name).join('\n') + (sends.length ? '\n\nThese send messages to people: ' + sends.map(r => r.name).join(', ') + '.' : '\n\nNothing is sent to anyone. Only alerts and tasks are created.');
+      if (!window.confirm(q)) return;
+      box.busy = true; box.result = '';
+      let ok = 0; const bad = [];
+      for (const r of list) {
+        try { const res = await fetch('/api/v1/automations/' + encodeURIComponent(r.rule_id) + '/execute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); const j = await res.json().catch(() => ({})); if (res.ok) ok++; else bad.push(r.name + ': ' + (j.error || j.message || 'did not finish')); } catch (e) { bad.push(r.name + ': ' + e.message); }
+      }
+      box.busy = false; box.result = ok + ' of ' + list.length + ' ran.' + (bad.length ? ' Not done: ' + bad.join('; ') : '');
+    },
     go(path, e) { if (e) e.preventDefault(); if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
     metricRaw(label) { const m = this.metrics.find(x => x.label === label); return m ? m.value : null; },
     metric(label) { const v = this.metricRaw(label); const n = Number(String(v ?? '').replace(/[^0-9.]/g, '')); return Number.isFinite(n) ? n : 0; },
@@ -256,6 +312,14 @@ button.di-picon { padding: 0; cursor: pointer; font: inherit; } button.di-picon:
 .di-row { cursor: pointer; } .di-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .di-q { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; } .di-q .cx-input { width: 100%; box-sizing: border-box; background: #fff; color: #13213a; }
 .di-two { grid-template-columns: repeat(2, minmax(0, 1fr)); } @media (max-width: 900px) { .di-two { grid-template-columns: minmax(0, 1fr); } }
+.di-solo .cx-row { grid-template-columns: minmax(0, 1fr) !important; }
+.di-solo .cx-row > [data-sec] { grid-column: 1 / -1 !important; }
+.di-solo-head { display: flex; align-items: center; gap: 12px; padding: 10px 14px; color: #fff; } .di-solo-head b { display: flex; align-items: center; gap: 8px; font-size: 18px; } .di-solo-head b .hh-icon { color: #f1c75b; } .di-solo-head small { color: #c6d3e8; }
+.di-modal { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px; background: rgba(2, 8, 20, .66); }
+.di-modal-card { width: min(620px, 100%); max-height: 86vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.di-run-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(130, 170, 230, .3); cursor: pointer; } .di-run-row b { display: block; color: #fff; font-size: 13.5px; } .di-run-row small { display: block; color: #c6d3e8; font-size: 12px; } .di-run-row .di-run-warn { color: #ffb4a8; }
+.di-run-note { margin: 0; font-size: 12.5px; } .di-run-result { padding: 8px 10px; border-radius: 8px; background: rgba(47, 212, 122, .12); color: #dff7e9; font-size: 13px; }
+.di-run-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .di-flash { outline: 3px solid #f1c75b; outline-offset: 2px; }
 .di-picon img { width: 22px; height: 22px; object-fit: contain; display: block; } .di-picon img.full { width: 100%; height: 100%; border-radius: 9px; } .di-picon img.tall { height: 32px; }
 .di-picon::after { content: ''; position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: #8b9bb5; border: 2px solid #0b1d3d; }
