@@ -28,6 +28,7 @@ import { DeliveryService } from '../services/deliveryService.js';
 import { MetaService, META_PLATFORMS } from '../services/metaService.js';
 import { LeadClassifierService } from '../services/leadClassifierService.js';
 import { CountyRollService } from '../services/countyRollService.js';
+import { CountyParcelService, PARCEL_SIGNALS } from '../services/countyParcelService.js';
 import { ParcelLookupService } from '../services/parcelLookupService.js';
 import { BackupService } from '../services/backupService.js';
 import { HealthService } from '../services/healthService.js';
@@ -4255,6 +4256,47 @@ apiRouter.post('/county-data/scan', async (req, res) => {
     } finally {
         countyScanRunning = false;
     }
+});
+
+// --- County Lead Finder (Phase 2): every parcel of a county from the state roll, scored ---
+const parcelCounty = v => String(v || 'DUV').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6);
+apiRouter.get('/county-parcels/summary', async (req, res) => {
+    try { res.json(await CountyParcelService.summary(parcelCounty(req.query.county))); }
+    catch (err) { res.status(500).json({ error: err.message }); }
+});
+apiRouter.get('/county-parcels', async (req, res) => {
+    try {
+        const county = parcelCounty(req.query.county);
+        const opts = { signals: String(req.query.signals || '').split(',').filter(Boolean), type: String(req.query.type || ''), min: req.query.min, zip: String(req.query.zip || ''),
+            q: String(req.query.q || '').slice(0, 80), hideAdded: req.query.hideAdded === '1', limit: req.query.format === 'csv' ? Math.min(Number(req.query.limit) || 5000, 5000) : req.query.limit, offset: req.query.offset };
+        const { total, rows } = await CountyParcelService.list(county, opts);
+        if (req.query.format !== 'csv') return res.json({ county, total, rows, signals: PARCEL_SIGNALS });
+        const label = Object.fromEntries(PARCEL_SIGNALS.map(s => [s.code, s.label]));
+        const cell = v => { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+        const head = ['Score', 'Parcel', 'Address', 'City', 'ZIP', 'Owner', 'Owner Mailing Address', 'Property Type', 'Subtype', 'Just Value', 'Homestead', 'Year Built', 'Living Area', 'Signals', 'Why'];
+        const lines = rows.map(r => [r.score, r.parcel_id, r.address_line1, r.city, r.postal_code, r.owner_name, r.owner_mailing, r.property_type, r.property_subtype, r.just_value, r.homestead ? 'Yes' : 'No',
+            r.year_built, r.living_area, r.signals.map(c => label[c] || c).join('; '), r.reasons.join(' ')].map(cell).join(','));
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="${county.toLowerCase()}_lead_list_${new Date().toISOString().slice(0, 10)}.csv"`);
+        res.send([head.join(','), ...lines].join('\n'));
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+apiRouter.post('/county-parcels/pull', async (req, res) => {
+    try {
+        const county = parcelCounty(req.body?.county);
+        const { pullId, job } = await CountyParcelService.start(county, { actor: actorName(req) });
+        job.catch(error => console.error(`[County lead finder] ${county} pull failed:`, error.message));
+        await audit(pool, { actor: actorName(req), action: 'COUNTY_PARCELS_PULL_STARTED', entityType: 'COUNTY_DATA', entityId: pullId, diff: { county } });
+        res.status(202).json({ started: true, pullId, county });
+    } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+apiRouter.post('/county-parcels/add', async (req, res) => {
+    try {
+        const county = parcelCounty(req.body?.county);
+        const parcels = Array.isArray(req.body?.parcels) ? req.body.parcels : [];
+        if (parcels.length > 100) return res.status(400).json({ error: 'Add up to 100 parcels at a time.' });
+        res.json(await CountyParcelService.addToProperties(county, parcels, { actor: actorName(req) }));
+    } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
 });
 
 // --- County Records ---

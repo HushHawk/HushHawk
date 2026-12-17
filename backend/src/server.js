@@ -9,6 +9,7 @@ import { PodioSyncService } from './services/podioSyncService.js';
 import { LeadLinkService } from './services/leadLinkService.js';
 import { LeadClassifierService } from './services/leadClassifierService.js';
 import { CountyRollService } from './services/countyRollService.js';
+import { CountyParcelService } from './services/countyParcelService.js';
 import { BackupService } from './services/backupService.js';
 import { AlertService } from './services/alertService.js';
 import { HealthService } from './services/healthService.js';
@@ -136,6 +137,19 @@ function startScheduler() {
         console.log(`[Scheduler:county-roll] ${JSON.stringify({ ...result, failed: result.failed.length })}`);
         await pool.query(`INSERT INTO ops.kv_store (key, value, updated_at) VALUES ('county-scan:last', $1::jsonb, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
             [JSON.stringify({ at: new Date().toISOString(), checked: result.checked, eventsCreated: result.eventsCreated, eventsResolved: result.eventsResolved, notOnRoll: result.notOnRoll, failedCount: result.failed.length, by: 'Scheduler' })]).catch(() => {});
+    });
+    // County lead finder: every parcel of each priority county is read from the state roll and scored once a week.
+    schedule('county-parcels', 6 * 60 * 60_000, async () => {
+        const { rows: [saved] } = await pool.query(`SELECT value FROM ops.app_settings WHERE key = 'countyFocus'`);
+        const codes = Array.isArray(saved?.value?.codes) && saved.value.codes.length ? saved.value.codes : ['DUV'];
+        for (const code of codes.filter(c => CountyParcelService.countyNumber(c))) {
+            const last = await CountyParcelService.lastGoodPull(code);
+            if (last && Date.now() - new Date(last).getTime() < 7 * 24 * 60 * 60_000) continue;
+            if (CountyParcelService.isRunning(code)) continue;
+            const { job: pull } = await CountyParcelService.start(code, { actor: 'Scheduler' });
+            const result = await pull;
+            console.log(`[Scheduler:county-parcels] ${JSON.stringify(result)}`);
+        }
     });
     // A compressed copy of the whole database goes to the private S3 bucket once a day (only when storage is configured).
     if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {

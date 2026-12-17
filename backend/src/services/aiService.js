@@ -466,6 +466,14 @@ async function builtInAnswer(userQuery, optionsOrHistory = {}) {
 
     const cleanLower = q.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
 
+    // County lead finder: "best leads in Duval", "estate owners in Clay", "top motivated sellers"...
+    const countyAsk = /\b(lead finder|best leads|top leads|hot leads|motivated sellers?|best parcels|top parcels|county leads|estate owners?|heirs|absentee owners?|out of state owners?)\b/.test(cleanLower)
+        || (/\b(duval|clay|jacksonville)\b/.test(cleanLower) && /\b(leads?|parcels?|owners?|sellers?|properties|best|top)\b/.test(cleanLower));
+    if (countyAsk) {
+        const reply = await countyLeadAnswer(cleanLower).catch(() => null);
+        if (reply) return reply;
+    }
+
     // ------------------------------------------------------------------------
     // CONVERSATIONAL INTENTS: GREETINGS, TIME OF DAY & SOCIAL BANTER
     // ------------------------------------------------------------------------
@@ -1024,6 +1032,29 @@ Never invent names, numbers, addresses, phone numbers or dates. Keep answers sho
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o && o[k] != null && o[k] !== '').map(k => [k, o[k]]));
 
 /** A compact, current snapshot of the records for the AI model (limited so a question stays fast and cheap). */
+/** HawkAI's answer about the county lead finder: the highest-scored parcels not yet in Properties, with the reasons. */
+async function countyLeadAnswer(cleanLower) {
+    const { CountyParcelService, PARCEL_SIGNALS } = await import('./countyParcelService.js');
+    const code = /\bclay\b/.test(cleanLower) ? 'CLY' : 'DUV';
+    const name = code === 'CLY' ? 'Clay' : 'Duval';
+    const filter = /\b(estate|heirs)\b/.test(cleanLower) ? 'EST' : /\bout of state\b/.test(cleanLower) ? 'OOS' : /\babsentee\b/.test(cleanLower) ? 'ABS' : null;
+    const sum = await CountyParcelService.summary(code);
+    if (!sum.parcels) {
+        return { answer: `### ${name} County Lead Finder\n\nThe ${name} County parcels have not been pulled yet${sum.running ? ' — the pull is running now and takes about 15 minutes' : ''}. Open **County Data** and use **Pull ${name} Parcels** to start it.`,
+            citations: ['County Lead Finder (FL DOR roll)'], records: [], actions: [{ label: 'Open County Data', action: 'NAVIGATE', path: '/county-data' }] };
+    }
+    const { rows } = await CountyParcelService.list(code, { signals: filter ? [filter] : [], hideAdded: true, limit: 10 });
+    const label = Object.fromEntries(PARCEL_SIGNALS.map(s => [s.code, s.label]));
+    const money = v => v ? '$' + Number(v).toLocaleString('en-US') : '—';
+    const lines = rows.map((r, i) => `${i + 1}. **${r.address_line1 || 'No street address'}**, ${r.city || ''} ${r.postal_code || ''} — score **${r.score}**\n   - Owner: ${r.owner_name || '—'} · ${r.property_type || 'Type unknown'} · value ${money(r.just_value)}\n   - Why: ${r.reasons.filter((_, k) => r.signals[k] !== 'CORP').join(' ') || r.signals.map(c => label[c]).join(', ')}`);
+    const counts = sum.signals.filter(s => s.count && s.weight > 0).map(s => `${s.label}: **${s.count.toLocaleString('en-US')}**`).join(' · ');
+    return {
+        answer: `### ${name} County — Top ${filter ? label[filter] + ' ' : ''}Leads\n**${Number(sum.parcels).toLocaleString('en-US')}** parcels on the ${sum.roll_year || ''} roll · **${Number(sum.hot).toLocaleString('en-US')}** score 40 or higher.\n\n${lines.join('\n') || 'No parcels match.'}\n\n**Signals found:** ${counts}\n\n_Scores come from the county roll only (owner, mailing address, homestead, sales). Foreclosure, tax and probate filings are not included yet._`,
+        citations: ['County Lead Finder (FL DOR roll)'], records: [],
+        actions: [{ label: 'Open Lead Finder', action: 'NAVIGATE', path: '/county-data' }, { label: 'Estate owners', action: 'PROMPT', query: `Show estate owners in ${name}` }, { label: 'Out-of-state owners', action: 'PROMPT', query: `Show out of state owners in ${name}` }]
+    };
+}
+
 async function hawkContext(base) {
     const d = await dataset();
     const props = new Map((d.core.properties || []).map(p => [p.property_id, p]));
@@ -1038,6 +1069,7 @@ async function hawkContext(base) {
         openTasks: open.slice(0, 60).map(t => pick(t, ['title', 'priority', 'status', 'due_date', 'assignee', 'category'])),
         cashBuyers: d.crm.cash_buyers.slice(0, 40).map(b => pick(b, ['name', 'company', 'buy_box', 'markets', 'min_price', 'max_price'])),
         recentChanges: d.audit.audit_events.slice(0, 25).map(a => pick(a, ['actor', 'action', 'entity_type', 'created_at'])),
+        countyLeadFinder: await import('./countyParcelService.js').then(m => m.CountyParcelService.top('DUV', 15)).then(rows => ({ county: 'Duval', note: 'Highest-scored parcels from the county roll that are not yet in Properties. Scores use roll data only.', rows: rows.map(r => ({ address: r.address_line1, city: r.city, zip: r.postal_code, owner: r.owner_name, type: r.property_type, value: r.just_value, score: r.score, why: r.reasons })) })).catch(() => null),
         builtInFinding: String(base.answer || '').slice(0, 4000)
     };
 }

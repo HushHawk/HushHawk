@@ -21,6 +21,8 @@
       <div class="cx-panel co-kpi"><span><HhIcon name="activity" /></span><div><b>{{ k.sourceHealth != null ? k.sourceHealth + '%' : '—' }}</b><small>Source Health</small><em>(Across All Counties)</em></div></div>
     </div>
 
+    <CountyLeadFinder />
+
     <div class="cx-row co-mid">
       <div class="co-leftcol">
         <div class="cx-row co-two">
@@ -119,6 +121,7 @@
 
 <script>
 import { toCsv, downloadCsv } from '../csv.js';
+import CountyLeadFinder from './CountyLeadFinder.vue';
 import { countyKey } from './floridaMap.js';
 import { FL_COUNTIES, FL_VIEWBOX } from './flCounties.js';
 // Every Florida county, so the registry shows what is not set up yet.
@@ -127,6 +130,7 @@ const plain = countyKey;
 const SHORT = { FC: 'Foreclosure', PRB: 'Probate', TAX: 'Tax Delinq.', CODE: 'Code/Muni.', PERMIT: 'Permits', OWN: 'Ownership', EVI: 'Evictions', VAC: 'Vacant', DIV: 'Divorce', INH: 'Inherited' };
 export default {
   name: 'CountyOpsView',
+  components: { CountyLeadFinder },
   data() {
     return { d: { kpis: {}, categories: [], registry: [], totalSignals: 0, lastScan: null }, error: '', q: '', all67: false, savingFocus: false, focusNote: '', scanning: false, scanNote: '',
       catIcon: { FC: 'home', PRB: 'landmark', TAX: 'coins', CODE: 'building', PERMIT: 'clipboard', OWN: 'refresh', EVI: 'scale', VAC: 'houseAlert', DIV: 'users', INH: 'sprout' } };

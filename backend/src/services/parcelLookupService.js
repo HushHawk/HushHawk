@@ -6,7 +6,7 @@
  * parcels around that point are fetched. A parcel is accepted ONLY when its own recorded situs address matches the requested
  * street number and street name. Anything less is reported as not found, so a wrong parcel is never attached to a property.
  */
-const PARCEL_LAYER = 'https://services9.arcgis.com/Gh9awoU677aKree0/arcgis/rest/services/Florida_Statewide_Cadastral/FeatureServer/0';
+export const PARCEL_LAYER = 'https://services9.arcgis.com/Gh9awoU677aKree0/arcgis/rest/services/Florida_Statewide_Cadastral/FeatureServer/0';
 const GEOCODER = 'https://geocoding.geo.census.gov/geocoder/locations/onelineaddress';
 
 /** Florida DOR county numbers mapped to HushHawk county codes (checked against the live layer). */
