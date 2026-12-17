@@ -5,20 +5,23 @@
       <div><h1>Contracts</h1><p>Agreement management &amp; execution center</p></div>
       <div class="cn-motto">Track <i></i> Execute <i></i> Close</div>
       <div class="cx-title-actions">
-        <button class="cx-btn gold" @click="showNew = !showNew"><HhIcon name="plus" /> New Contract</button>
+        <button class="cx-btn gold" @click="toggleNew"><HhIcon name="plus" /> New Contract</button>
         <button class="cx-btn gold" @click="go('/document-center')"><HhIcon name="upload" /> Import</button>
-        <button class="cx-btn gold" @click="go('/document-center')"><HhIcon name="list" /> Templates</button>
+        <button class="cx-btn gold" @click="openTemplate(sel ? sel.type : nf.type, sel)"><HhIcon name="list" /> Templates</button>
       </div>
     </div>
 
     <form v-if="showNew" class="cx-panel cn-new" @submit.prevent="create">
       <label class="cx-field">Property address<input v-model="nf.address" required placeholder="1234 Oakridge Ave" /></label>
       <label class="cx-field">City<input v-model="nf.city" placeholder="Jacksonville" /></label>
-      <label class="cx-field">Contract type<select v-model="nf.type"><option>PSA</option><option>Assignment</option><option>Lease Option</option><option>Owner Finance</option><option>Subject-To</option></select></label>
+      <label class="cx-field">Contract type<select v-model="nf.type" @change="openTemplate(nf.type, formDeal)"><option v-for="t in contractTypes" :key="t.key" :value="t.key">{{ t.name }}</option></select></label>
       <label class="cx-field">Seller<input v-model="nf.seller" required /></label>
       <label class="cx-field">Purchase price ($)<input v-model.number="nf.buyPrice" type="number" min="0" /></label>
       <label class="cx-field">Closing date<input v-model="nf.closingDate" type="date" /></label>
+      <label class="cx-field">Signed yet?<select v-model="nf.draft"><option :value="true">Draft – not signed</option><option :value="false">Signed by seller</option></select></label>
       <button class="cx-btn gold" :disabled="busy"><HhIcon name="save" /> Save Contract</button>
+      <p v-if="nf.dealId" class="cx-muted cn-span">This contract is saved on the existing deal {{ nf.dealCode || '' }}, so no second deal is made.</p>
+      <button type="button" class="cx-btn cn-span-btn" @click="openTemplate(nf.type, formDeal)"><HhIcon name="file" /> Open {{ typeName(nf.type) }} template</button>
     </form>
 
     <div class="cn-kpis">
@@ -30,7 +33,7 @@
 
     <div class="cx-panel cn-filters">
       <label class="cn-search"><HhIcon name="search" /><input v-model="q" placeholder="Search by property, party, contract type, or code…" /></label>
-      <select v-model="fType" class="cx-input"><option value="">All Contract Types</option><option v-for="t in types" :key="t">{{ t }}</option></select>
+      <select v-model="fType" class="cx-input"><option value="">All Contract Types</option><option v-for="t in contractTypes" :key="t.key" :value="t.key">{{ t.name }} ({{ typeCount(t.key) }})</option></select>
       <select v-model="fStatus" class="cx-input"><option value="">All Statuses</option><option v-for="s in statuses" :key="s">{{ s }}</option></select>
       <button class="cx-btn" @click="q = ''; fType = ''; fStatus = ''"><HhIcon name="refresh" /> Reset</button>
     </div>
@@ -40,7 +43,7 @@
         <div class="cx-table-wrap"><table class="cx-table light"><thead><tr><th>Property / Deal</th><th>Contract Type</th><th>Status</th><th>Inspection Due</th><th>Closing Date</th><th>Assigned To</th><th>Parties</th></tr></thead>
           <tbody><tr v-for="c in pageRows" :key="c.id" :class="{ on: sel && sel.id === c.id }" @click="sel = c">
             <td><div class="cn-prop"><span><HhIcon name="home" /></span><div><b>{{ c.address }}</b><small>{{ [c.city, c.state].filter(Boolean).join(', ') || c.code }}</small></div></div></td>
-            <td><span class="cn-type">{{ c.type || 'PSA' }}</span></td>
+            <td><span class="cn-type">{{ typeName(c.type) }}</span></td>
             <td><span class="cx-chip" :class="statusCls(c)"><HhIcon :name="statusIcon(c)" /> {{ c.status }}</span></td>
             <td>{{ c.inspectionDate ? day(c.inspectionDate) : '—' }}</td><td>{{ c.closingDate ? day(c.closingDate) : '—' }}</td><td>{{ c.assignedTo || '—' }}</td><td class="cn-parties">{{ c.seller }}<small>{{ c.buyer && c.buyer !== '—' ? '→ ' + c.buyer : 'No buyer yet' }}</small></td></tr>
             <tr v-if="!pageRows.length"><td colspan="7" class="cx-muted">{{ loaded ? 'No contracts match.' : 'Loading contracts…' }}</td></tr></tbody></table></div>
@@ -55,7 +58,9 @@
           <h4><HhIcon name="pen" /> Signature Status</h4>
           <ul v-if="sel.signature && sel.signature.requestId" class="cn-sig">
             <li v-for="g in sel.signature.signers || []" :key="g.email"><HhIcon :name="g.status === 'signed' ? 'checkCircle' : g.status === 'declined' ? 'x' : 'clock'" :class="g.status === 'signed' ? 'cx-up' : 'cx-gold'" /> {{ g.name }} <small class="cx-muted">{{ g.email }}</small><em>{{ sigLabel(g) }}</em></li>
-            <li class="cn-sigmeta"><span>Sent {{ day(sel.signature.sentAt) }} via Dropbox Sign{{ sel.signature.testMode ? ' (test mode)' : '' }}</span><button class="cx-btn sm" :disabled="busy" @click="refreshSig"><HhIcon name="refresh" /> Refresh</button></li></ul>
+            <li class="cn-sigmeta"><span>Sent {{ day(sel.signature.sentAt) }} via Dropbox Sign{{ sel.signature.testMode ? ' (test mode)' : '' }}</span><button class="cx-btn sm" :disabled="busy" @click="refreshSig"><HhIcon name="refresh" /> Refresh</button></li>
+            <li v-if="sel.signature.signedFileId" class="cn-sigmeta"><span class="cx-up"><HhIcon name="checkCircle" /> Signed copy saved in Document Center</span><button class="cx-btn sm" @click="go('/document-center?file=' + sel.signature.signedFileId)"><HhIcon name="file" /> Open</button></li>
+            <li v-else-if="sel.signature.complete" class="cn-sigmeta"><span>All signed. {{ sel.signature.signedFileError ? 'The signed copy could not be saved yet: ' + sel.signature.signedFileError : 'Press Refresh to save the signed copy.' }}</span></li></ul>
           <ul v-else class="cn-sig"><li><HhIcon :name="sel.milestoneIndex >= 4 ? 'checkCircle' : 'clock'" :class="sel.milestoneIndex >= 4 ? 'cx-up' : 'cx-gold'" /> Seller Signature <em>{{ sel.milestoneIndex >= 4 ? 'Signed' : 'Pending' }}</em></li>
             <li><HhIcon :name="sel.milestoneIndex >= 10 ? 'checkCircle' : 'clock'" :class="sel.milestoneIndex >= 10 ? 'cx-up' : 'cx-gold'" /> Buyer Signature <em>{{ sel.milestoneIndex >= 10 ? 'Signed' : sel.buyer && sel.buyer !== '—' ? 'Pending' : 'No buyer yet' }}</em></li></ul>
           <h4><HhIcon name="file" /> Key Terms</h4>
@@ -63,16 +68,19 @@
             <dt>Inspection Ends</dt><dd><button class="cn-edit" :disabled="busy" title="Set the inspection deadline" @click="editInspection">{{ sel.inspectionDate ? day(sel.inspectionDate) : 'Set' }} <HhIcon name="edit" :size="12" /></button></dd><dt>Assigned To</dt><dd><button class="cn-edit" :disabled="busy" title="Set the team member responsible" @click="editAssignee">{{ sel.assignedTo || 'Set' }} <HhIcon name="edit" :size="12" /></button></dd></dl>
           <h4><HhIcon name="checkSquare" /> Milestones</h4>
           <ul class="cn-ms"><li v-for="(m, i) in sel.milestones || []" :key="m.name"><button :disabled="busy || m.fixed" :title="m.fixed ? (m.key === 'closing_date' ? 'Follows the closing date on the contract' : 'Executed contract') : 'Mark ' + (m.completed ? 'not done' : 'done')" @click="toggleMs(i, m)"><HhIcon :name="m.completed ? 'checkSquare' : 'dot'" :class="m.completed ? 'cx-up' : 'cx-muted'" /></button>{{ m.name }}<small v-if="!m.completed && m.detail" class="cx-muted"> – {{ m.detail }}</small></li></ul>
-          <div class="cn-btns"><button class="cx-btn" @click="go('/document-center')"><HhIcon name="file" /> View Agreement</button><button class="cx-btn" @click="go('/document-center')"><HhIcon name="folder" /> Documents</button><button class="cx-btn" @click="go('/acquisitions')"><HhIcon name="clock" /> Activity</button></div>
+          <h4><HhIcon name="bell" /> Deadlines &amp; Reminders</h4>
+          <ul class="cn-rem"><li v-for="t in selReminders" :key="t.id" :class="t.dueStatus"><HhIcon :name="t.done ? 'checkCircle' : 'clock'" :class="t.done ? 'cx-up' : t.dueStatus === 'overdue' ? 'cn-late' : 'cx-gold'" /> {{ t.title }}<em>{{ t.dueOn ? day(t.dueOn) : t.dueDate || 'No date' }}{{ t.dueStatus === 'overdue' ? ' · overdue' : t.dueStatus === 'today' ? ' · today' : '' }}</em></li>
+            <li v-if="!selReminders.length" class="cx-muted">No reminders yet. Use Set Deadline / Reminder below.</li></ul>
+          <div class="cn-btns"><button class="cx-btn" @click="viewAgreement"><HhIcon name="file" /> View Agreement</button><button class="cx-btn" @click="go(docsPath(sel))"><HhIcon name="folder" /> Documents</button><button class="cx-btn" @click="go('/acquisitions?deal=' + encodeURIComponent(sel.id))"><HhIcon name="clock" /> Activity</button></div>
         </template>
       </div>
     </div>
 
     <p v-if="notice" class="cn-notice">{{ notice }}</p>
     <div class="cx-panel cn-actions">
-      <button class="cx-btn gold" :disabled="!sel || busy || !caps.esign || !caps.esign.configured" :title="capTitle(caps.esign, 'Send this contract through Dropbox Sign', 'Needs a Dropbox Sign account.')" @click="openSig"><HhIcon name="pen" /> Send for Signature</button>
-      <button class="cx-btn" @click="go('/document-center')"><HhIcon name="plus" /> Add Addendum</button>
-      <button class="cx-btn" @click="go(sel && sel.milestoneIndex >= 8 ? '/dispositions' : '/acquisitions')"><HhIcon name="handshake" /> Open Deal</button>
+      <button class="cx-btn gold" :disabled="!sel || busy" :title="capTitle(caps.esign, 'Send this contract through Dropbox Sign', 'Needs a Dropbox Sign account.')" @click="openSig()"><HhIcon name="pen" /> Send for Signature</button>
+      <button class="cx-btn" :disabled="!sel" @click="openTemplate('Addendum', sel)"><HhIcon name="plus" /> Add Addendum</button>
+      <button class="cx-btn" :disabled="!sel" @click="go(sel && sel.milestoneIndex >= 8 ? '/dispositions?deal=' + encodeURIComponent(sel.id) : '/acquisitions?deal=' + encodeURIComponent(sel.id))"><HhIcon name="handshake" /> Open Deal</button>
       <button class="cx-btn" :disabled="!sel || busy" @click="deadline"><HhIcon name="calendar" /> Set Deadline / Reminder</button>
     </div>
 
@@ -81,11 +89,43 @@
         <div class="cx-head"><span class="cx-ico"><HhIcon name="pen" /></span><div><h3>Send for Signature</h3><p>{{ sel.address }}</p></div><div class="cx-head-right"><button type="button" class="cx-btn sm" @click="sig = null"><HhIcon name="x" /></button></div></div>
         <div v-for="(g, i) in sig.signers" :key="i" class="cn-two"><label class="cx-field">Signer {{ i + 1 }} name<input v-model="g.name" required /></label><label class="cx-field">Email<input v-model="g.email" type="email" required /></label></div>
         <button type="button" class="cx-btn sm" style="align-self: flex-start" :disabled="sig.signers.length >= 4" @click="sig.signers.push({ name: '', email: '' })"><HhIcon name="plus" /> Add signer</button>
-        <label class="cx-field">Document (PDF or Word, up to 7 MB)<input type="file" accept=".pdf,.doc,.docx,application/pdf" required @change="sig.file = $event.target.files[0] || null" /></label>
+        <p v-if="sig.file && sig.generated" class="cn-gen"><HhIcon name="file" /> {{ sig.file.name }} (made from the template) <button type="button" class="cx-btn sm" @click="sig.file = null; sig.generated = false">Use another file</button></p>
+        <label v-else class="cx-field">Document (PDF or Word, up to 7 MB)<input type="file" accept=".pdf,.doc,.docx,application/pdf" required @change="sig.file = $event.target.files[0] || null; sig.generated = false" /></label>
+        <button v-if="!sig.file" type="button" class="cx-btn sm" style="align-self: flex-start" @click="openTemplate(sel.type, sel)"><HhIcon name="list" /> Make it from the {{ typeName(sel.type) }} template</button>
         <label class="cx-field">Subject<input v-model="sig.subject" /></label>
         <label class="cx-field">Message<textarea v-model="sig.message" rows="3" /></label>
         <p v-if="caps.esign && caps.esign.testMode" class="cx-muted">Test mode is on: signers get a real email, but the signature is not legally binding until test mode is turned off on the server.</p>
-        <button class="cx-btn gold" :disabled="busy"><HhIcon name="send" /> {{ busy ? 'Sending…' : 'Send' }}</button>
+        <p v-if="!esignReady" class="cn-warn">Dropbox Sign is not connected on the server yet, so this can't be sent. Add the DROPBOX_SIGN_API_KEY setting on the server (from the Dropbox Sign account, API page), then this button works. Until then you can download the PDF from the template and sign it another way.</p>
+        <button class="cx-btn gold" :disabled="busy || !esignReady"><HhIcon name="send" /> {{ busy ? 'Sending…' : 'Send' }}</button>
+      </form>
+    </div>
+
+    <div v-if="tpl" class="cn-modal" @click.self="tpl = null">
+      <div class="cx-panel cn-form cn-tpl">
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>{{ typeName(tpl.type) }}</h3><p>{{ tpl.deal && tpl.deal.address ? tpl.deal.address : 'No deal picked: blanks are left to fill in' }}</p></div><div class="cx-head-right"><button type="button" class="cx-btn sm" @click="tpl = null"><HhIcon name="x" /></button></div></div>
+        <label class="cx-field">Template<select v-model="tpl.type" @change="fillTpl"><option v-for="t in contractTypes" :key="t.key" :value="t.key">{{ t.name }}</option></select></label>
+        <label class="cx-field">Text (you can edit it here)<textarea v-model="tpl.text" rows="16" class="cn-tpltext" /></label>
+        <p class="cx-muted">This is a starting template with the deal's details filled in. Have it reviewed before anyone signs it.</p>
+        <div class="cn-tplbtns">
+          <button class="cx-btn" :disabled="busy" @click="downloadTpl"><HhIcon name="download" /> Download PDF</button>
+          <button class="cx-btn" :disabled="busy" @click="saveTpl"><HhIcon name="save" /> Save to Document Center</button>
+          <button v-if="tpl.deal && tpl.deal.id" class="cx-btn gold" :disabled="busy" @click="useTplForSig"><HhIcon name="pen" /> Use for Signature</button>
+        </div>
+        <p v-if="tplNote" class="cx-muted">{{ tplNote }}</p>
+      </div>
+    </div>
+
+    <div v-if="rem" class="cn-modal" @click.self="rem = null">
+      <form class="cx-panel cn-form" @submit.prevent="saveReminder">
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="calendar" /></span><div><h3>Set Deadline / Reminder</h3><p>{{ sel.address }}</p></div><div class="cx-head-right"><button type="button" class="cx-btn sm" @click="rem = null"><HhIcon name="x" /></button></div></div>
+        <label class="cx-field">What is due<select v-model="rem.what"><option v-for="w in remOptions" :key="w">{{ w }}</option></select></label>
+        <label v-if="rem.what === 'Other'" class="cx-field">Describe it<input v-model="rem.other" required /></label>
+        <div class="cn-two"><label class="cx-field">Due date<input v-model="rem.date" type="date" required /></label><label class="cx-field">Time (optional)<input v-model="rem.time" type="time" /></label></div>
+        <label class="cx-field">Priority<select v-model="rem.priority"><option>High</option><option>Medium</option><option>Low</option></select></label>
+        <label class="cx-field">Notes<textarea v-model="rem.notes" rows="2" /></label>
+        <label v-if="rem.what === 'Inspection period ends'" class="cn-check"><input v-model="rem.setInspection" type="checkbox" /> Also save this date as the contract's inspection deadline</label>
+        <p class="cx-muted">It shows on this contract and in Tasks, and counts as overdue after the date passes. Nothing is sent to anyone.</p>
+        <button class="cx-btn gold" :disabled="busy"><HhIcon name="save" /> {{ busy ? 'Saving…' : 'Save Reminder' }}</button>
       </form>
     </div>
   </div>
@@ -93,37 +133,101 @@
 
 <script>
 import { loadCaps, capTitle } from './integrationCaps.js';
-const TYPE = { PSA: 'Purchase Agreement', Assignment: 'Assignment Agreement' };
+import { CONTRACT_TYPES, typeName as contractTypeName, fillTemplate, textToPdf } from './contractTemplates.js';
+const blankForm = () => ({ address: '', city: '', type: 'PSA', seller: '', buyPrice: '', closingDate: '', draft: false, dealId: '', dealCode: '', propertyId: '' });
 export default {
   name: 'ContractsClientView',
   emits: ['navigate'],
-  data: () => ({ contracts: [], loaded: false, q: '', fType: '', fStatus: '', page: 1, sel: null, showNew: false, nf: { address: '', city: '', type: 'PSA', seller: '', buyPrice: '', closingDate: '' }, notice: '', busy: false, caps: {}, sig: null }),
+  data: () => ({ contracts: [], loaded: false, q: '', fType: '', fStatus: '', page: 1, sel: null, showNew: false, nf: blankForm(), notice: '', busy: false, caps: {}, sig: null, tpl: null, tplNote: '', rem: null, tasks: [], pendingPick: null,
+    remOptions: ['Inspection period ends', 'Earnest money due', 'Title commitment due', 'Financing / proof of funds due', 'Closing date', 'Option period ends', 'Assignment signed by', 'Other'] }),
   computed: {
     types() { return [...new Set(this.contracts.map(c => c.type).filter(Boolean))]; },
+    contractTypes: () => CONTRACT_TYPES,
+    esignReady() { return Boolean(this.caps.esign && this.caps.esign.configured); },
+    formDeal() { const f = this.nf; return { id: f.dealId || null, code: f.dealCode, address: f.address, city: f.city, seller: f.seller, buyPrice: f.buyPrice, closingDate: f.closingDate }; },
+    selReminders() {
+      const s = this.sel; if (!s) return [];
+      const addr = String(s.address || '').toLowerCase();
+      return this.tasks.filter(t => (s.code && (t.dealRef === s.code || t.deal === s.code)) || (addr && String(t.title || '').toLowerCase().includes(addr))).sort((a, b) => String(a.dueOn || '9').localeCompare(String(b.dueOn || '9')));
+    },
     statuses() { return [...new Set(this.contracts.map(c => c.status).filter(Boolean))]; },
     active() { return this.contracts.filter(c => c.milestoneIndex < 11); },
-    awaiting() { return this.contracts.filter(c => c.milestoneIndex < 10 && c.buyer && c.buyer !== '—'); },
+    awaiting() { return this.contracts.filter(c => (c.signature && c.signature.requestId && !c.signature.complete) || c.milestoneIndex < 4 || (c.milestoneIndex < 10 && c.buyer && c.buyer !== '—')); },
     dueWeek() { const n = Date.now(), soon = v => v && new Date(v) >= n - 864e5 && new Date(v) <= n + 7 * 864e5; return this.contracts.filter(c => soon(c.closingDate) || soon(c.inspectionDate)); },
     atRisk() { const n = Date.now() - 864e5; return this.contracts.filter(c => c.milestoneIndex < 11 && c.closingDate && new Date(c.closingDate) < n); },
     filtered() { const q = this.q.trim().toLowerCase(); return this.contracts.filter(c => (!this.fType || c.type === this.fType) && (!this.fStatus || c.status === this.fStatus) && (!q || [c.address, c.city, c.seller, c.buyer, c.type, c.code].join(' ').toLowerCase().includes(q))); },
     pageRows() { return this.filtered.slice((this.page - 1) * 5, this.page * 5); }
   },
-  async mounted() { loadCaps().then(c => { this.caps = c; }); await this.load(); },
+  async mounted() {
+    loadCaps().then(c => { this.caps = c; });
+    await this.load(); this.loadTasks();
+    // Links from Acquisitions, Properties and the Deal Analyzer: ?id= opens a contract, ?sign=1 opens Send for Signature, ?new=1 starts a contract.
+    const qs = new URLSearchParams(window.location.search), id = qs.get('id'), dealId = qs.get('deal');
+    if (id) { const c = this.contracts.find(x => x.id === id || x.code === id); if (c) { this.pick(c); if (qs.get('sign') === '1') this.openSig(); } else this.notice = 'That contract was not found. It may not be signed or saved yet.'; }
+    if (qs.get('new') === '1') {
+      const f = blankForm(), deal = dealId ? await this.loadDeal(dealId) : null;
+      const existing = deal && this.contracts.find(x => x.id === deal.id);
+      if (existing) { this.pick(existing); this.notice = 'This deal already has a contract. It is selected below.'; return; }
+      Object.assign(f, { draft: true, address: (deal && deal.address) || qs.get('address') || '', city: (deal && deal.city) || qs.get('city') || '', seller: (deal && deal.seller) || qs.get('seller') || '',
+        buyPrice: (deal && Number(deal.buyPrice)) || Number(qs.get('price')) || '', closingDate: (deal && deal.closingDate) || '', dealId: (deal && deal.id) || '', dealCode: (deal && deal.code) || '', propertyId: qs.get('property') || (deal && deal.propertyId) || '' });
+      if (f.address && /,/.test(f.address) && !f.city) { const parts = f.address.split(','); f.address = parts[0].trim(); f.city = (parts[1] || '').trim(); }
+      this.nf = f; this.showNew = true;
+    }
+  },
   methods: {
     async load() {
       const r = await fetch('/api/v1/contracts').then(x => (x.ok ? x.json() : null)).catch(() => null);
       this.contracts = ((r && r.contracts) || []).map(c => ({ ...c, buyPrice: Number(c.buyPrice) || 0, fee: Number(c.fee) || 0 }));
-      this.loaded = true; this.sel = (this.sel && this.contracts.find(c => c.id === this.sel.id)) || this.contracts[0] || null;
+      this.loaded = true; const want = this.pendingPick || (this.sel && this.sel.id); this.pendingPick = null; this.sel = (want && this.contracts.find(c => c.id === want)) || this.contracts[0] || null;
     },
     go(p) { this.$emit('navigate', p); },
-    typeName(t) { return TYPE[t] || t || 'Purchase Agreement'; },
+    typeName(t) { return contractTypeName(t); },
+    typeCount(k) { return this.contracts.filter(c => c.type === k).length; },
+    pick(c) { this.sel = c; const i = this.filtered.indexOf(c); if (i >= 0) this.page = Math.floor(i / 5) + 1; },
+    toggleNew() { if (this.showNew) { this.showNew = false; return; } this.nf = blankForm(); this.showNew = true; },
+    async loadDeal(id) {
+      const r = await fetch('/api/v1/deal-funnel/deals/' + encodeURIComponent(id)).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      return (r && (r.deal || r)) || null;
+    },
+    async loadTasks() { const r = await fetch('/api/v1/tasks').then(x => (x.ok ? x.json() : null)).catch(() => null); this.tasks = (r && r.tasks) || []; },
+    docsPath(c) { const q = new URLSearchParams(); if (c.propertyId) q.set('property', c.propertyId); q.set('address', c.address || ''); q.set('deal', c.code || c.id); return '/document-center?' + q.toString(); },
+    viewAgreement() { const s = this.sel; if (s.signature && s.signature.signedFileId) this.go('/document-center?file=' + s.signature.signedFileId); else this.openTemplate(s.type, s); },
+    openTemplate(type, deal) { this.tplNote = ''; this.tpl = { type: type || 'PSA', deal: deal || null, text: '' }; this.fillTpl(); },
+    fillTpl() { const t = this.tpl; t.text = fillTemplate(t.type, t.deal || {}); },
+    tplFileName() { const t = this.tpl, a = String((t.deal && t.deal.address) || 'contract').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, ''); return contractTypeName(t.type).replace(/[^A-Za-z0-9]+/g, '-') + '-' + a + '.pdf'; },
+    async tplPdf() { const bytes = await textToPdf(this.tpl.text, contractTypeName(this.tpl.type)); return new File([bytes], this.tplFileName(), { type: 'application/pdf' }); },
+    async downloadTpl() {
+      this.busy = true; try { const f = await this.tplPdf(), url = URL.createObjectURL(f), a = document.createElement('a'); a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); this.tplNote = 'Downloaded ' + f.name + '.'; }
+      catch (e) { this.tplNote = 'Could not make the PDF: ' + e.message; } this.busy = false;
+    },
+    async saveTpl() {
+      this.busy = true; this.tplNote = '';
+      try {
+        const f = await this.tplPdf(), b64 = await this.readFile(f), d = this.tpl.deal || {};
+        await this.call('/api/v1/vault/files', 'POST', { filename: f.name, original_filename: f.name, file_size_bytes: f.size, mime_type: 'application/pdf', category: 'Contracts', tag: 'Draft', description: contractTypeName(this.tpl.type) + (d.address ? ' for ' + d.address : '') + (d.code ? ' (deal ' + d.code + ')' : ''), data_url: 'data:application/pdf;base64,' + b64, linked_property_id: d.propertyId || null });
+        this.tplNote = 'Saved in Document Center under Contracts.';
+      } catch (e) { this.tplNote = 'Not saved: ' + e.message; }
+      this.busy = false;
+    },
+    async useTplForSig() {
+      this.busy = true;
+      try { const f = await this.tplPdf(), deal = this.tpl.deal; const c = this.contracts.find(x => x.id === deal.id); if (c) this.sel = c; this.tpl = null; this.openSig(f); }
+      catch (e) { this.tplNote = 'Could not make the PDF: ' + e.message; }
+      this.busy = false;
+    },
     statusCls(c) { return c.milestoneIndex >= 11 ? 'gray' : c.milestoneIndex >= 10 ? 'green' : c.milestoneIndex >= 7 ? 'blue' : c.milestoneIndex >= 4 ? 'green' : 'yellow'; },
     statusIcon(c) { return c.milestoneIndex >= 4 ? 'checkCircle' : 'clock'; },
     money(n) { n = Number(n) || 0; return n ? '$' + Math.round(n).toLocaleString('en-US') : '—'; },
     day(v) { const d = new Date(v); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); },
     async call(url, method, body) { const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; },
     async run(fn, ok) { this.busy = true; this.notice = ''; try { await fn(); this.notice = ok; await this.load(); } catch (e) { this.notice = 'Not done: ' + e.message; } this.busy = false; },
-    create() { const f = this.nf; this.run(async () => { await this.call('/api/v1/contracts', 'POST', { ...f, closingDate: f.closingDate || null }); this.showNew = false; this.nf = { address: '', city: '', type: 'PSA', seller: '', buyPrice: '', closingDate: '' }; }, 'Contract saved for ' + f.address + '.'); },
+    create() {
+      const f = this.nf;
+      this.run(async () => {
+        const saved = await this.call('/api/v1/contracts', 'POST', { ...f, closingDate: f.closingDate || null, dealId: f.dealId || undefined, propertyId: f.propertyId || undefined, draft: Boolean(f.draft) });
+        this.showNew = false; this.nf = blankForm(); this.pendingPick = saved && saved.id;
+      }, 'Contract saved for ' + f.address + (f.draft ? ' as a draft. Send it for signature when it is ready.' : '.'));
+    },
     toggleMs(i, m) {
       // Steps that are a stage of the deal move the deal; the others are simply ticked.
       const idx = { emd: 6, title_search: 7, assignment: 10, final_docs: 11 }[m.key];
@@ -135,13 +239,15 @@ export default {
     },
     capTitle,
     sigLabel(g) { return { signed: 'Signed', declined: 'Declined', awaiting_signature: 'Waiting', on_hold: 'On hold', error_unknown: 'Error' }[g.status] || g.status || 'Waiting'; },
-    openSig() {
-      const s = this.sel, seller = s.seller && s.seller !== '—' ? s.seller : '';
-      this.sig = { signers: [{ name: seller, email: s.sellerEmail && s.sellerEmail !== '—' ? s.sellerEmail : '' }], file: null, subject: 'Please sign: ' + s.address, message: 'Please review and sign the agreement for ' + s.address + '.' };
+    openSig(file) {
+      const s = this.sel; if (!s) return;
+      const seller = s.seller && s.seller !== '—' ? s.seller : '';
+      this.sig = { signers: [{ name: seller, email: s.sellerEmail && s.sellerEmail !== '—' ? s.sellerEmail : '' }], file: file instanceof File ? file : null, generated: file instanceof File, subject: 'Please sign: ' + s.address, message: 'Please review and sign the agreement for ' + s.address + '.' };
     },
     readFile(f) { return new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => bad(new Error('Could not read the file.')); r.readAsDataURL(f); }); },
     sendSig() {
       const g = this.sig, f = g.file;
+      if (!this.esignReady) { this.notice = 'Dropbox Sign is not connected on the server yet, so nothing was sent.'; return; }
       if (!f) { this.notice = 'Choose the document to send.'; return; }
       if (f.size > 7 * 1024 * 1024) { this.notice = 'The document is larger than 7 MB.'; return; }
       this.run(async () => {
@@ -163,9 +269,18 @@ export default {
       this.run(() => this.call('/api/v1/contracts/' + this.sel.id + '/details', 'PATCH', { assignedTo: v.trim() }), v.trim() ? 'Assigned to ' + v.trim() + '.' : 'Assignee cleared.');
     },
     deadline() {
-      const s = this.sel, what = window.prompt('Reminder for ' + s.address + ':', 'Inspection period ends'); if (!what) return;
-      const due = window.prompt('Due date (MM/DD/YYYY):', new Date(Date.now() + 3 * 864e5).toLocaleDateString('en-US')); if (!due) return;
-      this.run(() => this.call('/api/v1/tasks', 'POST', { title: what + ' – ' + s.address, category: 'Contract', priority: 'High', dueDate: due, deal: s.code }), 'Reminder set for ' + due + '.');
+      const s = this.sel; if (!s) return;
+      const def = s.inspectionDate || new Date(Date.now() + 3 * 864e5).toLocaleDateString('en-CA');
+      this.rem = { what: s.inspectionDate ? 'Inspection period ends' : 'Earnest money due', other: '', date: def, time: '', priority: 'High', notes: '', setInspection: !s.inspectionDate };
+    },
+    saveReminder() {
+      const s = this.sel, r = this.rem, what = r.what === 'Other' ? r.other.trim() : r.what;
+      const [y, m, d] = r.date.split('-'), shown = new Date(+y, +m - 1, +d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      this.run(async () => {
+        await this.call('/api/v1/tasks', 'POST', { title: what + ' – ' + s.address, category: 'Contract', priority: r.priority, dueDate: r.date, dueTime: r.time || undefined, description: r.notes || '', deal: s.code });
+        if (r.what === 'Inspection period ends' && r.setInspection) await this.call('/api/v1/contracts/' + s.id + '/details', 'PATCH', { inspectionDate: r.date });
+        this.rem = null; await this.loadTasks();
+      }, 'Reminder set: ' + what + ' on ' + shown + '.');
     }
   }
 };
@@ -173,7 +288,14 @@ export default {
 
 <style scoped>
 .cn-motto { display: flex; align-items: center; gap: 10px; padding-left: 20px; border-left: 1px solid rgba(233, 196, 106, .5); font-size: 20px; color: #fff; } .cn-motto i { width: 5px; height: 5px; border-radius: 50%; background: var(--cx-gold); }
-.cn-new { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr 1fr auto; gap: 10px; align-items: end; }
+.cn-new { display: grid; grid-template-columns: 2fr 1fr 1.2fr 1fr 1fr 1fr 1.1fr auto; gap: 10px; align-items: end; } .cn-new .cn-span { grid-column: 1 / -2; margin: 0; } .cn-new .cn-span-btn { grid-column: -2 / -1; }
+.cn-rem { list-style: none; margin: 0 0 10px; padding: 0; font-size: 13px; } .cn-rem li { display: flex; align-items: center; gap: 6px; padding: 4px 0; } .cn-rem em { margin-left: auto; font-style: normal; color: var(--cx-sub); font-size: 12px; } .cn-rem li.overdue em, .cn-late { color: #ff8a80; }
+.cn-tpl { width: 720px; max-width: 94vw; } .cn-tpltext { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.45; }
+.cn-tplbtns { display: flex; flex-wrap: wrap; gap: 8px; }
+.cn-warn { margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(240, 198, 116, .12); color: #f0c674; font-size: 12.5px; }
+.cn-gen { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: #dbe5f5; }
+.cn-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #dbe5f5; }
+@media (max-width: 1300px) { .cn-new { grid-template-columns: repeat(3, 1fr); } .cn-new .cn-span, .cn-new .cn-span-btn { grid-column: 1 / -1; } }
 .cn-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
 .cn-kpi { display: flex; align-items: center; gap: 18px; padding: 16px 22px; border-radius: 14px; border: 1px solid var(--cx-line); background: linear-gradient(180deg, rgba(16, 36, 70, .95), rgba(8, 20, 42, .95)); color: var(--cx-gold); }
 .cn-kpi span { display: block; font-size: 15px; font-weight: 700; color: #fff; } .cn-kpi strong { font-size: 36px; font-weight: 800; color: #fff; line-height: 1.1; }
