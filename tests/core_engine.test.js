@@ -1510,3 +1510,93 @@ test('HawkAI says which engine answered, and uses its built-in answers when no A
     assert.equal(r.body.engine, 'built-in');
     assert.ok(r.body.answer);
 });
+
+test('county lead finder: roll rows are scored with reasons, listed by filters, exported, and added to Properties', async () => {
+    const { scoreParcel, parcelRecord, saveParcels } = await import('../backend/src/services/countyParcelService.js');
+    const base = { PHY_ADDR1: '12 OAK ST', PHY_CITY: 'JACKSONVILLE', PHY_ZIPCD: 32205, OWN_ZIPCD: '32205', OWN_STATE: 'FL', DOR_UC: '001', JV: 150000, JV_HMSTD: 0, ACT_YR_BLT: 1975, SALE_YR1: 0, ASMNT_YR: 2026 };
+    const estate = scoreParcel({ ...base, OWN_NAME: 'SMITH MARY ESTATE', OWN_STATE: 'GA', OWN_CITY: 'ATLANTA', OWN_ZIPCD: '30301', ACT_YR_BLT: 1950 }, { year: 2026 });
+    assert.deepEqual(estate.signals, ['EST', 'OOS', 'OLD']);
+    assert.equal(estate.score, 55);
+    assert.equal(estate.reasons.length, 3);
+    const home = scoreParcel({ ...base, OWN_NAME: 'JONES TOM', OWN_ZIPCD: '32099', JV_HMSTD: 150000 });
+    assert.ok(!home.signals.includes('ABS'), 'a homesteaded owner is not absentee');
+    assert.deepEqual(scoreParcel({ ...base, OWN_NAME: 'ACME HOMES LLC', OWN_ZIPCD: '32099', SALE_YR1: 2026 }, { year: 2026 }).signals, ['ABS', 'NEW', 'CORP']);
+    assert.equal(scoreParcel({ ...base, OWN_NAME: 'ACME HOMES LLC' }).score, 0);
+    assert.ok(scoreParcel({ ...base, OWN_NAME: 'CITY OF JACKSONVILLE' }).excluded);
+    assert.ok(scoreParcel({ ...base, OWN_NAME: 'DOE JOHN', DOR_UC: '086' }).excluded);
+    assert.ok(!scoreParcel({ ...base, OWN_NAME: 'ACME REAL ESTATE LLC' }).signals.includes('EST'));
+
+    const p1 = `T${run}A`, p2 = `T${run}B`, p3 = `T${run}C`;
+    const zip = '3' + String(Date.now()).slice(-4);
+    await saveParcels([
+        parcelRecord('DUV', { ...base, PARCEL_ID: p1, PHY_ZIPCD: zip, OWN_NAME: 'SMITH MARY ESTATE', OWN_STATE: 'GA', OWN_ZIPCD: '30301' }),
+        parcelRecord('DUV', { ...base, PARCEL_ID: p2, PHY_ZIPCD: zip, OWN_NAME: 'JONES TOM', OWN_ZIPCD: '32099' }),
+        parcelRecord('DUV', { ...base, PARCEL_ID: p3, PHY_ZIPCD: zip, OWN_NAME: 'STATE OF FLORIDA' }),
+        parcelRecord('DUV', { ...base, PARCEL_ID: p3, PHY_ZIPCD: zip, OWN_NAME: 'STATE OF FLORIDA' })
+    ]);
+    const list = await asJson(await json('GET', `/county-parcels?county=DUV&zip=${zip}`));
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.body.rows.map(r => r.parcel_id), [p1, p2], 'ranked by score, public land left out');
+    const est = await asJson(await json('GET', `/county-parcels?county=DUV&zip=${zip}&signals=EST`));
+    assert.deepEqual(est.body.rows.map(r => r.parcel_id), [p1]);
+    const sum = await asJson(await json('GET', '/county-parcels/summary?county=DUV'));
+    assert.equal(sum.status, 200);
+    assert.ok(sum.body.parcels >= 3 && sum.body.signals.find(s => s.code === 'EST').count >= 1);
+    const csv = await json('GET', `/county-parcels?county=DUV&zip=${zip}&format=csv`);
+    assert.match(csv.headers.get('content-type'), /text\/csv/);
+    const text = await csv.text();
+    assert.ok(text.startsWith('Score,Parcel') && text.includes('Estate / Heirs Owner'));
+
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (url, opts) => String(url).includes('arcgis.com') ? Promise.reject(new Error('offline in tests')) : realFetch(url, opts);
+    try {
+        const added = await asJson(await json('POST', '/county-parcels/add', { county: 'DUV', parcels: [p1, 'NOPE'] }));
+        assert.equal(added.status, 200, JSON.stringify(added.body));
+        assert.equal(added.body.added, 1);
+        assert.equal(added.body.failed.length, 1);
+        const again = await asJson(await json('POST', '/county-parcels/add', { county: 'DUV', parcels: [p1] }));
+        assert.equal(again.body.existing, 1);
+    } finally { globalThis.fetch = realFetch; }
+    const { rows: [prop] } = await pool.query(`SELECT p.metadata FROM core.properties p JOIN intel.county_parcels c ON c.property_id = p.property_id WHERE c.parcel_id = $1`, [p1]);
+    assert.equal(prop.metadata.lead_score, 55 - 5);
+    assert.deepEqual(prop.metadata.lead_signals, ['EST', 'OOS']);
+    const hidden = await asJson(await json('GET', `/county-parcels?county=DUV&zip=${zip}&hideAdded=1`));
+    assert.deepEqual(hidden.body.rows.map(r => r.parcel_id), [p2]);
+    assert.equal((await json('POST', '/county-parcels/pull', { county: 'MIA' })).status, 400);
+    const ai = await asJson(await json('POST', '/ai/query', { query: 'Show me the best leads in Duval' }));
+    assert.equal(ai.status, 200);
+    assert.match(ai.body.answer, /Duval County/);
+});
+
+test('county lead finder: a pull that stops part way continues from the last parcel saved', async () => {
+    const { CountyParcelService, pullSettings } = await import('../backend/src/services/countyParcelService.js');
+    const ids = Array.from({ length: 1200 }, (_, i) => 9_000_000 + i);
+    let failBatch = true, batches = 0;
+    const realFetch = globalThis.fetch, retry = { ...pullSettings };
+    pullSettings.retryMs = 1; pullSettings.tries = 2;
+    globalThis.fetch = async (url, opts) => {
+        if (!String(url).includes('arcgis.com')) return realFetch(url, opts);
+        const p = new URLSearchParams(String(opts.body));
+        if (p.get('returnIdsOnly')) return new Response(JSON.stringify({ objectIds: ids }));
+        batches++;
+        const want = p.get('objectIds').split(',').map(Number);
+        if (failBatch && want[0] === ids[500]) throw new Error('timeout');
+        return new Response(JSON.stringify({ features: want.map(id => ({ attributes: { OBJECTID: id, PARCEL_ID: `R${run}${id}`, OWN_NAME: 'DOE JANE', PHY_ZIPCD: 32003, OWN_ZIPCD: '32003', OWN_STATE: 'FL', DOR_UC: '001', ASMNT_YR: 2026 } })) }));
+    };
+    try {
+        const first = await CountyParcelService.start('CLY', { actor: 'test' });
+        await assert.rejects(first.job, /timeout/);
+        const { rows: [stopped] } = await pool.query('SELECT status, rows_read, last_object_id FROM intel.county_pulls WHERE pull_id = $1', [first.pullId]);
+        assert.equal(stopped.status, 'FAILED');
+        assert.equal(stopped.rows_read, 500);
+        assert.equal(Number(stopped.last_object_id), ids[499]);
+        failBatch = false; batches = 0;
+        const second = await CountyParcelService.start('CLY', { actor: 'test' });
+        const done = await second.job;
+        assert.equal(done.resumed, true);
+        assert.equal(done.parcels, 1200);
+        assert.equal(batches, 2, 'only the two missing batches were read again');
+        const { rows: [{ n }] } = await pool.query(`SELECT count(*)::int AS n FROM intel.county_parcels WHERE county_code = 'CLY' AND parcel_id LIKE $1 AND on_roll`, [`R${run}%`]);
+        assert.equal(n, 1200);
+    } finally { globalThis.fetch = realFetch; Object.assign(pullSettings, retry); }
+});
