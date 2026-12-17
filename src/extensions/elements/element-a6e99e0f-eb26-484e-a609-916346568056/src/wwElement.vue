@@ -327,6 +327,58 @@ export default {
    } catch(e) {
      console.warn('[Acquisitions] Deals could not be loaded:', e.message);
    }
+   await loadSellerLeads();
+ }
+ // Seller leads that are not deals yet show in the early stages, so this
+ // view counts the same leads as the Seller Leads page.
+ const LEAD_STAGE = s => {
+   const v = String(s || '').toLowerCase();
+   if (/lost|dead|closed|contract|escrow|dispo|assign/.test(v)) return -1;
+   if (/offer/.test(v)) return 3;
+   if (/appoint/.test(v)) return 2;
+   if (/contact|qualif|follow|warm|hot|nurtur/.test(v)) return 1;
+   return 0;
+ };
+ async function loadSellerLeads() {
+   try {
+     const res = await fetch('/api/v1/seller-leads');
+     if (!res.ok) return;
+     const j = await res.json();
+     const rows = Array.isArray(j) ? j : (j.leads || []);
+     const norm = a => String(a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+     const have = new Set((deals.value || []).map(d => norm(d.address)));
+     const extra = [];
+     for (const l of rows) {
+       const st = LEAD_STAGE(l.status);
+       if (st < 0) continue;
+       const key = norm(l.address);
+       if (key && have.has(key)) continue;
+       if (key) have.add(key);
+       extra.push({
+         id: 'lead-' + l.id,
+         leadId: l.id,
+         isLead: true,
+         address: l.address || 'No address',
+         zip: l.zip || '',
+         owner: l.name || 'Unknown Owner',
+         phone: l.phone || '—',
+         email: l.email || '—',
+         arv: l.arv || null,
+         repairs: l.repairs || null,
+         mao: l.mao || null,
+         fee: null,
+         note: l.notes || '',
+         source: l.source || 'Not recorded',
+         agent: l.assignee || 'Unassigned',
+         stage: st,
+         completed: false,
+         photo: l.photo || ''
+       });
+     }
+     if (extra.length) deals.value = [...(deals.value || []), ...extra];
+   } catch(e) {
+     console.warn('[Acquisitions] Seller leads could not be loaded:', e.message);
+   }
  }
 
  onMounted(()=>{
@@ -379,7 +431,7 @@ export default {
    const fees=d.filter(x=>x.fee).map(x=>Number(x.fee)||0);
    const avgFee=fees.length?Math.round(fees.reduce((a,b)=>a+b,0)/fees.length):0;
    return [
-     {label:'Total Deals',value:String(total),change:'Live',icon:'users'},
+     {label:'Total Deals',value:String(d.filter(x=>!x.isLead).length),change:'Live',icon:'users'},
      {label:'New Leads',value:String(newCount),change:'Live',icon:'file'},
      {label:'Appointments Set',value:String(appts),change:'Live',icon:'calendar'},
      {label:'Under Contract',value:String(underContract),change:'Live',icon:'handshake'},
@@ -432,6 +484,7 @@ export default {
  function moveDeal(id,stage){
    if(isEditing.value||!Number.isInteger(stage)||stage<0||stage>=stages.length)return;
    const d=deals.value.find(d=>d.id===id);
+   if(d&&d.isLead){notice.value='This is a seller lead. Change its status on the Seller Leads page.';return;}
    if(d){
      const before=d.stage;
      if(before===stage)return;
@@ -471,6 +524,7 @@ export default {
  async function saveNote(){
    if(isEditing.value||!selected.value)return;
    const d = selected.value;
+   if (d.isLead) { notice.value = 'This is a seller lead. Add notes on the Seller Leads page.'; return; }
    d.note = note.value;
    try {
      const res = await fetch('/api/v1/deal-funnel/deals/' + encodeURIComponent(d.id), {
