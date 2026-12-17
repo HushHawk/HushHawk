@@ -65,16 +65,21 @@
           <p v-if="notice" class="fu-notice">{{ notice }}</p>
           <div class="fu-cols">
             <div class="fu-left">
-              <div class="fu-card"><h4><HhIcon name="message" /> Last Conversation <em>{{ lastMsg ? dt(lastMsg.at) : '' }}</em></h4><p>{{ lastMsg ? lastMsg.text : 'No messages with this contact yet.' }}</p></div>
-              <div class="fu-card"><h4><HhIcon name="target" /> Why This Matters</h4><p>{{ sel.notes || 'No note on this follow-up. Add context when you reschedule or complete it.' }}</p></div>
+              <div class="fu-card"><h4><HhIcon name="target" /> What We're Following Up On</h4>
+                <p>{{ sel.notes || sel.title || 'No note on this follow-up. Add context with Edit.' }}</p>
+                <ul class="fu-facts"><li v-if="sel.address"><HhIcon name="home" /> {{ sel.address }}</li><li v-if="sel.due"><HhIcon name="calendar" /> Due {{ day(sel.due) }}<b v-if="sel.overdue" class="late"> (overdue)</b></li><li v-if="sel.created"><HhIcon name="plus" /> Created {{ dt(sel.created) }}</li><li v-if="sel.category"><HhIcon name="tag" /> {{ sel.category }}</li></ul>
+                <div class="fu-links"><button v-if="sel.address" class="cx-btn sm" @click="go('/properties?address=' + encodeURIComponent(sel.address))"><HhIcon name="home" /> Open Property</button><button v-if="thread" class="cx-btn sm" @click="go('/communications?thread=' + encodeURIComponent(thread.id))"><HhIcon name="messages" /> Open in Communications</button></div></div>
+              <div class="fu-card"><h4><HhIcon name="message" /> Conversation <em>{{ convo.length ? convo.length + ' messages' : '' }}</em></h4>
+                <ul v-if="convo.length" class="fu-convo"><li v-for="(m, i) in convo" :key="i" :class="m.out ? 'out' : 'in'"><small><b>{{ m.out ? 'Sent' : (m.from || sel.name) }}</b> · {{ dt(m.at) }}</small><p>{{ m.text }}</p></li></ul>
+                <p v-else class="cx-muted">No messages with this contact yet.</p></div>
               <div class="fu-card ai"><h4><HhIcon name="sparkles" /> HawkAI Suggested Next Step</h4><p>{{ suggestion }}</p>
                 <button class="cx-btn gold sm" @click="takeAction"><HhIcon name="play" /> Take Action</button></div>
             </div>
             <div class="fu-right">
               <div class="fu-card"><h4><HhIcon name="user" /> Contact Info</h4>
                 <ul class="cx-list"><li><HhIcon name="phone" /> {{ sel.phone || 'No phone on file' }}</li><li><HhIcon name="mail" /> {{ sel.email || 'No email on file' }}</li><li><HhIcon name="user" /> {{ sel.owner || 'Unassigned' }}</li></ul></div>
-              <div class="fu-card"><h4><HhIcon name="clock" /> Activity Timeline</h4>
-                <ul class="fu-tl" v-if="timeline.length"><li v-for="(t, i) in timeline" :key="i"><i :class="t.cls"><HhIcon :name="t.icon" :size="11" /></i><b>{{ t.title }}</b><small>{{ dt(t.at) }}</small></li></ul>
+              <div class="fu-card"><h4><HhIcon name="clock" /> Past Activity <em v-if="actLoading">Loading…</em></h4>
+                <ul class="fu-tl" v-if="timeline.length"><li v-for="(t, i) in timeline" :key="i"><i :class="t.cls"><HhIcon :name="t.icon" :size="11" /></i><b>{{ t.title }}</b><span v-if="t.text" class="fu-tl-text">{{ t.text }}</span><small>{{ dt(t.at) }}</small></li></ul>
                 <p v-else class="cx-muted">No activity recorded yet.</p></div>
             </div>
           </div>
@@ -87,12 +92,13 @@
 <script>
 import { dial } from '../dial.js';
 import { taskDueDay } from './taskDue.js';
+import { when, day as dayText } from '@/_front/helpers/when.js';
 const DAY = 864e5;
 const startOfDay = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
 export default {
   name: 'FollowUpsClientView',
   emits: ['navigate'],
-  data: () => ({ calls: [], tasks: [], threads: [], loaded: false, bucket: 'first', sel: null, q: '', fType: '', fPri: '', fOwner: '', fCat: '', fDue: '', page: 1, per: 5, notice: '', busy: false, ef: null }),
+  data: () => ({ calls: [], tasks: [], threads: [], loaded: false, bucket: 'first', sel: null, q: '', fType: '', fPri: '', fOwner: '', fCat: '', fDue: '', page: 1, per: 5, notice: '', busy: false, ef: null, acts: [], actLoading: false }),
   computed: {
     items() {
       const today = startOfDay(Date.now());
@@ -125,12 +131,18 @@ export default {
       const p = (s.phone || '').replace(/\D/g, '').slice(-10), e = (s.email || '').toLowerCase(), n = (s.name || '').toLowerCase();
       return this.threads.find(t => (p && (t.phone || '').replace(/\D/g, '').slice(-10) === p) || (e && (t.email || '').toLowerCase() === e) || (n && (t.contact || '').toLowerCase() === n)) || null;
     },
+    convo() {
+      const t = this.thread; if (!t) return [];
+      return (t.messages || []).map(m => ({ at: m.at || m.sentAt || m.time, text: String(m.text || ''), out: m.sender !== 'contact', from: m.name || '' })).reverse();
+    },
     lastMsg() { const m = this.thread && (this.thread.messages || []).slice(-1)[0]; return m ? { at: m.sentAt || m.time, text: String(m.text || '').slice(0, 260) } : null; },
     timeline() {
       const out = [];
-      ((this.thread && this.thread.messages) || []).slice(-4).reverse().forEach(m => out.push({ title: (m.sender === 'contact' ? 'Reply received' : 'Message sent') + ' (' + (this.thread.type || 'Message') + ')', at: m.sentAt || m.time, icon: m.sender === 'contact' ? 'inbox' : 'send', cls: m.sender === 'contact' ? 'g' : 'b' }));
+      const label = { email: 'Email', text: 'Text', call: 'Call', sms: 'Text', note: 'Note', other: 'Note', meeting: 'Meeting', mail: 'Mail' };
+      this.acts.forEach(a => out.push({ title: (label[a.kind] || 'Activity') + (a.direction === 'in' ? ' received' : ' sent'), text: String(a.text || '').slice(0, 160), at: a.at, icon: a.kind === 'email' ? 'mail' : a.kind === 'call' ? 'phone' : a.direction === 'in' ? 'inbox' : 'send', cls: a.direction === 'in' ? 'g' : 'b' }));
+      if (!this.acts.length) ((this.thread && this.thread.messages) || []).slice(-6).reverse().forEach(m => out.push({ title: (m.sender === 'contact' ? 'Reply received' : 'Message sent') + ' (' + (this.thread.type || 'Message') + ')', text: String(m.text || '').slice(0, 160), at: m.at || m.sentAt || m.time, icon: m.sender === 'contact' ? 'inbox' : 'send', cls: m.sender === 'contact' ? 'g' : 'b' }));
       if (this.sel && this.sel.created) out.push({ title: this.sel.kindLabel + ' created', at: this.sel.created, icon: 'plus', cls: 'n' });
-      return out;
+      return out.sort((a, b) => new Date(b.at) - new Date(a.at));
     },
     suggestion() {
       const s = this.sel; if (!s) return '';
@@ -141,8 +153,14 @@ export default {
       return `Check in with ${s.name}, confirm motivation and timeline, then set the next follow-up date.`;
     }
   },
-  watch: { bucket() { this.sel = this.filtered[0] || null; }, q() { this.page = 1; } },
-  async mounted() { await this.load(); },
+  watch: { bucket() { this.sel = this.filtered[0] || null; }, q() { this.page = 1; }, sel(v, old) { if (!v || !old || v.id !== old.id) this.loadActs(); } },
+  async mounted() {
+    await this.load();
+    const want = new URLSearchParams(window.location.search).get('id');
+    const hit = want && this.items.find(i => i.rid === want || i.id === want);
+    if (hit) { const b = this.buckets.find(x => x.items.some(i => i.id === hit.id)); if (b) this.bucket = b.key; this.$nextTick(() => { this.sel = hit; }); }
+    this.$nextTick(() => { const el = this.$el && this.$el.querySelector && this.$el.querySelector('.fu-grid'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); });
+  },
   methods: {
     dialPhone(phone) { if (phone) dial(phone); },
     async load() {
@@ -160,8 +178,15 @@ export default {
       return { chip: { label: it.kind === 'call' ? 'Call' : 'Follow Up', cls: 'blue' }, whenLabel: it.due ? this.day(it.due) : 'No date' };
     },
     go(p) { this.$emit('navigate', p); },
-    dt(v) { if (!v) return ''; const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); },
-    day(v) { const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); },
+    async loadActs() {
+      const s = this.sel; this.acts = []; if (!s) return;
+      const qs = new URLSearchParams(); if (s.phone) qs.set('phone', s.phone); if (s.email) qs.set('email', s.email); if (s.address) qs.set('address', s.address);
+      if (![...qs.keys()].length) return;
+      this.actLoading = true;
+      try { const r = await fetch('/api/v1/activity?limit=40&' + qs.toString()); const j = await r.json(); if (this.sel && this.sel.id === s.id) this.acts = j.items || []; } catch (e) { this.acts = []; } finally { this.actLoading = false; }
+    },
+    dt(v) { return v ? when(v) : ''; },
+    day(v) { if (v == null || v === '') return ''; const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : dayText(d); },
     async call(url, method, body) { const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; },
     async run(fn, ok) { this.busy = true; this.notice = ''; try { await fn(); this.notice = ok; await this.load(); } catch (e) { this.notice = 'Not done: ' + e.message; } this.busy = false; },
     addFollowUp() {
@@ -196,6 +221,12 @@ export default {
 </script>
 
 <style scoped>
+.fu-facts { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; } .fu-facts li { display: flex; gap: 6px; align-items: center; } .fu-facts .late { color: #c0392b; }
+.fu-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.fu-convo { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.fu-convo li { padding: 7px 9px; border-radius: 8px; font-size: 12.5px; } .fu-convo li.in { background: #eef3fb; } .fu-convo li.out { background: #fff4d6; margin-left: 18px; }
+.fu-convo small { display: block; color: #4a5a75; font-size: 11px; } .fu-convo p { margin: 3px 0 0; white-space: pre-wrap; word-break: break-word; }
+.fu-tl-text { display: block; font-size: 11.5px; color: #4a5a75; }
 .fu-motto { display: flex; align-items: center; gap: 10px; padding-left: 18px; margin-left: 8px; border-left: 1px solid rgba(233, 196, 106, .5); font-size: 17px; color: #e8eef8; font-weight: 500; }
 .fu-motto i { width: 5px; height: 5px; border-radius: 50%; background: var(--cx-gold); }
 .fu-filters { display: grid; grid-template-columns: 2fr repeat(4, 1fr); gap: 10px; padding: 10px 12px; }

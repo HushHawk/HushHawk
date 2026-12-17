@@ -17,7 +17,7 @@
     <!-- Live calls: the call happening now (sent by the phone system the moment it rings) and the latest calls, refreshed every 10 seconds. -->
     <div class="cx-panel cm-calls">
       <div class="cm-calls-head"><h3><HhIcon name="phone" /> Live Calls</h3>
-        <span class="cx-muted">{{ phoneStatus.lastEventAt ? 'Last call event ' + new Date(phoneStatus.lastEventAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'The phone system has not sent a call yet' }} · updates every 10 seconds</span>
+        <span class="cx-muted">{{ phoneStatus.lastEventAt ? 'Last call event ' + fmtWhen(phoneStatus.lastEventAt) : 'The phone system has not sent a call yet' }} · updates every 10 seconds</span>
         <button class="cx-btn sm" :class="{ gold: f.channel === 'Calls' }" @click="f.channel = f.channel === 'Calls' ? '' : 'Calls'"><HhIcon name="filter" /> {{ f.channel === 'Calls' ? 'Show all messages' : 'Show only calls' }} ({{ callThreads.length }})</button></div>
       <div v-if="activeCall" class="cm-live"><span class="cm-live-dot"></span><b>Live now</b> {{ activeCall.contactName || activeCall.fromNumber }} <small>{{ activeCall.fromNumber }}</small>
         <small v-if="activeCall.propertyAddress">· {{ activeCall.propertyAddress }}</small><small v-if="activeCall.status">· {{ String(activeCall.status).toLowerCase() }}</small><small v-if="activeCall.duration">· {{ activeCall.duration }}</small>
@@ -169,6 +169,7 @@
 </template>
 
 <script>
+import { when } from '@/_front/helpers/when.js';
 import { onLive } from '../live.js';
 import { dial } from '../dial.js';
 import { taskDueDay } from './taskDue.js';
@@ -200,10 +201,10 @@ export default {
     },
     convoAudit() {
       const s = this.sel; if (!s) return [];
-      const fmt = d => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      const fmt = d => when(d);
       const L = ((this.local[s.id] || {}).log || []).map(e => (e.at ? { text: e.text + (e.by ? ' · ' + e.by : ''), when: fmt(e.at) } : e));
       const name = String(s.contact || '').toLowerCase();
-      const srv = this.audits.filter(a => name && JSON.stringify(a.diff || a.details || '').toLowerCase().includes(name)).map(a => ({ text: String(a.action || '').replace(/_/g, ' ').toLowerCase(), when: new Date(a.createdAt || a.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }));
+      const srv = this.audits.filter(a => name && JSON.stringify(a.diff || a.details || '').toLowerCase().includes(name)).map(a => ({ text: String(a.action || '').replace(/_/g, ' ').toLowerCase(), when: when(a.createdAt || a.created_at) }));
       return [...L.slice().reverse(), ...srv];
     },
     dueToday() { const t = new Date(); t.setHours(0, 0, 0, 0); return this.tasks.filter(x => !x.done && taskDueDay(x) === t.getTime()).length; },
@@ -329,7 +330,9 @@ export default {
       return { text, cls: min > 1440 ? 'late' : min > 240 ? 'slow' : 'ok', title: waiting ? 'Waiting for our reply for ' + text : 'We replied in ' + text };
     },
     // Today shows the time, anything older shows its date too.
-    whenOf(at, time) { const d = at ? new Date(at) : null; if (!d || Number.isNaN(d.getTime())) return time || '—'; return d.toDateString() === new Date().toDateString() ? time || '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }) + (time ? ', ' + time : ''); },
+    // Every message shows its full date and time in ET, the same as Follow-Ups, the Dashboard and Seller Leads.
+    fmtWhen(v) { return when(v); },
+    whenOf(at, time) { const d = at ? new Date(at) : null; if (!d || Number.isNaN(d.getTime())) return time || '—'; return when(d); },
     isHigh(t) { const a = this.lastAt(t); return this.statusOf(t).label === 'Awaiting reply' && !!a && Date.now() - a > 864e5; },
     isVm(m) { return m.kind === 'Call' && /voicemail|voice mail/i.test(m.text); },
     ownerOf(t) { const st = this.local[t.id]; return (st && st.owner) || (this.lead(t) && this.lead(t).assignee) || ''; },

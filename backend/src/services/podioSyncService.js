@@ -62,6 +62,11 @@ function chunkArray(arr, size) {
     return chunks;
 }
 
+const isInboundMode = fMap => {
+    const m = fMap['Mode'];
+    return String((typeof m === 'object' ? m?.text : m) || 'Inbound').toLowerCase() === 'inbound';
+};
+
 export class PodioSyncService {
     static LEADS_APP_ID = process.env.PODIO_APP_ID;
     static PROPS_APP_ID = process.env.PODIO_PROPERTIES_APP_ID;
@@ -440,15 +445,19 @@ export class PodioSyncService {
 
             if (items.length) await this.ensureMessagePlatforms();
 
-            let ingestedCount = 0;
+            let ingestedCount = 0; const failed = [];
             for (const it of items) {
                 try {
                     await this.ingestFeedItem(it, token);
                     ingestedCount++;
                 } catch (rowErr) {
                     console.warn(`[PodioSync] Warn on Feeds item ${it.item_id}:`, rowErr.message);
+                    failed.push({ itemId: it.item_id, title: String(it.title || '').slice(0, 120), at: it.created_on || null, error: String(rowErr.message).slice(0, 300) });
                 }
             }
+            await pool.query(`INSERT INTO ops.kv_store (key, value, updated_at) VALUES ('podio-feeds:last-sync', $1::jsonb, now())
+                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+                [JSON.stringify({ at: new Date().toISOString(), full, read: items.length, saved: ingestedCount, failed: failed.slice(0, 50) })]).catch(() => {});
 
             if (items.length && ingestedCount === 0) throw new Error('No Podio items could be saved.');
             console.log(`[PodioSync] Successfully synced ${ingestedCount} communications from Podio Feeds into PostgreSQL!`);
@@ -480,12 +489,15 @@ export class PodioSyncService {
         const isInbound = String(modeText).toLowerCase() === 'inbound';
 
         const typeObj = fMap['Type'];
-        const typeText = (typeof typeObj === 'object' ? typeObj?.text : typeObj) || 'Text Message';
+        const looksLikeEmail = Boolean(fMap['Email Subject'] || fMap['Email Body'] || fMap['From Email'] || fMap['To Email']);
+        const rawType = String((typeof typeObj === 'object' ? typeObj?.text : typeObj) || '').replace(/e-mail/i, 'Email');
+        const typeText = rawType || (looksLikeEmail ? 'Email' : 'Text Message');
 
         const statusObj = fMap['Status'];
         const statusText = (typeof statusObj === 'object' ? statusObj?.text : statusObj) || 'Unknown';
 
         let callerName = fMap['Caller Name'] || it.title || 'Unknown contact';
+        const teamSender = String(it.created_by?.name || '').trim() || (typeof fMap['From Email'] === 'string' && !isInboundMode(fMap) ? fMap['From Email'] : '') || 'Podio user';
         const contactPhone = fMap[isInbound ? 'From Phone' : 'To Phone'];
         const contactEmail = fMap[isInbound ? 'From Email' : 'To Email'];
         // Podio fills the phone boxes of a logged email with our own line, not the sender's number, so an email never supplies a phone.
@@ -585,13 +597,14 @@ export class PodioSyncService {
             INSERT INTO core.conversation_desk_messages
             (id, thread_id, sender_type, sender_name, content, sent_at, created_at, links, attachments)
             VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)
-            ON CONFLICT (id) DO UPDATE SET content = EXCLUDED.content, links = EXCLUDED.links, attachments = EXCLUDED.attachments
+            ON CONFLICT (id) DO UPDATE SET content = EXCLUDED.content, links = EXCLUDED.links, attachments = EXCLUDED.attachments,
+                sender_name = CASE WHEN core.conversation_desk_messages.sender_name = 'Podio user' THEN EXCLUDED.sender_name ELSE core.conversation_desk_messages.sender_name END
             RETURNING (xmax = 0) AS created
         `, [
             msgId,
             threadId,
             isInbound ? 'lead' : 'agent',
-            isInbound ? callerName : 'Podio user',
+            isInbound ? callerName : teamSender,
             content,
             itemDate,
             links.length ? JSON.stringify(links) : null,

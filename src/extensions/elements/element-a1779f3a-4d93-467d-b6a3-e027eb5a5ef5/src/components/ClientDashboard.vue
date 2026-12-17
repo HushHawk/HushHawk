@@ -156,7 +156,7 @@
           <button v-for="m in recentMsgs" :key="m.id" :class="{ fresh: m.unread }" @click="go('/communications?thread=' + encodeURIComponent(m.threadId))">
             <HhIcon :name="{ Email: 'mail', Text: 'message', Call: 'phone' }[m.kind] || 'mail'" />
             <span><b>{{ m.contact }}</b><small>{{ m.incoming ? 'Received' : 'Sent' }} · {{ m.text || m.kind }}</small></span>
-            <em>{{ ago(m.at) }}<i v-if="m.files">{{ m.files }} file{{ m.files === 1 ? '' : 's' }}</i></em>
+            <em :title="ago(m.at)">{{ fullWhen(m.at) }}<i v-if="m.files">{{ m.files }} file{{ m.files === 1 ? '' : 's' }}</i></em>
           </button>
         </div>
         <div v-else class="cx-empty">{{ loaded ? 'No messages yet.' : 'Loading…' }}</div>
@@ -167,7 +167,7 @@
           <button v-for="l in newestLeads" :key="l.id" @click="go('/seller-leads?lead=' + encodeURIComponent(l.id))">
             <HhIcon :name="srcIcon(l.source)" />
             <span><b>{{ l.owner }}</b><small>{{ shortSrc(l.source) }}<template v-if="l.lead && l.lead !== '—'"> · {{ l.lead }}</template></small></span>
-            <em>{{ ago(l.createdAt) }}<i>{{ stageName(l.status) }}</i></em>
+            <em :title="ago(l.createdAt)">{{ fullWhen(l.createdAt) }}<i>{{ stageName(l.status) }}</i></em>
           </button>
         </div>
         <div v-else class="cx-empty">{{ loaded ? 'No seller leads yet.' : 'Loading…' }}</div>
@@ -180,6 +180,7 @@
 <script>
 import { onLive } from '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/live.js';
 import { dial } from '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/dial.js';
+import { when } from '@/_front/helpers/when.js';
 const EMPTY = { kpis: {}, work: { counts: {}, rows: [] }, deals: { counts: {}, rows: [] }, messages: { email: {}, text: {}, calls: {}, total: 0 }, liveData: { total: 0, byPillar: [], feed: [] }, radar: { rows: [], total: 0 } };
 export default {
   name: 'ClientDashboard',
@@ -264,6 +265,7 @@ export default {
       } catch (e) { this.refreshNote = e.message; }
       await this.load(true); this.refreshing = false;
     },
+    fullWhen(v) { return v ? when(v) : ''; },
     ago(v) {
       const at = new Date(v).getTime(); if (!v || Number.isNaN(at)) return '';
       const s = Math.max(0, Math.round((this.now - at) / 1000));
