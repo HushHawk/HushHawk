@@ -3552,19 +3552,54 @@ apiRouter.delete('/contracts/:id', async (req, res) => {
 
 // Sends the deal packet to cash buyers. Each buyer passes the compliance gate and the email transport individually;
 // the response reports exactly who was sent, blocked or failed, and nothing is logged as sent unless it was.
+// Whether a blast can go out at all, so the page can say so before anyone presses Send.
+apiRouter.get('/dispositions/blast/ready', (req, res) => {
+    const email = CarrierDispatchService.getCarrierStatus().email;
+    const podio = podioDelivers();
+    res.json({ ready: Boolean(email.configured || podio), via: email.configured ? email.provider : podio ? 'Podio Feeds' : '' });
+});
+
+const DISPO_SETTINGS_KEY = 'dispositions:settings';
+apiRouter.get('/dispositions/settings', async (req, res) => {
+    try {
+        const { rows: [r] } = await pool.query('SELECT value FROM ops.kv_store WHERE key = $1', [DISPO_SETTINGS_KEY]);
+        res.json({ settings: r ? r.value : {} });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+apiRouter.put('/dispositions/settings', async (req, res) => {
+    try {
+        const b = req.body || {}, text = (v, n) => String(v ?? '').slice(0, n);
+        const settings = {
+            defaultFee: Math.max(0, Number(b.defaultFee) || 0),
+            blastScope: b.blastScope === 'all' ? 'all' : 'matched',
+            onlyPof: b.onlyPof === true || b.onlyPof === 'true',
+            closeDays: [7, 14, 21, 30, 45].includes(Number(b.closeDays)) ? Number(b.closeDays) : '',
+            blastSubject: text(b.blastSubject, 200), blastMessage: text(b.blastMessage, 4000)
+        };
+        await pool.query(`INSERT INTO ops.kv_store (key, value, updated_at) VALUES ($1, $2::jsonb, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [DISPO_SETTINGS_KEY, JSON.stringify(settings)]);
+        await audit(pool, { actor: actorName(req), action: 'DISPOSITION_SETTINGS_SAVED', entityType: 'SETTINGS', entityId: crypto.randomUUID(), diff: settings });
+        res.json({ ok: true, settings });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 apiRouter.post('/dispositions/blast', async (req, res) => {
     try {
         const { address, fee, price, message, buyerIds } = req.body || {};
+        const customSubject = String(req.body?.subject || '').trim().slice(0, 200);
         if (!address || !String(address).trim()) return res.status(400).json({ error: 'The property address is required.' });
         const { rows: buyers } = await pool.query(
             `SELECT * FROM crm.cash_buyers WHERE email IS NOT NULL AND email <> '' AND ($1::text[] IS NULL OR id = ANY($1)) ORDER BY created_at LIMIT 200`,
             [Array.isArray(buyerIds) && buyerIds.length ? buyerIds : null]);
         if (!buyers.length) return res.status(400).json({ error: 'No cash buyers with an email address were found.' });
 
-        const lines = [`New off-market opportunity: ${address}`];
-        if (Number(price) > 0) lines.push(`Price: $${Number(price).toLocaleString('en-US')}`);
-        if (Number(fee) > 0) lines.push(`Assignment fee: $${Number(fee).toLocaleString('en-US')}`);
-        if (message) lines.push('', String(message));
+        const lines = customSubject && message ? [] : [`New off-market opportunity: ${address}`];
+        if (lines.length && Number(price) > 0) lines.push(`Price: $${Number(price).toLocaleString('en-US')}`);
+        if (lines.length && Number(fee) > 0) lines.push(`Assignment fee: $${Number(fee).toLocaleString('en-US')}`);
+        if (message) { if (lines.length) lines.push(''); lines.push(String(message).slice(0, 8000)); }
         const text = lines.join('\n');
 
         const results = [];
@@ -3574,7 +3609,7 @@ apiRouter.post('/dispositions/blast', async (req, res) => {
                 results.push({ buyerId: buyer.id, email: buyer.email, outcome: 'BLOCKED', reason: gate.checks.find(c => !c.passed)?.reason });
                 continue;
             }
-            const sent = await DeliveryService.email({ to: buyer.email, subject: `Off-market deal: ${address}`, text, leadName: buyer.company || buyer.full_name, propertyAddress: address });
+            const sent = await DeliveryService.email({ to: buyer.email, subject: customSubject || `Off-market deal: ${address}`, text, leadName: buyer.company || buyer.full_name, propertyAddress: address });
             if (!sent.success) {
                 results.push({ buyerId: buyer.id, email: buyer.email, outcome: 'FAILED', reason: sent.error });
                 continue;
@@ -3586,7 +3621,9 @@ apiRouter.post('/dispositions/blast', async (req, res) => {
         }
         const sentCount = results.filter(r => r.outcome === 'SENT').length;
         await audit(pool, { actor: actorName(req), action: 'DISPOSITION_BLAST', entityType: 'DISPOSITION', entityId: crypto.randomUUID(), diff: { address, attempted: buyers.length, sent: sentCount } });
-        res.status(sentCount ? 200 : 502).json({ success: sentCount > 0, attempted: buyers.length, sent: sentCount, results, dispatchedAt: new Date().toISOString() });
+        const firstWhy = results.find(r => r.outcome !== 'SENT')?.reason;
+        res.status(sentCount ? 200 : 502).json({ success: sentCount > 0, attempted: buyers.length, sent: sentCount, results, dispatchedAt: new Date().toISOString(),
+            ...(sentCount ? {} : { error: 'No email was sent. ' + (firstWhy || 'Check the email setup.') }) });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
