@@ -65,6 +65,8 @@ jobs:
             echo "::error::EC2_SSH_KEY is not a readable private key. Paste the whole private key file (.pem), from the -----BEGIN line to the -----END line, not the .pub file, and with no passphrase."
             exit 1
           fi
+          # The fingerprint is not secret. Compare it with `ssh-keygen -lf ~/.ssh/authorized_keys` on the server.
+          echo "Deploy key fingerprint: $(ssh-keygen -lf ~/.ssh/deploy_key | awk '{print $2, $NF}')"
           printf '%s\n' "$EC2_SSH_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
 
@@ -74,6 +76,7 @@ jobs:
           EC2_USER: ${{ secrets.EC2_USER }}
           DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
+          EC2_USER="$(printf '%s' "$EC2_USER" | tr -d '[:space:]')"; EC2_HOST="$(printf '%s' "$EC2_HOST" | tr -d '[:space:]')"
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 \
             "$EC2_USER@$EC2_HOST" "DEPLOY_SHA=$DEPLOY_SHA bash -s" <<'REMOTE'
           set -euo pipefail
@@ -89,6 +92,7 @@ jobs:
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USER: ${{ secrets.EC2_USER }}
         run: |
+          EC2_USER="$(printf '%s' "$EC2_USER" | tr -d '[:space:]')"; EC2_HOST="$(printf '%s' "$EC2_HOST" | tr -d '[:space:]')"
           for i in 1 2 3 4 5 6; do
             if ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes "$EC2_USER@$EC2_HOST" \
                  "curl -fsS http://localhost:3001/api/v1/health" | grep -q '"status":"ONLINE"'; then
