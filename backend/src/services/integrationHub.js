@@ -133,11 +133,12 @@ export const ESign = {
 // --------------------------------------------------------------------------
 let textract = null;
 export const Ocr = {
-    configured: () => env('TEXTRACT_ENABLED') === 'true' && !missing('AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY').length,
+    configured: () => env('TEXTRACT_ENABLED') === 'true' && (env('AWS_USE_INSTANCE_ROLE') === 'true' || !missing('AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY').length),
     provider: 'AWS Textract',
     client() {
         if (env('TEXTRACT_ENABLED') !== 'true') throw new HttpError(503, 'Scan & OCR is not connected yet. Set TEXTRACT_ENABLED=true on the server (the AWS user also needs the textract:DetectDocumentText permission).');
-        requireEnv('Scan & OCR (AWS Textract)', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY');
+        // With AWS_USE_INSTANCE_ROLE=true the AWS SDK uses the EC2 instance's IAM role instead of access keys.
+        if (env('AWS_USE_INSTANCE_ROLE') !== 'true') requireEnv('Scan & OCR (AWS Textract)', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY');
         textract ||= new TextractClient({ region: env('TEXTRACT_REGION') || env('AWS_REGION') || 'us-east-1' });
         return textract;
     },
@@ -383,7 +384,7 @@ export function integrationCapabilities() {
     const ai = Boolean(env('GEMINI_API_KEY') || env('OPENAI_API_KEY'));
     return {
         esign: { configured: ESign.configured(), provider: ESign.provider, testMode: env('DROPBOX_SIGN_TEST_MODE') !== 'false', missing: missing('DROPBOX_SIGN_API_KEY') },
-        ocr: { configured: Ocr.configured(), provider: Ocr.provider, missing: env('TEXTRACT_ENABLED') === 'true' ? missing('AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY') : ['TEXTRACT_ENABLED'] },
+        ocr: { configured: Ocr.configured(), provider: Ocr.provider, missing: env('TEXTRACT_ENABLED') === 'true' ? (env('AWS_USE_INSTANCE_ROLE') === 'true' ? [] : missing('AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY')) : ['TEXTRACT_ENABLED'] },
         zoom: { configured: Zoom.configured(), provider: Zoom.provider, missing: missing(...ZOOM_VARS) },
         ai: { configured: ai, provider: env('GEMINI_API_KEY') ? 'Google Gemini' : (env('OPENAI_API_KEY') ? 'OpenAI' : null), missing: ai ? [] : ['GEMINI_API_KEY or OPENAI_API_KEY'] },
         google: { configured: CalendarSync.configured('google'), missing: missing(...CAL.google.vars) },
