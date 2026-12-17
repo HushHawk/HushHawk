@@ -4,7 +4,12 @@
       <span class="co-db"><HhIcon name="database" /></span>
       <div class="co-title-text"><h1>County Data Operations</h1><p>Florida Statewide County-Data Collection &amp; Source-Management Control Center</p></div>
       <div class="co-divider"></div>
-      <div class="co-fl"><HhIcon name="map" /> FLORIDA<br>STATEWIDE</div>
+      <label class="co-fl co-flpick" title="Pick a county to focus this page on it"><HhIcon name="map" />
+        <select v-model="countyPick" aria-label="County">
+          <option value="">FLORIDA STATEWIDE</option>
+          <optgroup v-if="(d.registry || []).length" label="Set-up counties"><option v-for="c in d.registry" :key="c.code" :value="c.code">{{ c.name.toUpperCase() }} ({{ num(c.records) }})</option></optgroup>
+          <optgroup label="All Florida counties"><option v-for="c in everyCounty.filter(x => x.missing)" :key="c.code" :value="c.code">{{ c.name.toUpperCase() }}</option></optgroup>
+        </select></label>
       <ul class="co-checks">
         <li><span class="cx-gold"><HhIcon name="check" /></span> Collects county records from official &amp; approved sources</li>
         <li><span class="cx-gold"><HhIcon name="check" /></span> Syncs, organizes, and validates data in one place</li>
@@ -13,12 +18,23 @@
     </div>
 
     <div class="co-kpis">
-      <div class="cx-panel co-kpi"><span><HhIcon name="map" /></span><div><b>{{ k.counties ?? '—' }}</b><small>Florida Counties</small><em>({{ k.activeCounties ?? 0 }} with records)</em></div></div>
-      <div class="cx-panel co-kpi"><span><HhIcon name="library" /></span><div><b>{{ priority.length }}</b><small>Priority Counties</small><em>({{ priority.map(c => c.name.replace(' County', '')).join(', ') || '—' }})</em></div></div>
-      <div class="cx-panel co-kpi"><span><HhIcon name="database" /></span><div><b>{{ num(k.records) }}</b><small>Total Records Pulled</small><em class="cx-up"><HhIcon name="trendingUp" :size="12" /> +{{ num(k.added7) }} (7 Days)</em></div></div>
-      <div class="cx-panel co-kpi"><span><HhIcon name="refresh" /></span><div><b>{{ num(k.updated7) }}</b><small>Updated Records</small><em>(7 Days)</em></div></div>
-      <div class="cx-panel co-kpi"><span><HhIcon name="calendar" /></span><div><b>{{ k.lastScan ? date(k.lastScan) : '—' }}</b><small>Last Full Sync</small><em>{{ k.lastScan ? time(k.lastScan) : 'not run yet' }}</em></div></div>
-      <div class="cx-panel co-kpi"><span><HhIcon name="activity" /></span><div><b>{{ k.sourceHealth != null ? k.sourceHealth + '%' : '—' }}</b><small>Source Health</small><em>(Across All Counties)</em></div></div>
+      <button type="button" class="cx-panel co-kpi" title="Show all 67 counties in the County Registry" @click="showRegistry('all')"><span><HhIcon name="map" /></span><div><b>{{ k.counties ?? '—' }}</b><small>Florida Counties</small><em>({{ k.activeCounties ?? 0 }} with records)</em></div></button>
+      <button type="button" class="cx-panel co-kpi" title="Show the priority counties in the County Registry" @click="showRegistry('priority')"><span><HhIcon name="library" /></span><div><b>{{ priority.length }}</b><small>Priority Counties</small><em>({{ priority.map(c => c.name.replace(' County', '')).join(', ') || '—' }})</em></div></button>
+      <button type="button" class="cx-panel co-kpi" title="List the records" @click="openRecords('all')"><span><HhIcon name="database" /></span><div><b>{{ num(k.records) }}</b><small>Total Records Pulled</small><em class="cx-up"><HhIcon name="trendingUp" :size="12" /> +{{ num(k.added7) }} (7 Days)</em></div></button>
+      <button type="button" class="cx-panel co-kpi" title="List the records updated in the last 7 days" @click="openRecords('updated')"><span><HhIcon name="refresh" /></span><div><b>{{ num(k.updated7) }}</b><small>Updated Records</small><em>(7 Days)</em></div></button>
+      <button type="button" class="cx-panel co-kpi" title="Show the last scan's results" @click="showHealth"><span><HhIcon name="calendar" /></span><div><b>{{ k.lastScan ? date(k.lastScan) : '—' }}</b><small>Last Full Sync</small><em>{{ k.lastScan ? time(k.lastScan) : 'not run yet' }}</em></div></button>
+      <button type="button" class="cx-panel co-kpi" title="Show source health by county" @click="showHealth"><span><HhIcon name="activity" /></span><div><b>{{ k.sourceHealth != null ? k.sourceHealth + '%' : '—' }}</b><small>Source Health</small><em>(Across All Counties)</em></div></button>
+    </div>
+
+    <div v-if="recs" class="co-modal" @click.self="recs = null">
+      <div class="cx-panel co-recs">
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="database" /></span><div><h3>{{ recs.title }} ({{ recRows.length.toLocaleString() }})</h3><p class="cx-muted">{{ countyPick ? 'In ' + countyName(countyPick) : 'All counties' }}. Click a record to open it.</p></div><div class="cx-head-right"><button class="cx-btn sm" @click="recs = null"><HhIcon name="x" /></button></div></div>
+        <input v-model="recQ" class="cx-input" placeholder="Search address, parcel or city" />
+        <div class="cx-table-wrap co-recscroll"><table class="cx-table"><thead><tr><th>Address</th><th>County</th><th>Parcel</th><th>Signals</th><th>{{ recs.kind === 'updated' ? 'Updated' : 'Added' }}</th></tr></thead>
+          <tbody><tr v-for="p in recRows.slice(0, 300)" :key="p.property_id" class="co-link" @click="go('/properties?id=' + p.property_id)"><td><b>{{ p.address_line1 || p.crownKey }}</b><small class="co-cities">{{ [p.city, p.postal_code].filter(Boolean).join(', ') }}</small></td><td>{{ p.county_name || p.county_code }}</td><td>{{ p.parcel_raw }}</td><td>{{ p.events_count || 0 }}</td><td>{{ date(recs.kind === 'updated' ? p.updated_at : p.created_at) }}</td></tr>
+            <tr v-if="!recRows.length"><td colspan="5" class="cx-muted">{{ recs.loading ? 'Loading…' : 'No records here.' }}</td></tr></tbody></table></div>
+        <p v-if="recRows.length > 300" class="cx-muted">Showing the first 300. Search to narrow the list.</p>
+      </div>
     </div>
 
     <CountyLeadFinder />
@@ -30,7 +46,7 @@
             <div class="cx-head"><span class="cx-ico"><HhIcon name="star" /></span><div><h3>Priority Counties <small class="cx-muted">(Primary Focus)</small></h3></div></div>
             <ul class="co-prio">
               <li v-for="(c, i) in priority" :key="c.code" :class="{ on: i === 0 }"><span><HhIcon name="mapPin" /></span><b>{{ c.name }}</b><em>{{ i === 0 ? 'Primary' : 'Priority' }}</em></li>
-              <li v-if="!priority.length" class="cx-muted">No priority county yet. Star one in the County Registry below.</li>
+              <li v-if="!priority.length" class="cx-muted co-prio-empty">No priority county yet. Star one in the County Registry below.</li>
             </ul>
           </div>
           <div class="cx-panel co-map">
@@ -54,10 +70,11 @@
           <div class="cx-head"><span class="cx-ico"><HhIcon name="settings" /></span><div><h3>Scan Controls <small class="cx-muted">— Collect, Sync &amp; Update County Data</small></h3></div></div>
           <div class="co-scan-row">
             <button class="cx-btn gold co-run" :disabled="scanning" @click="runScan"><HhIcon name="play" /> {{ scanning ? 'Scanning…' : 'Run County Scan' }}</button>
-            <label class="cx-field">Scan Scope<select class="cx-input co-white"><option>All registered counties</option></select></label>
-            <label class="cx-field">Record Sources<select class="cx-input co-white"><option>County property roll (FL DOR)</option></select></label>
-            <label class="cx-field">Data Type<select class="cx-input co-white"><option>Owner, value &amp; absentee checks</option></select></label>
+            <label class="cx-field">Scan Scope<select v-model="scope" class="cx-input co-white"><option value="">All registered counties</option><option v-if="priority.length" value="priority">Priority counties only ({{ priority.length }})</option><option v-for="c in d.registry" :key="c.code" :value="c.code">{{ c.name }} ({{ num(c.records) }} records)</option></select></label>
+            <label class="cx-field">Record Sources<select v-model="source" class="cx-input co-white"><option value="">All sources</option><option v-for="sname in sourceNames" :key="sname" :value="sname">{{ sname }}</option></select></label>
+            <label class="cx-field">Data Type<select v-model="dataType" class="cx-input co-white"><option value="">All data types</option><option value="OWNER">Owner, value &amp; absentee checks</option><option v-for="p in pillarList" :key="p.code" :value="p.code">{{ p.name }}</option></select></label>
           </div>
+          <p class="co-scope cx-muted">{{ scopeNote }}</p>
           <p v-if="scanNote" class="co-note">{{ scanNote }}</p>
         </div>
       </div>
@@ -73,7 +90,7 @@
 
     <div class="cx-row co-bottom">
       <div class="cx-panel light co-registry">
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="users" /></span><div><h3>County Registry <small class="cx-muted">— Records by County &amp; Scan Status ({{ d.registry.length }} of 67 set up)</small></h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="all67 = !all67">{{ all67 ? 'Show set-up counties' : 'View All 67 Counties' }}</button><input v-model="q" class="cx-input co-white" placeholder="Search county by name..." /></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="users" /></span><div><h3>County Registry <small class="cx-muted">— Records by County &amp; Scan Status ({{ d.registry.length }} of 67 set up)</small></h3></div><div class="cx-head-right"><button v-if="onlyPriority || countyPick" class="cx-btn sm" @click="onlyPriority = false; countyPick = ''">Show every county</button><button class="cx-btn sm" @click="all67 = !all67">{{ all67 ? 'Show set-up counties' : 'View All 67 Counties' }}</button><input v-model="q" class="cx-input co-white" placeholder="Search county by name..." /></div></div>
         <div class="cx-table-wrap co-scroll" tabindex="0" aria-label="County registry, scroll to see every county"><table class="cx-table light co-table">
           <thead><tr><th>#</th><th title="Star a county to make it a priority county">Priority</th><th>County</th><th>Status</th><th>Total Records</th><th v-for="c in shortCats" :key="c.key">{{ c.short }}</th><th>Last Scan</th><th>Last Updated</th></tr></thead>
           <tbody><tr v-for="(c, i) in rows" :key="c.code" :class="{ 'co-focus': isFocus(c) }"><td>{{ i + 1 }}</td>
@@ -127,12 +144,23 @@ import { FL_COUNTIES, FL_VIEWBOX } from './flCounties.js';
 // Every Florida county, so the registry shows what is not set up yet.
 const FLORIDA = 'Alachua,Baker,Bay,Bradford,Brevard,Broward,Calhoun,Charlotte,Citrus,Clay,Collier,Columbia,DeSoto,Dixie,Duval,Escambia,Flagler,Franklin,Gadsden,Gilchrist,Glades,Gulf,Hamilton,Hardee,Hendry,Hernando,Highlands,Hillsborough,Holmes,Indian River,Jackson,Jefferson,Lafayette,Lake,Lee,Leon,Levy,Liberty,Madison,Manatee,Marion,Martin,Miami-Dade,Monroe,Nassau,Okaloosa,Okeechobee,Orange,Osceola,Palm Beach,Pasco,Pinellas,Polk,Putnam,St. Johns,St. Lucie,Santa Rosa,Sarasota,Seminole,Sumter,Suwannee,Taylor,Union,Volusia,Wakulla,Walton,Washington'.split(',');
 const plain = countyKey;
+// Every pillar (ref.pillars) and where its records come from. The county roll scan reads the roll; the rest arrive through their own sources.
+const PILLARS = [['FC', 'Foreclosure', 'Clerk of Court – foreclosure filings'], ['PFC', 'Pre-Foreclosure Notice', 'Clerk of Court – lis pendens'], ['REO', 'Lender-Owned Property', 'Official records – deeds'], ['SHORT', 'Short-Sale Opportunity', 'MLS / listings'],
+  ['TAX', 'Tax Delinquency', 'Tax collector'], ['TCERT', 'Tax Certificate', 'Tax collector'], ['TDEED', 'Tax Deed Application', 'Clerk of Court – tax deeds'], ['PRB', 'Probate / Decedent', 'Probate court'], ['ESTATE', 'Intestate Estate', 'Probate court'], ['INH', 'Inherited Property', 'Probate court'],
+  ['DIV', 'Divorce / Domestic', 'Family court'], ['BANKR', 'Bankruptcy Case', 'Federal bankruptcy court'], ['EVI', 'Eviction', 'County court – evictions'], ['EVICT', 'Eviction Action', 'County court – evictions'], ['LANDLORD', 'Landlord Considering Sale', 'Owner outreach'],
+  ['CODE', 'Code Violation', 'Code enforcement'], ['ZONING', 'Zoning Violation', 'Code enforcement'], ['UNSAFE', 'Unsafe Structure', 'Code enforcement'], ['DEMO', 'Demolition Order', 'Code enforcement'], ['CONDEMN', 'Condemnation Notice', 'Code enforcement'], ['INSPECT', 'Failed Inspection', 'Building department'], ['ROOF', 'Dangerous Roof', 'Building department'], ['FIRE', 'Fire Damage', 'Fire department reports'], ['PROPDAM', 'Property Damage', 'Building department'], ['REPAIR', 'Repair Needs', 'Field / driving for dollars'],
+  ['ML', 'Municipal Lien', 'Official records – liens'], ['MECH', 'Mechanic Lien', 'Official records – liens'], ['HOA', 'HOA / COA Lien', 'Official records – liens'], ['COMLIEN', 'Other Recorded Nonmortgage Lien', 'Official records – liens'], ['UTIL', 'Utility Shutoff', 'Utility shutoff lists'],
+  ['VAC', 'Vacancy / Abandonment', 'USPS vacancy / field'], ['ABAND', 'Abandoned Vehicle/Junk', 'Code enforcement'], ['SQUAT', 'Squatter / Trespass', 'Sheriff reports'], ['STR', 'STR Non-Compliance', 'Code enforcement'],
+  ['ABS', 'Absentee Owner', 'County property roll (FL DOR)'], ['OOS', 'Out of State Owner', 'County property roll (FL DOR)'], ['EQH', 'Estimated High Equity', 'County property roll (FL DOR)'], ['EQLOW', 'Estimated Low Equity', 'County property roll (FL DOR)'],
+  ['FSBO', 'For Sale By Owner', 'MLS / listings'], ['EXPL', 'Expired Listing', 'MLS / listings'], ['DOM', 'Extended Days on Market', 'MLS / listings'], ['PRICE', 'Price Reduction', 'MLS / listings']].map(([code, name, source]) => ({ code, name, source }));
+const ROLL = 'County property roll (FL DOR)';
 const SHORT = { FC: 'Foreclosure', PRB: 'Probate', TAX: 'Tax Delinq.', CODE: 'Code/Muni.', PERMIT: 'Permits', OWN: 'Ownership', EVI: 'Evictions', VAC: 'Vacant', DIV: 'Divorce', INH: 'Inherited' };
 export default {
   name: 'CountyOpsView',
   components: { CountyLeadFinder },
   data() {
     return { d: { kpis: {}, categories: [], registry: [], totalSignals: 0, lastScan: null }, error: '', q: '', all67: false, savingFocus: false, focusNote: '', scanning: false, scanNote: '',
+      countyPick: '', onlyPriority: false, scope: '', source: '', dataType: '', recs: null, recQ: '', props: null,
       catIcon: { FC: 'home', PRB: 'landmark', TAX: 'coins', CODE: 'building', PERMIT: 'clipboard', OWN: 'refresh', EVI: 'scale', VAC: 'houseAlert', DIV: 'users', INH: 'sprout' } };
   },
   computed: {
@@ -147,9 +175,25 @@ export default {
       return FL_COUNTIES.map(f => { const r = reg.get(plain(f.name)); const state = r ? (r.records > 0 ? 'on' : 'reg') : 'off';
         return { ...f, state, label: r ? (r.records > 0 ? this.num(r.records) + (r.records === 1 ? ' record' : ' records') : 'set up, no records yet') : 'not set up' }; });
     },
+    pillarList: () => PILLARS,
+    sourceNames: () => [ROLL, ...new Set(PILLARS.map(p => p.source).filter(x => x !== ROLL))],
+    scopeCodes() { if (this.scope === 'priority') return this.priority.map(c => c.code); return this.scope ? [this.scope] : []; },
+    scopeNote() {
+      const where = this.scope === 'priority' ? 'the priority counties' : this.scope ? this.countyName(this.scope) : 'every registered county';
+      const p = PILLARS.find(x => x.code === this.dataType), src = this.source || (p && p.source) || '';
+      if (src && src !== ROLL) return `Run County Scan reads the county property roll for ${where}. ${p ? p.name : 'These'} records come from ${src}; they are added through County Lead Finder or a records import, not by this scan.`;
+      return `Run County Scan checks ${where} on the county property roll: owner of record, mailing address, value, absentee and out-of-state owners.`;
+    },
+    recRows() {
+      if (!this.recs || !this.props) return [];
+      const q = this.recQ.trim().toLowerCase(), weekAgo = Date.now() - 7 * 864e5, code = this.countyPick;
+      return this.props.filter(p => (!code || p.county_code === code) && (this.recs.kind !== 'updated' || new Date(p.updated_at).getTime() >= weekAgo)
+        && (!q || [p.address_line1, p.city, p.parcel_raw, p.postal_code].join(' ').toLowerCase().includes(q)))
+        .sort((a, b) => new Date(this.recs.kind === 'updated' ? b.updated_at : b.created_at) - new Date(this.recs.kind === 'updated' ? a.updated_at : a.created_at));
+    },
     shortCats() { return Object.entries(SHORT).map(([key, short]) => ({ key, short })); },
     everyCounty() { const have = new Set((this.d.registry || []).map(c => plain(c.name))); return [...(this.d.registry || []), ...FLORIDA.filter(n => !have.has(plain(n))).map(n => ({ code: 'x-' + n, name: n + ' County', records: 0, pillars: {}, missing: true }))]; },
-    rows() { const q = this.q.trim().toLowerCase(); return (this.all67 || q ? this.everyCounty : this.d.registry || []).filter(c => !q || c.name.toLowerCase().includes(q)); },
+    rows() { const q = this.q.trim().toLowerCase(), pick = this.countyPick; return (this.all67 || q || (pick && pick.startsWith('x-')) ? this.everyCounty : this.d.registry || []).filter(c => (!q || c.name.toLowerCase().includes(q)) && (!this.onlyPriority || this.isFocus(c)) && (!pick || c.code === pick)); },
     queue() {
       const s = this.scanning;
       return [
@@ -160,19 +204,29 @@ export default {
       ];
     }
   },
-  watch: { q() { this.scrollTop(); }, all67() { this.scrollTop(); } },
+  watch: { q() { this.scrollTop(); }, all67() { this.scrollTop(); }, countyPick(v) { if (v && !v.startsWith('x-')) this.scope = v; else if (!v) this.scope = ''; this.scrollTop(); } },
   mounted() { this.load(); },
   methods: {
     async load() { try { const r = await fetch('/api/v1/county-data/overview'); const j = await r.json(); if (!r.ok) throw new Error(j.error); this.d = j; } catch (e) { this.error = 'County data could not be loaded: ' + e.message; } },
     async runScan() {
-      if (!window.confirm('Run the county roll check now for every registered property? It can take a few minutes.')) return;
+      const codes = this.scopeCodes, where = this.scope === 'priority' ? 'the priority counties' : this.scope ? this.countyName(this.scope) : 'every registered county';
+      if (this.scope === 'priority' && !codes.length) { this.scanNote = 'Star a priority county first.'; return; }
+      if (!window.confirm(`Run the county roll check now for ${where}? It reads public county records only and sends nothing to anyone. It can take a few minutes.`)) return;
       this.scanning = true; this.scanNote = '';
-      try { const r = await fetch('/api/v1/county-data/scan', { method: 'POST' }); const j = await r.json(); if (!r.ok) throw new Error(j.error); this.scanNote = `Checked ${j.checked}, new signals ${j.eventsCreated}, resolved ${j.eventsResolved}, not on roll ${j.notOnRoll}, failed ${j.failedCount}.`; await this.load(); }
+      try { const r = await fetch('/api/v1/county-data/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ counties: codes }) }); const j = await r.json(); if (!r.ok) throw new Error(j.error); this.scanNote = `Checked ${j.checked}, new signals ${j.eventsCreated}, resolved ${j.eventsResolved}, not on roll ${j.notOnRoll}, failed ${j.failedCount}.`; await this.load(); }
       catch (e) { this.scanNote = e.message; }
       this.scanning = false;
     },
     exportCsv() { downloadCsv(`county_registry_${new Date().toISOString().slice(0, 10)}.csv`, toCsv(['County', 'Code', 'Records', ...Object.values(SHORT), 'Last Scan'], this.rows.map(c => [c.name, c.code, c.records, ...Object.keys(SHORT).map(k => c.pillars[k]), c.last_scan || '']))); },
     go(path) { if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
+    countyName(code) { const c = this.everyCounty.find(x => x.code === code); return c ? c.name : code; },
+    reveal(sel) { this.$nextTick(() => { const el = this.$el && this.$el.querySelector && this.$el.querySelector(sel); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }); },
+    showRegistry(kind) { this.q = ''; if (kind === 'all') { this.all67 = true; this.onlyPriority = false; this.countyPick = ''; } else { this.onlyPriority = true; this.all67 = false; } this.reveal('.co-registry'); },
+    showHealth() { this.reveal('.co-health'); },
+    async openRecords(kind) {
+      this.recQ = ''; this.recs = { kind, title: kind === 'updated' ? 'Records updated in the last 7 days' : 'All records pulled', loading: !this.props };
+      if (!this.props) { try { const r = await fetch('/api/v1/properties?limit=2000'); const j = await r.json(); this.props = j.properties || []; } catch (e) { this.props = []; } if (this.recs) this.recs = { ...this.recs, loading: false }; }
+    },
     num(n) { return n == null ? '—' : Number(n).toLocaleString('en-US'); },
     scrollTop() { const el = this.$el && this.$el.querySelector && this.$el.querySelector('.co-scroll'); if (el) el.scrollTop = 0; },
     isFocus(c) { return (this.d.focus || []).includes(c.code); },
@@ -206,6 +260,12 @@ export default {
 .co-mid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
 .co-leftcol { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .co-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+.co-flpick { position: relative; display: flex; align-items: center; gap: 6px; cursor: pointer; } .co-flpick select { appearance: none; border: 0; background: transparent; color: #18130a; font: 800 15px 'Inter', Arial, sans-serif; cursor: pointer; max-width: 260px; padding-right: 18px; } .co-flpick::after { content: '▾'; position: absolute; right: 12px; pointer-events: none; }
+button.co-kpi { text-align: left; font: inherit; cursor: pointer; border: 1px solid var(--cx-line); } button.co-kpi:hover { border-color: #f1c75b; box-shadow: 0 0 14px -6px rgba(241, 199, 91, .6); }
+.co-prio li.co-prio-empty { display: block; white-space: normal; line-height: 1.4; }
+.co-scope { margin: 6px 0 0; font-size: 12px; }
+.co-modal { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(3, 10, 24, .65); }
+.co-recs { width: 900px; max-width: 95vw; max-height: 88vh; display: flex; flex-direction: column; gap: 10px; } .co-recscroll { overflow: auto; max-height: 60vh; } .co-link { cursor: pointer; } .co-link:hover td { background: rgba(241, 199, 91, .08); }
 .co-prio { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .co-prio li { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 8px; color: #fff; font-size: 14px; }
 .co-prio li.on { border: 1px solid #f1c75b; background: rgba(241, 199, 91, .12); }
