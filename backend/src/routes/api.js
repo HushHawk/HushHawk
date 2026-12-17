@@ -1653,6 +1653,72 @@ apiRouter.post('/leads/purge-test-batch', async (req, res) => {
     }
 });
 
+// Link a lead to a property already in the directory (or unlink it with propertyId null).
+apiRouter.patch('/leads/:id/property', async (req, res) => {
+    try {
+        const propertyId = req.body?.propertyId || null;
+        if (propertyId && !/^[0-9a-f-]{36}$/i.test(String(propertyId))) return res.status(400).json({ error: 'Pick a property from the list.' });
+        if (propertyId) {
+            const { rows: [p] } = await pool.query('SELECT 1 FROM core.properties WHERE property_id = $1', [propertyId]);
+            if (!p) return res.status(404).json({ error: 'That property is not in the directory.' });
+        }
+        const { rows: [before] } = await pool.query('SELECT property_id FROM core.leads WHERE lead_id = $1', [req.params.id]).catch(() => ({ rows: [] }));
+        if (!before) return res.status(404).json({ error: 'Lead not found.' });
+        await pool.query('UPDATE core.leads SET property_id = $2, updated_at = now() WHERE lead_id = $1', [req.params.id, propertyId]);
+        await audit(pool, { actor: actorName(req), action: 'LEAD_PROPERTY_LINKED', entityType: 'LEAD', entityId: req.params.id, diff: { from: before.property_id, to: propertyId } });
+        res.json({ ok: true, leadId: req.params.id, propertyId });
+    } catch (err) {
+        res.status(err.code === '22P02' ? 400 : 500).json({ error: err.message });
+    }
+});
+
+// Bulk actions from the Seller Leads page. Texts and emails are only queued in Outreach for review; nothing is sent from here.
+apiRouter.post('/seller-leads/bulk', async (req, res) => {
+    try {
+        const b = req.body || {};
+        const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(String))].filter(id => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 500) : [];
+        if (!ids.length) return res.status(400).json({ error: 'Select at least one lead.' });
+        const { rows: leads } = await pool.query(
+            `SELECT l.lead_id, l.property_id, pe.full_name, pe.primary_phone, pe.primary_email, p.address_line1
+             FROM core.leads l LEFT JOIN core.people pe USING (person_id) LEFT JOIN core.properties p USING (property_id) WHERE l.lead_id = ANY($1::uuid[])`, [ids]);
+        const actor = actorName(req), done = [], skipped = [];
+        if (b.action === 'stage') {
+            for (const l of leads) {
+                try { await CrmService.updateLeadStage({ leadId: l.lead_id, newStage: String(b.stage || ''), reason: b.reason || 'Bulk change', actor }); done.push(l.lead_id); }
+                catch (e) { if (e.status === 400 && !done.length && /Invalid stage|lost reason/i.test(e.message)) return res.status(400).json({ error: e.message }); skipped.push({ id: l.lead_id, why: e.message }); }
+            }
+        } else if (b.action === 'assign') {
+            const userId = b.userId || null;
+            if (userId) {
+                const { rows: [u] } = await pool.query('SELECT 1 FROM core.users WHERE user_id::text = $1', [String(userId)]);
+                if (!u) return res.status(404).json({ error: 'That team member was not found.' });
+            }
+            const { rows } = await pool.query('UPDATE core.leads SET assigned_user_id = $2, updated_at = now() WHERE lead_id = ANY($1::uuid[]) RETURNING lead_id', [leads.map(l => l.lead_id), userId]);
+            rows.forEach(r => done.push(r.lead_id));
+        } else if (b.action === 'text' || b.action === 'email') {
+            const isText = b.action === 'text', msg = String(isText ? b.message || '' : b.body || '').trim(), subject = String(b.subject || '').trim();
+            if (!msg) return res.status(400).json({ error: isText ? 'Write the text first.' : 'Write the email first.' });
+            if (!isText && !subject) return res.status(400).json({ error: 'Add a subject.' });
+            for (const l of leads) {
+                const to = isText ? l.primary_phone : l.primary_email;
+                if (!to) { skipped.push({ id: l.lead_id, why: isText ? 'no phone' : 'no email' }); continue; }
+                const name = l.full_name || '', first = name.split(/\s+/)[0] || 'there';
+                const fill = t => t.replace(/\{first_name\}/gi, first).replace(/\{name\}/gi, name || 'there').replace(/\{address\}/gi, l.address_line1 || 'your property');
+                const id = (isText ? 'txt-' : 'em-') + crypto.randomUUID();
+                if (isText) await pool.query(`INSERT INTO core.outreach_texts (id, contact_name, phone, property_address, property_id, recommended_template, status, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,'QUEUED',now(),now())`,
+                    [id, name, to, l.address_line1 || null, l.property_id || null, fill(msg).slice(0, 1000)]);
+                else await pool.query(`INSERT INTO core.outreach_emails (id, recipient_name, recipient_role, email, subject, property_address, property_id, body_snippet, status, created_at, updated_at) VALUES ($1,$2,'Seller',$3,$4,$5,$6,$7,'QUEUED',now(),now())`,
+                    [id, name, to, fill(subject).slice(0, 300), l.address_line1 || null, l.property_id || null, fill(msg).slice(0, 4000)]);
+                done.push(l.lead_id);
+            }
+        } else return res.status(400).json({ error: 'Pick a bulk action.' });
+        await audit(pool, { actor, action: 'SELLER_LEADS_BULK_' + String(b.action).toUpperCase(), entityType: 'LEAD', entityId: crypto.randomUUID(), diff: { count: done.length, skipped: skipped.length, stage: b.stage, userId: b.userId } });
+        res.json({ ok: true, action: b.action, done: done.length, skipped, queuedOnly: b.action === 'text' || b.action === 'email' });
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message });
+    }
+});
+
 apiRouter.patch('/leads/:id/kind', async (req, res) => {
     try {
         res.json(await LeadClassifierService.setKind({ leadId: req.params.id, kind: req.body?.kind, reason: req.body?.reason, actor: actorName(req) }));
@@ -3834,13 +3900,13 @@ apiRouter.post('/follow-ups', async (req, res) => {
         const seller = req.body.seller || req.body.name;
         const address = req.body.address || req.body.property_address;
         const { phone, cadenceStage, priority, notes, propertyId } = req.body || {};
-        if (!seller || !phone) return res.status(400).json({ error: 'A contact name and phone number are required.' });
+        if (!seller) return res.status(400).json({ error: 'A contact name is required.' });
         const due = followUpDate(req.body.dueDate);
         if (due === false) return res.status(400).json({ error: 'Enter the due date as MM/DD/YYYY.' });
         const { rows: [row] } = await pool.query(
             `INSERT INTO core.outreach_calls (id, contact_name, phone, property_address, property_id, cadence_stage, priority, notes, due_at, status, created_at)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING',NOW()) RETURNING *, ${FOLLOW_UP_DUE}`,
-            ['call-' + crypto.randomUUID(), seller, phone, address || null, propertyId || null, cadenceStage || null, ['High', 'Overdue', 'Normal'].includes(priority) ? priority : 'Normal', notes || null, due || null]);
+            ['call-' + crypto.randomUUID(), seller, phone || '', address || null, propertyId || null, cadenceStage || null, ['High', 'Overdue', 'Normal'].includes(priority) ? priority : 'Normal', notes || null, due || null]);
         await audit(pool, { actor: actorName(req), action: 'FOLLOW_UP_CREATED', entityType: 'FOLLOW_UP', entityId: crypto.randomUUID(), diff: { followUpId: row.id } });
         res.status(201).json(followUpDto(row));
     } catch (err) {
@@ -4538,7 +4604,7 @@ apiRouter.get('/communications/attachments/:fileId', async (req, res) => {
 });
 
 // One shared formatter: creating a new one per message cost about 70 ms per request.
-const deskTimeFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+const deskTimeFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'America/New_York' });
 
 apiRouter.get('/communications', async (req, res) => {
     try {
