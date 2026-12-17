@@ -37,10 +37,11 @@ export function rollFacts(row) {
 }
 
 export class CountyRollService {
-    static async refreshAll({ actor = 'County roll' } = {}) {
+    static async refreshAll({ actor = 'County roll', counties = null } = {}) {
+        const only = Array.isArray(counties) && counties.length ? counties.map(String) : null;
         const { rows: props } = await pool.query(
             `SELECT p.property_id, p.parcel_raw, c.county_code, c.county_name FROM core.properties p JOIN ref.counties c USING (county_id)
-             WHERE p.metadata->>'parcel_source' IS NOT NULL`);
+             WHERE p.metadata->>'parcel_source' IS NOT NULL AND ($1::text[] IS NULL OR c.county_code = ANY($1))`, [only]);
         const summary = { checked: 0, eventsCreated: 0, eventsResolved: 0, eventsReopened: 0, notOnRoll: 0, failed: [] };
         for (const prop of props) {
             try {

@@ -5,7 +5,7 @@
  */
 
 import crypto from 'crypto';
-import { closingSteps } from './closingSteps.js';
+import { closingSteps, reachedStage, stageGroupOf } from './closingSteps.js';
 import { pool } from '../store/pgClient.js';
 import { db } from '../store/database.js';
 
@@ -138,12 +138,18 @@ export class DealFunnelService {
      */
     static mapRow(row) {
         const base = { milestoneIndex: Number(row.milestone_index), buyer: row.buyer, titleAgency: row.title_agency, closingDate: row.closing_date, buyerPof: row.buyer_pof };
+        const stageIndex = reachedStage(base, row.history), group = stageGroupOf(stageIndex);
         return {
             steps: Object.fromEntries(closingSteps(base, row.history).milestones.map(s => [s.key, s.completed])),
+            // The stage every page shows: the saved stage, or further when the earnest money was ticked by hand.
+            stageIndex,
+            stage: group.name,
+            stageKey: group.key,
             id: row.id,
             code: row.code,
             milestoneIndex: Number(row.milestone_index),
             propertyId: row.property_id,
+            contractType: row.contract_type || null,
             address: row.address_line1 || row.address,
             city: row.city || '',
             state: row.state_code || row.state || '',
@@ -331,8 +337,8 @@ export class DealFunnelService {
             INSERT INTO crm.deal_funnel (
                 id, code, milestone_index, address, city, state, zip, county,
                 seller, phone, email, buyer, buy_price, arv, repairs, fee,
-                title_agency, file_number, closing_date, days_in_stage, source, notes, created_at, updated_at
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,0,$20,$21, now(), now())
+                title_agency, file_number, closing_date, days_in_stage, source, notes, property_id, contract_type, created_at, updated_at
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,0,$20,$21,$22,$23, now(), now())
             ON CONFLICT (id) DO UPDATE SET updated_at = crm.deal_funnel.updated_at
             RETURNING *
         `, [
@@ -341,7 +347,9 @@ export class DealFunnelService {
             String(dealData.seller).trim(), dealData.phone || null, dealData.email || null, dealData.buyer || null,
             num(dealData.buyPrice), num(dealData.arv), num(dealData.repairs), num(dealData.fee),
             dealData.titleAgency || null, dealData.fileNumber || null, dealData.closingDate || null,
-            dealData.source || null, dealData.notes || null
+            dealData.source || null, dealData.notes || null,
+            /^[0-9a-f-]{36}$/i.test(String(dealData.propertyId || '')) ? dealData.propertyId : null,
+            dealData.contractType ? String(dealData.contractType).slice(0, 60) : null
         ]);
         const saved = this.mapRow(res.rows[0]);
         await db.logAudit({ actor, action: 'DEAL_CREATED', entityType: 'DEAL', entityId: null, redactedDiff: { dealId, code } });

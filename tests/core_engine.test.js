@@ -1129,7 +1129,7 @@ test('contract milestones stay ticked until the deal moves, and moves are record
     assert.equal((await contract()).milestones.length, 8);
     assert.deepEqual(await done(), ['purchase']);
     await tick({ milestoneIndex: 2, completed: true });
-    assert.deepEqual(await done(), ['purchase', 'title_search'], 'the old position numbers still work');
+    assert.deepEqual(await done(), ['purchase', 'title_opened', 'title_search'], 'the old position numbers still work, and a finished title search means title is open');
     assert.equal((await tick({ stepKey: 'nope', completed: true })).status, 400);
     assert.equal((await tick({ stepKey: 'closing_date', completed: true })).status, 400, 'the date itself completes this step');
 
