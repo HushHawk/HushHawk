@@ -6,7 +6,8 @@ export const stages = [
   { name: 'Appointment Set', count: 0, color: '#23d691' },
   { name: 'Offer Sent', count: 0, color: '#ffb632' },
   { name: 'Under Contract', count: 0, color: '#ec7d0b' },
-  { name: 'Dispo', count: 0, color: '#a85df5' },
+  { name: 'In Escrow', count: 0, color: '#d35400' },
+  { name: 'Dispositions', count: 0, color: '#a85df5' },
   { name: 'Assignment', count: 0, color: '#235dde' },
   { name: 'Closed', count: 0, color: '#08965f' }
 ];

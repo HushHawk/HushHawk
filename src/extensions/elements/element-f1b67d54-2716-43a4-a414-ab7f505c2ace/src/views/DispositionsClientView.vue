@@ -162,6 +162,11 @@
 </template>
 
 <script>
+// Short names buyers were saved with, mapped to the full type so each buyer is counted once under the right type.
+const TYPE_ALIAS = { sfr: 'Single Family', sfh: 'Single Family', 'single-family': 'Single Family', 'single family home': 'Single Family', land: 'Vacant Land', lot: 'Vacant Land', lots: 'Vacant Land', 'vacant lot': 'Vacant Land', duplex: 'Duplex / Triplex / Fourplex', triplex: 'Duplex / Triplex / Fourplex', fourplex: 'Duplex / Triplex / Fourplex', quadplex: 'Duplex / Triplex / Fourplex', mfr: 'Multi-Family', multifamily: 'Multi-Family', 'multi family': 'Multi-Family', condo: 'Condo / Townhome', townhome: 'Condo / Townhome', townhouse: 'Condo / Townhome', 'mobile': 'Mobile Home', 'manufactured': 'Mobile Home', flip: 'Fix & Flip', 'fix and flip': 'Fix & Flip', rental: 'Buy & Hold / Rental', 'buy and hold': 'Buy & Hold / Rental', 'buy & hold': 'Buy & Hold / Rental' };
+const typeOf = x => TYPE_ALIAS[String(x).trim().toLowerCase()] || String(x).trim();
+const buyerTypeList = b => { const raw = String(b.types || ''); const whole = TYPES_LIST().find(t => t.toLowerCase() === raw.trim().toLowerCase()); return whole ? [whole] : [...new Set(raw.split(/[,;|]|\s\/\s|\//).map(typeOf).filter(Boolean))]; };
+const TYPES_LIST = () => TYPES;
 const TYPES = ['Single Family', 'Multi-Family', 'Duplex / Triplex / Fourplex', 'Condo / Townhome', 'Mobile Home', 'Vacant Land', 'Commercial', 'Mixed Use', 'Fix & Flip', 'Buy & Hold / Rental', 'Wholetail', 'New Construction / Developer', 'Owner Occupant', 'Institutional / Fund'];
 const FUNDING = [{ key: 'cash', label: 'Cash', re: /\bcash\b/i }, { key: 'hard', label: 'Hard Money', re: /hard\s*money/i }, { key: 'private', label: 'Private Lender', re: /private\s*(lender|money|capital)/i }, { key: 'conv', label: 'Conventional / Bank', re: /conventional|bank\s*loan|mortgage|\bdscr\b/i }];
 const SETTINGS = { defaultFee: 10000, blastScope: 'matched', onlyPof: false, closeDays: '', blastSubject: 'Off-market deal: {address}', blastMessage: 'New off-market opportunity at {address}.\nPrice: {price}\nReply to this email if you want the details or a walkthrough.' };
@@ -191,7 +196,7 @@ export default {
     withBuyer() { return this.deals.filter(d => d.buyer && d.buyer !== '—'); },
     deposits() { return this.deals.filter(d => d.milestoneIndex >= 4 && d.milestoneIndex < 11 && !(d.steps && d.steps.emd)); },
     closings() { const n = Date.now(); return this.deals.filter(d => d.closingDate && new Date(d.closingDate) >= n - 864e5 && new Date(d.closingDate) <= n + 30 * 864e5); },
-    buyerTypes() { const have = this.buyers.flatMap(b => String(b.types || '').split(/[,;/|]/).map(x => x.trim())).filter(Boolean); return [...new Set([...TYPES, ...have])]; },
+    buyerTypes() { const have = this.buyers.flatMap(buyerTypeList); return [...new Set([...TYPES, ...have])]; },
     buyerFunding() { const m = {}; this.buyers.forEach(b => { const offers = this.allOffers.filter(o => String(o.buyer || '').trim().toLowerCase() === String(b.name || '').trim().toLowerCase()).map(o => o.financing).join(' '); m[b.id] = [b.notes, b.buyBox, b.buy_box, b.types, offers].join(' '); }); return m; },
     pickList() {
       const q = (this.pick && this.pick.q || '').trim().toLowerCase(), offers = this.offers;
@@ -227,7 +232,7 @@ export default {
       this.sel = (this.sel && this.deals.find(x => x.id === this.sel.id)) || this.deals[0] || null;
     },
     go(p) { this.$emit('navigate', p); },
-    typeMatch(b, t) { const have = String(b.types || '').toLowerCase(), want = t.toLowerCase(); return have === want || have.split(/[,;/|]/).map(x => x.trim()).includes(want) || (want.length > 4 && have.includes(want)); },
+    typeMatch(b, t) { const want = t.toLowerCase(); return buyerTypeList(b).some(x => x.toLowerCase() === want) || (want.length > 4 && String(b.types || '').toLowerCase().includes(want)); },
     typeCount(t) { return this.buyers.filter(b => this.typeMatch(b, t)).length; },
     fundMatch(b, key) { const f = FUNDING.find(x => x.key === key); return Boolean(f && f.re.test(this.buyerFunding[b.id] || '')); },
     fundCount(key) { return this.buyers.filter(b => this.fundMatch(b, key)).length; },
