@@ -497,7 +497,11 @@ export class PodioSyncService {
         const statusText = (typeof statusObj === 'object' ? statusObj?.text : statusObj) || 'Unknown';
 
         let callerName = fMap['Caller Name'] || it.title || 'Unknown contact';
-        const teamSender = String(it.created_by?.name || '').trim() || (typeof fMap['From Email'] === 'string' && !isInboundMode(fMap) ? fMap['From Email'] : '') || 'Podio user';
+        // Who on the team sent it: the item's Responsible Team Member, else the person who created it (not a Podio app such as "Feeds"), else the sending address.
+        const member = fMap['Responsible Team Member'];
+        const memberName = String((member && typeof member === 'object' ? member.name : member) || '').trim();
+        const creator = it.created_by && it.created_by.type !== 'app' ? String(it.created_by.name || '').trim() : '';
+        const teamSender = memberName || creator || (typeof fMap['From Email'] === 'string' && !isInboundMode(fMap) ? fMap['From Email'] : '') || 'Podio user';
         const contactPhone = fMap[isInbound ? 'From Phone' : 'To Phone'];
         const contactEmail = fMap[isInbound ? 'From Email' : 'To Email'];
         // Podio fills the phone boxes of a logged email with our own line, not the sender's number, so an email never supplies a phone.
@@ -598,7 +602,7 @@ export class PodioSyncService {
             (id, thread_id, sender_type, sender_name, content, sent_at, created_at, links, attachments)
             VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)
             ON CONFLICT (id) DO UPDATE SET content = EXCLUDED.content, links = EXCLUDED.links, attachments = EXCLUDED.attachments,
-                sender_name = CASE WHEN core.conversation_desk_messages.sender_name = 'Podio user' THEN EXCLUDED.sender_name ELSE core.conversation_desk_messages.sender_name END
+                sender_name = CASE WHEN core.conversation_desk_messages.sender_type = 'agent' AND core.conversation_desk_messages.sender_name IN ('Podio user', 'Feeds', 'Leads') THEN EXCLUDED.sender_name ELSE core.conversation_desk_messages.sender_name END
             RETURNING (xmax = 0) AS created
         `, [
             msgId,
