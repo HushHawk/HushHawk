@@ -205,7 +205,13 @@ export default {
         : { score, label: 'Weak', cls: 'cx-down', next: 'Re-check ARV and repairs before offering.' };
     },
     histTabs: () => [{ k: 'all', l: 'All' }, { k: 'offers', l: 'Offers & Counters' }, { k: 'talk', l: 'Conversations' }, { k: 'steps', l: 'Checklist' }],
-    timeline() { return this.activity.filter(h => this.inTab(h, this.histTab)).slice(0, 40); },
+    // Everything the deal has: the activity feed plus each offer version, so an offer shown under Offer Versions is also in the history.
+    history() {
+      const have = this.activity.filter(h => ['offer', 'buyer-offer'].includes(h.kind)).length;
+      const offers = have ? [] : this.offerVersions.map((o, i) => ({ id: 'ov-' + i, kind: 'offer', at: o.at, text: `V${i + 1} ${o.by === 'seller' ? 'seller counter' : 'our offer'} ${this.money(o.amount)} · ${o.status}` }));
+      return [...this.activity, ...offers].sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0));
+    },
+    timeline() { return this.history.filter(h => this.inTab(h, this.histTab)).slice(0, 40); },
     offerVersions() {
       const s = this.sel; if (!s) return [];
       const v = (s.history || []).filter(h => h.action === 'SELLER_OFFER').map(h => ({ at: h.timestamp, amount: h.amount, status: h.status, by: h.by }));
@@ -252,7 +258,7 @@ export default {
       this.activity = (r && r.items) || []; this.activityLoading = false;
     },
     inTab(h, t) { return t === 'all' || (t === 'offers' ? ['offer', 'buyer-offer'].includes(h.kind) : t === 'steps' ? ['checklist', 'stage'].includes(h.kind) : !['offer', 'buyer-offer', 'checklist', 'stage'].includes(h.kind)); },
-    countOf(t) { return this.activity.filter(h => this.inTab(h, t)).length; },
+    countOf(t) { return this.history.filter(h => this.inTab(h, t)).length; },
     kindName(h) { return (KIND[h.kind] || h.kind) + (['text', 'email', 'call', 'sms'].includes(h.kind) ? (h.direction === 'in' ? ' in' : ' out') : ''); },
     statusCls(s) { return s === 'Accepted' ? 'green' : s === 'Countered' ? 'yellow' : s === 'Declined' || s === 'Withdrawn' ? 'red' : 'blue'; },
     go(p) { this.$emit('navigate', p); },
