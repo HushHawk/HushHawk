@@ -22,6 +22,7 @@ export const PARCEL_SIGNALS = [
     { code: 'NEW', label: 'Bought in Last 2 Years', weight: -15, hint: 'Sold in the last two years, so the owner is less likely to sell again soon.' },
     { code: 'CORP', label: 'Company Owner', weight: -10, hint: 'Owned by a company, usually an investor rather than a motivated seller.' }
 ];
+const counting = new Map();
 const BY_CODE = Object.fromEntries(PARCEL_SIGNALS.map(s => [s.code, s]));
 
 const zip5 = v => String(v ?? '').replace(/\D/g, '').slice(0, 5);
@@ -187,17 +188,37 @@ export class CountyParcelService {
         return row ? row.finished_at : null;
     }
 
+    /**
+     * How many parcels there are of each kind. Counting half a million rows takes seconds and slows every other page, so it is one pass on
+     * one connection, saved until the next full pull.
+     */
+    static async groups(code) {
+        const key = 'county-parcel-groups:' + code, pulled = await this.lastGoodPull(code), stamp = pulled ? new Date(pulled).toISOString() : null;
+        const { rows: [saved] } = await pool.query('SELECT value FROM ops.kv_store WHERE key = $1', [key]);
+        if (stamp && saved?.value?.stamp === stamp) return saved.value.groups;
+        if (saved && running.has(code)) return saved.value.groups; // the old numbers stand until the new pull is in
+        if (!counting.has(code)) counting.set(code, withTransaction(async client => {
+            await client.query('SET LOCAL max_parallel_workers_per_gather = 0');
+            const { rows: read } = await client.query(`SELECT excluded IS NULL AS ok, coalesce(property_type, 'Other') AS type, signals,
+                    CASE WHEN score >= 60 THEN 60 WHEN score >= 40 THEN 40 WHEN score >= 20 THEN 20 ELSE 0 END AS band,
+                    count(*)::int AS n, count(property_id)::int AS added, max(roll_year) AS roll_year, max(seen_at) AS seen
+                FROM intel.county_parcels WHERE county_code = $1 AND on_roll GROUP BY 1, 2, 3, 4`, [code]);
+            const rows = JSON.parse(JSON.stringify(read)); // the same shape whether it was just read or saved
+            if (stamp) await client.query(`INSERT INTO ops.kv_store (key, value, updated_at) VALUES ($1, $2::jsonb, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [key, JSON.stringify({ stamp, groups: rows })]);
+            return rows;
+        }).finally(() => counting.delete(code)));
+        return counting.get(code);
+    }
+
     static async summary(code) {
-        const [{ rows: [totals] }, { rows: bySignal }, { rows: byType }, { rows: bands }, pulls] = await Promise.all([
-            pool.query(`SELECT count(*)::int AS parcels, count(*) FILTER (WHERE excluded IS NULL)::int AS eligible, count(*) FILTER (WHERE excluded IS NULL AND score >= 40)::int AS hot,
-                               count(*) FILTER (WHERE property_id IS NOT NULL)::int AS added, max(roll_year) AS roll_year, max(seen_at) AS updated
-                        FROM intel.county_parcels WHERE county_code = $1 AND on_roll`, [code]),
-            pool.query(`SELECT s AS code, count(*)::int AS n FROM intel.county_parcels, unnest(signals) s WHERE county_code = $1 AND on_roll AND excluded IS NULL GROUP BY s`, [code]),
-            pool.query(`SELECT coalesce(property_type, 'Other') AS type, count(*)::int AS n FROM intel.county_parcels WHERE county_code = $1 AND on_roll AND excluded IS NULL GROUP BY 1 ORDER BY 2 DESC`, [code]),
-            pool.query(`SELECT count(*) FILTER (WHERE score >= 60)::int AS s60, count(*) FILTER (WHERE score >= 40 AND score < 60)::int AS s40, count(*) FILTER (WHERE score >= 20 AND score < 40)::int AS s20
-                        FROM intel.county_parcels WHERE county_code = $1 AND on_roll AND excluded IS NULL`, [code]),
-            this.pulls(code)
-        ]);
+        const [groups, pulls, { rows: [{ added }] }] = await Promise.all([this.groups(code), this.pulls(code),
+            pool.query(`SELECT count(*)::int AS added FROM core.properties p JOIN ref.counties c USING (county_id) JOIN intel.county_parcels cp ON cp.county_code = c.county_code AND cp.parcel_id IN (p.parcel_raw, regexp_replace(upper(p.parcel_raw), '[^A-Z0-9]', '', 'g'), regexp_replace(upper(p.parcel_raw), '[^A-Z0-9]', '', 'g') || 'R')
+                WHERE c.county_code = $1 AND cp.property_id = p.property_id AND cp.on_roll`, [code])]);
+        const sum = (list, f = g => g.n) => list.reduce((n, g) => n + f(g), 0), ok = groups.filter(g => g.ok), latest = k => groups.map(g => g[k]).filter(v => v != null).sort().pop() ?? null;
+        const totals = { parcels: sum(groups), eligible: sum(ok), hot: sum(ok.filter(g => g.band >= 40)), added, roll_year: latest('roll_year'), updated: latest('seen') };
+        const tally = f => { const m = new Map(); ok.forEach(g => f(g).forEach(k => m.set(k, (m.get(k) || 0) + g.n))); return [...m]; };
+        const bySignal = tally(g => g.signals || []).map(([c, n]) => ({ code: c, n })), byType = tally(g => [g.type]).map(([type, n]) => ({ type, n })).sort((a, b) => b.n - a.n);
+        const bands = [{ s60: sum(ok.filter(g => g.band === 60)), s40: sum(ok.filter(g => g.band === 40)), s20: sum(ok.filter(g => g.band === 20)) }];
         const counts = Object.fromEntries(bySignal.map(r => [r.code, r.n]));
         return {
             county: code, covered: Boolean(this.countyNumber(code)), ...totals, running: running.has(code), pull: pulls[0] || null,
@@ -212,14 +233,17 @@ export class CountyParcelService {
         const arg = v => { args.push(v); return `$${args.length}`; };
         const codes = signals.filter(s => BY_CODE[s]);
         if (codes.length) where.push(`signals @> ${arg(codes)}::text[]`);
-        if (type) where.push(`property_type = ${arg(type)}`);
+        if (type) where.push(`coalesce(property_type, 'Other') = ${arg(type)}`);
         if (Number(min) > 0) where.push(`score >= ${arg(Number(min))}`);
         if (zip) where.push(`postal_code = ${arg(zip5(zip))}`);
         if (q) where.push(`(address_line1 ILIKE ${arg('%' + String(q).trim() + '%')} OR owner_name ILIKE $${args.length} OR parcel_id ILIKE $${args.length})`);
         if (hideAdded) where.push('property_id IS NULL');
         const lim = Math.min(Math.max(Number(limit) || 50, 1), 5000), off = Math.max(Number(offset) || 0, 0);
-        const [{ rows: [{ total }] }, { rows }] = await Promise.all([
-            pool.query(`SELECT count(*)::int AS total FROM intel.county_parcels WHERE ${where.join(' AND ')}`, args),
+        // The usual filters are counted from the saved groups. Only a ZIP, a typed search or an unusual score has to read the table.
+        const known = !zip && !q && !hideAdded && [0, 20, 40, 60].includes(Number(min) || 0);
+        const [total, { rows }] = await Promise.all([
+            known ? this.groups(code).then(all => all.filter(g => g.ok && (!type || g.type === type) && g.band >= (Number(min) || 0) && codes.every(c => (g.signals || []).includes(c))).reduce((n, g) => n + g.n, 0))
+                : pool.query(`SELECT count(*)::int AS total FROM intel.county_parcels WHERE ${where.join(' AND ')}`, args).then(x => x.rows[0].total),
             pool.query(`SELECT * FROM intel.county_parcels WHERE ${where.join(' AND ')} ORDER BY score DESC, just_value DESC NULLS LAST, parcel_id LIMIT ${lim} OFFSET ${off}`, args)
         ]);
         return { total, rows };
