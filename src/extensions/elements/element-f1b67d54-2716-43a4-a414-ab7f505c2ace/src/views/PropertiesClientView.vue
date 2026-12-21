@@ -597,7 +597,7 @@ export default {
 .pc-tabbody { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .pc-kv { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .pc-kv li { display: grid; grid-template-columns: 110px 1fr; gap: 8px; font-size: 12px; } .pc-kv span { color: #9fb2cf; } .pc-kv b { color: #fff; font-weight: 600; word-break: break-word; }
-.pc-kv.small li { grid-template-columns: 100px 1fr; }
+.pc-kv.small li { grid-template-columns: minmax(0, 84px) minmax(0, 1fr); } .pc-kv.small b { word-break: normal; overflow-wrap: anywhere; }
 .pc-notes-h { margin: 10px 0 4px; font-size: 12px; font-weight: 800; color: #fff; } .pc-notes { margin: 0; padding-left: 16px; font-size: 12px; color: #dbe5f5; }
 .pc-map { width: 100%; height: 170px; border: 0; border-radius: 8px; background: #0d2342; } .pc-map.big { height: 360px; }
 .pc-rec-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; } .pc-rec-head h3 { margin: 0; } .pc-rec-head small { font-size: 11px; color: #9fb2cf; }
@@ -625,7 +625,7 @@ export default {
 .pc-kv.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); column-gap: 18px; }
 .pc-tabbody { grid-template-columns: minmax(0, 1fr); } .pc-cond { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 6px 18px; } .pc-cond .pc-notes-h { margin-top: 0; }
 /* Two columns that each stack on their own, so a tall right side never pushes the left cards down. The map takes up any height left over. */
-.pc-owner { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; } .pc-owner-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pc-owner { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .pc-owner-side > :last-child { flex: 1 0 auto; } .pc-owner .pc-rec-head { flex-wrap: wrap; } .pc-owner-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .pc-mapbox { flex: 1 0 auto; display: flex; flex-direction: column; } .pc-mapbox .pc-map { flex: 1 1 auto; min-height: 190px; }
 .propc :deep(.pc-comptable) { max-height: 470px; overflow: auto; } .propc :deep(.pc-comptable th) { position: sticky; top: 0; background: #0c1e3c; } .propc :deep(.pc-comptable td), .propc :deep(.pc-comptable th) { padding: 7px 6px; } .propc :deep(.pc-comptable small) { display: block; font-size: 11.5px; color: var(--cx-sub); }
 /* The list is as tall as the page beside it and scrolls inside. */

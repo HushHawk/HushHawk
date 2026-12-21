@@ -130,7 +130,7 @@ export default {
     items() {
       const today = startOfDay(Date.now());
       const calls = this.calls.map(c => ({ id: 'c-' + c.id, rid: c.id, kind: 'call', kindLabel: 'Call queue', name: c.seller || 'Seller', address: c.address, phone: c.phone, email: c.email, notes: c.notes, owner: c.assignedRep, high: ['High', 'Overdue'].includes(c.priority) || c.motivation === 'Hot', overdue: c.dueUrgency === 'urgent', due: c.dueDate ? startOfDay(c.dueDate + 'T12:00:00') : today, created: c.created_at, category: c.cadenceStage }));
-      const tasks = this.tasks.filter(t => !t.done).map(t => { const d = taskDueDay(t), who = t.contactName || ''; return { id: 't-' + t.id, rid: t.id, kind: 'task', kindLabel: 'Task', name: who || t.title, sub: who ? t.title : t.description || '', address: t.contactAddress || t.deal || '', phone: t.contactPhone || '', email: t.contactEmail || '', leadId: t.leadId, notes: t.description, owner: t.assignee, high: /high|urgent/i.test(t.priority || ''), overdue: d != null && d < today, due: d, created: t.created_at, category: t.category, title: t.title, priority: t.priority }; });
+      const tasks = this.tasks.filter(t => !t.done && !t.automated).map(t => { const d = taskDueDay(t), who = t.contactName || ''; return { id: 't-' + t.id, rid: t.id, kind: 'task', kindLabel: 'Task', name: who || (t.leadId ? 'Seller name not on file' : t.title), sub: who || t.leadId ? t.title : t.description || '', address: t.contactAddress || t.deal || '', phone: t.contactPhone || '', email: t.contactEmail || '', leadId: t.leadId, notes: t.description, owner: t.assignee, high: /high|urgent/i.test(t.priority || ''), overdue: d != null && d < today, due: d, created: t.created_at, category: t.category, title: t.title, priority: t.priority }; });
       // People we wrote to who have not answered. Automatic senders (DocuSign, alerts) are not people, and a completed row stays away until there is something new.
       const replies = this.threads.filter(t => { const l = t.messages || [], m = l[l.length - 1]; return m && m.outgoing && !t.automated && !(Number(t.doneAt) >= new Date(m.at).getTime()); }).map(t => { const m = t.messages[t.messages.length - 1], due = t.followUpOn ? startOfDay(t.followUpOn + 'T12:00:00') : null, wait = Math.max(0, Math.floor((Date.now() - new Date(m.at)) / DAY));
         return { id: 'r-' + t.id, rid: t.id, kind: 'reply', kindLabel: 'Waiting for reply', name: t.contact || t.email || t.phone || 'Unknown contact', sub: (t.type === 'Email' ? 'Emailed' : t.type === 'Calls' ? 'Called' : 'Texted') + (wait ? ' ' + wait + ' day' + (wait === 1 ? '' : 's') + ' ago' : ' today'), address: t.address, phone: t.phone, email: t.email, notes: t.note, owner: t.assignedRep, high: false, overdue: due != null && due < today, due, wait, sentAt: m.at, thread: t }; }).sort((a, b) => (a.due || 0) - (b.due || 0));
@@ -215,10 +215,15 @@ export default {
   methods: {
     /** The next step shown in the list, from this person's own conversation. */
     nextStep(it) {
-      const t = it.thread, n = t.messages.filter(m => m.outgoing).length;
       if (it.wait < 2) return 'wait until ' + this.on(it.due);
-      if (t.type === 'Email') return it.phone ? 'call or text' : n >= 3 ? 'find a phone number' : 'send email ' + (n + 1);
-      return t.type === 'Calls' ? 'send a text' : it.phone ? 'call' : it.email ? 'send an email' : 'find a phone number';
+      // The same rules as the HawkAI suggestion, counted over every conversation with this person.
+      const p = tail(it.phone), e = String(it.email || '').toLowerCase(), n = { Email: 0, Text: 0, Calls: 0 };
+      this.threads.filter(t => t === it.thread || (p && tail(t.phone) === p) || (e && String(t.email || '').toLowerCase() === e)).forEach(t => { n[t.type in n ? t.type : 'Text'] += t.messages.filter(m => m.outgoing).length; });
+      if (it.phone && !n.Calls) return 'call';
+      if (it.phone && !n.Text) return 'send a text';
+      if (!it.phone && n.Email >= 2) return 'find a phone number';
+      if (it.thread.type === 'Email' && it.phone) return 'send a text';
+      return it.email ? 'send email ' + (n.Email + 1) : it.phone ? 'send a text' : 'find a phone number';
     },
     dialPhone(phone) { if (phone) dial(phone); },
     async load() {

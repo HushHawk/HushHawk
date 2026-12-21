@@ -329,7 +329,7 @@ export default {
 .acq-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .acq-col li { display: flex; gap: 8px; align-items: center; padding: 6px; border-radius: 9px; cursor: pointer; border: 1px solid transparent; }
 .acq-col li:hover, .acq-col li.on { border-color: rgba(233, 196, 106, .55); background: rgba(233, 196, 106, .06); }
-.acq-col li b { display: block; font-size: 12px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .acq-col li small { font-size: 11px; color: var(--cx-sub); }
+.acq-col li b { display: block; font-size: 12px; line-height: 1.25; color: #fff; overflow-wrap: anywhere; } .acq-col li small { font-size: 11px; color: var(--cx-sub); }
 .acq-col li > div { min-width: 0; }
 .acq-th { flex: none; width: 38px; height: 30px; border-radius: 7px; display: grid; place-items: center; background: linear-gradient(145deg, #1d3a66, #0d2140); color: #8fb6ea; }
 .acq-none { color: var(--cx-sub); font-size: 11.5px; cursor: default !important; justify-content: center; }
@@ -362,7 +362,7 @@ export default {
 @media (max-width: 1100px) { .acq-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } .acq-actions { grid-template-columns: 1fr 1fr; } }
 .acq-period { width: auto; padding: 5px 10px; font-size: 12.5px; margin-left: 8px; }
 .acq-ver td:nth-child(2) { white-space: nowrap; }
-.acq-stage { display: block; font-style: normal; font-size: 10.5px; color: #9cc7ff; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acq-stage { display: block; font-style: normal; font-size: 10.5px; color: #9cc7ff; margin-top: 1px; line-height: 1.25; }
 .acq-histtabs { margin: 0 0 10px; flex-wrap: wrap; } .acq-histtabs button { font-size: 11.5px; padding: 5px 9px; }
 .acq-tl { max-height: 320px; overflow: auto; }
 .acq-tl span { display: block; } .acq-kind { font-style: normal; font-weight: 700; color: var(--cx-gold); margin-right: 4px; }

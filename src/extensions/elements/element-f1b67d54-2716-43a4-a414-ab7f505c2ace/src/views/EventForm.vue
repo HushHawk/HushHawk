@@ -22,7 +22,7 @@
           <div v-if="part === 'where'" class="ev-look">
             <label class="cx-field">{{ meeting ? 'Property being discussed (optional)' : 'Address' }}<input v-model="f.address" autocomplete="off" placeholder="Start typing the address" @input="typeAddress" @focus="look = f.address.length > 2 ? 'address' : ''" @keydown.esc.stop="look = ''" /></label>
             <ul v-if="look === 'address' && (addresses.length || searching)" class="ev-list"><li v-if="searching && !addresses.length" class="cx-muted">Searching…</li>
-              <li v-for="a in addresses" :key="a.full"><button type="button" @click="pickAddress(a)"><b>{{ a.full }}</b><small>{{ a.source }}{{ a.sellers.length ? ' · Seller: ' + a.sellers.map(s => s.name).join(', ') : ' · No seller on file' }}</small></button></li></ul>
+              <li v-for="a in addresses" :key="a.full"><button type="button" @click="pickAddress(a)"><b>{{ a.full }}</b><small>{{ a.source }}{{ a.sellers.length ? (a.sellers[0].ownerOnRecord ? ' · Owner on record: ' : ' · Seller: ') + a.sellers.map(s => s.name).join(', ') : ' · No seller on file' }}</small></button></li></ul>
           </div>
           <div v-else-if="part === 'who'" class="ev-who">
             <div class="ev-look">
