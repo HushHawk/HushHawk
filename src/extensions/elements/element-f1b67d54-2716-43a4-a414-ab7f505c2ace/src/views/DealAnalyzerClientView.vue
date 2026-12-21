@@ -40,7 +40,7 @@
         <div class="cx-head"><span class="cx-ico"><HhIcon name="settings" /></span><div><h3>Property &amp; Deal Inputs</h3></div></div>
         <div class="da-prop">
           <div class="da-photo"><HhIcon v-if="!photoUrl" name="home" :size="34" /><img v-if="photoUrl" :src="photoUrl" alt=""></div>
-          <ul><li><HhIcon name="mapPin" /> {{ prop.address || 'Enter a deal' }}</li><li><HhIcon name="bed" /> {{ prop.beds || '—' }} Beds</li><li><HhIcon name="bath" /> {{ prop.baths || '—' }} Baths</li><li><HhIcon name="ruler" /> {{ prop.sqft ? prop.sqft.toLocaleString() + ' Sq Ft' : '— Sq Ft' }}</li></ul>
+          <ul><li><HhIcon name="mapPin" /> {{ prop.address || 'Enter a deal' }}</li><li><HhIcon name="bed" /> <input v-model.number="prop.beds" class="da-mini" type="number" min="0" max="20" aria-label="Beds" placeholder="?" @change="loadRent" /> Beds</li><li><HhIcon name="bath" /> <input v-model.number="prop.baths" class="da-mini" type="number" min="0" max="20" step="0.5" aria-label="Baths" placeholder="?" @change="loadRent" /> Baths</li><li><HhIcon name="ruler" /> {{ prop.sqft ? prop.sqft.toLocaleString() + ' Sq Ft' : '— Sq Ft' }}</li></ul>
         </div>
         <ul class="da-inputs">
           <li><span>Purchase Price</span><input type="number" v-model.number="f.purchase" placeholder="0" /></li>
@@ -97,7 +97,15 @@
                 <tr v-if="estimate" class="da-avg"><td>ARV estimate ({{ estimate.count }} comps)</td><td></td><td>{{ m(estimate.arv) }}</td><td>{{ estimate.medianPricePerSqft ? '$' + estimate.medianPricePerSqft : '' }}</td></tr></tbody></table></div>
             <div v-else class="cx-empty">{{ compsNote || 'Select a property to load nearby qualified sales.' }}</div>
           </template>
-          <div v-else class="cx-empty">Rental comps need a rent data source. Enter the expected monthly rent in the inputs for now.</div>
+          <template v-else>
+            <template v-if="rent">
+              <p class="da-rent"><b>{{ rent.rent ? m(rent.rent) + ' / month' : 'No rent estimate' }}</b><span v-if="rent.low && rent.high"> · range {{ m(rent.low) }} to {{ m(rent.high) }}</span><button v-if="rent.rent && Number(f.rent) !== rent.rent" class="cx-btn sm" @click="f.rent = rent.rent">Use this rent</button></p>
+              <div v-if="(rent.comps || []).length" class="cx-table-wrap da-comps"><table class="cx-table light"><thead><tr><th>Address (Nearby)</th><th>Rent</th><th>Bed / Bath</th><th>Sq Ft</th><th>Miles</th></tr></thead>
+                <tbody><tr v-for="c in rent.comps.slice(0, 10)" :key="c.address"><td>{{ c.address }}</td><td>{{ m(c.rent) }}</td><td>{{ c.beds || '—' }} / {{ c.baths || '—' }}</td><td>{{ c.sqft ? c.sqft.toLocaleString() : '—' }}</td><td>{{ c.distance != null ? Number(c.distance).toFixed(1) : '—' }}</td></tr></tbody></table></div>
+              <p class="cx-muted">{{ [rent.sourceName && 'Source: ' + rent.sourceName + '.', rent.note, rent.needsKey && 'Nearby rentals with address, beds, size and distance show here once a RentCast key is connected.', rent.problem].filter(Boolean).join(' ') }}</p>
+            </template>
+            <div v-else class="cx-empty">{{ rentNote || 'Select a property to load rents.' }}</div>
+          </template>
         </div>
         <div class="cx-panel light">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="target" /></span><div><h3>Sensitivity Analysis <small class="cx-muted">({{ strategy }})</small></h3></div></div>
@@ -131,7 +139,7 @@ export default {
   name: 'DealAnalyzerClientView',
   data() {
     return {
-      properties: [], deals: [], deal: null, findQ: '', findOpen: false, propertyId: '', prop: {}, photoUrl: '', f: EMPTY(), strategy: 'Fix & Flip', compTab: 'sales', comps: [], estimate: null, compsNote: '',
+      properties: [], deals: [], deal: null, findQ: '', findOpen: false, propertyId: '', prop: {}, photoUrl: '', f: EMPTY(), strategy: 'Fix & Flip', compTab: 'sales', comps: [], estimate: null, compsNote: '', rent: null, rentNote: '',
       strategies: [{ name: 'Wholesale', icon: 'tag' }, { name: 'Fix & Flip', icon: 'gavel' }, { name: 'Rental', icon: 'home' }, { name: 'BRRRR', icon: 'library' }, { name: 'DSCR', icon: 'signal' }, { name: 'Owner Finance', icon: 'handshake' }, { name: 'Subject-To', icon: 'key' }, { name: 'More', icon: 'grid', more: true }, { name: 'Wholetail', icon: 'tag', extra: true }, { name: 'Novation', icon: 'handshake', extra: true }], showMore: false
     };
   },
@@ -207,7 +215,7 @@ export default {
   methods: {
     m(v) { if (v == null || v === '' || !Number.isFinite(Number(v))) return '—'; const x = Math.round(Number(v)); return (x < 0 ? '–$' : '$') + Math.abs(x).toLocaleString('en-US'); },
     go(path) { if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
-    manual() { this.propertyId = ''; this.deal = null; this.findQ = ''; this.prop = {}; this.photoUrl = ''; this.f = EMPTY(); this.comps = []; this.estimate = null; this.compsNote = ''; },
+    manual() { this.propertyId = ''; this.deal = null; this.findQ = ''; this.prop = {}; this.photoUrl = ''; this.f = EMPTY(); this.rent = null; this.rentNote = ''; this.comps = []; this.estimate = null; this.compsNote = ''; },
     blurFind(e) { if (!e.currentTarget.contains(e.relatedTarget)) this.findOpen = false; },
     pickFirst() { if (this.dealHits[0]) this.pickDeal(this.dealHits[0]); else if (this.propHits[0]) this.pickProp(this.propHits[0]); else this.useTyped(); },
     async pickProp(p) { this.deal = null; this.findOpen = false; this.findQ = p.address_line1 || p.crownKey || ''; this.propertyId = p.property_id; await this.pickProperty(); },
@@ -238,9 +246,20 @@ export default {
       const meta = p.metadata || {};
       this.prop = { address: [p.address_line1, p.city].filter(Boolean).join(', '), sqft: Number(meta.living_area_sqft) || null, beds: meta.bedrooms || null, baths: meta.bathrooms || null };
       this.f = EMPTY(); this.comps = []; this.estimate = null; this.compsNote = 'Finding nearby qualified sales…'; this.photoUrl = '';
+      this.rent = null; const id = p.property_id;
+      // The property page reads the county file, so beds and baths missing from the saved record come from there.
+      try { const j = await (await fetch(`/api/v1/properties/${id}`)).json(), d = (j.property || j || {}).metadata || {}; if (this.propertyId !== id) return; this.prop.beds = this.prop.beds || Number(d.bedrooms) || null; this.prop.baths = this.prop.baths || Number(d.bathrooms) || null; this.prop.sqft = this.prop.sqft || Number(d.living_area_sqft) || null; } catch (e) { /* they can be typed */ }
+      this.loadRent();
       try { const r = await fetch(`/api/v1/properties/${p.property_id}/comps`); const j = await r.json(); if (!r.ok) throw new Error(j.error); this.comps = j.comps || []; this.estimate = j.estimate || null; if (this.estimate && !this.f.arv) this.f.arv = this.estimate.arv; this.compsNote = this.comps.length ? '' : (j.reason || 'No qualified nearby sales found.'); }
       catch (e) { this.compsNote = e.message || 'Comps unavailable right now.'; }
       try { const r = await fetch(`/api/v1/properties/${p.property_id}/photos`); const j = await r.json(); const ph = (j.photos || [])[0]; if (ph) { const u = await (await fetch(`/api/v1/properties/${p.property_id}/photos/${ph.id}/download-url`)).json(); this.photoUrl = u.download_url || ''; } } catch (e) { /* no photo */ }
+    },
+    async loadRent() {
+      const id = this.propertyId; if (!id) return;
+      const q = new URLSearchParams(); ['beds', 'baths', 'sqft'].forEach(k => { if (this.prop[k]) q.set(k, this.prop[k]); });
+      const before = this.rent && this.rent.rent; this.rentNote = 'Finding rents nearby…';
+      try { const r = await fetch(`/api/v1/properties/${id}/rent?${q}`), j = await r.json(); if (!r.ok) throw new Error(j.error); if (this.propertyId !== id) return; this.rent = j; if (j.rent && (!this.f.rent || Number(this.f.rent) === before)) this.f.rent = j.rent; }
+      catch (e) { if (this.propertyId === id) { this.rent = null; this.rentNote = e.message || 'Rents are unavailable right now.'; } }
     },
     async save() {
       const body = { address: this.prop.address || 'Manual deal', strategy: this.strategy, propertyId: this.propertyId || null, dealId: this.deal ? this.deal.id : null, ...this.n, totalCost: this.totalCost, projected: this.selectedResult.value };
@@ -275,6 +294,7 @@ export default {
 .da-strats button { padding: 10px 6px; border-radius: 10px; border: 1px solid #c9d5e8; background: #f7f9fd; color: #0c1a33; font: 800 14px 'Inter', Arial, sans-serif; cursor: pointer; }
 .da-strats button.on { background: linear-gradient(180deg, #f8d66c, #dfa835); border-color: #f1c75b; } .da-strats button:disabled { opacity: .6; cursor: not-allowed; }
 .da-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.15fr); }
+.da-mini { width: 52px; padding: 3px 6px; border-radius: 6px; border: 1px solid #b9c8de; background: #fff; color: #13213a; font: 600 13px 'Inter', sans-serif; } .da-rent { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; font-size: 13px; color: #13213a; } .da-rent b { font-size: 18px; }
 .da-prop { display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px; margin-bottom: 10px; }
 .da-photo { height: 110px; border-radius: 8px; background: #dfe8f4; display: grid; place-items: center; font-size: 40px; overflow: hidden; } .da-photo img { width: 100%; height: 100%; object-fit: cover; }
 .da-prop ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #13213a; }

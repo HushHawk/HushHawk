@@ -3,9 +3,10 @@
     <!-- Floating Trigger Launcher -->
     <button
       v-if="!isOpen"
+      :ref="el => dockLauncher(el, 'hh-dock:hawkai')"
       class="hawk-launcher-btn"
       @click="toggleOpen"
-      title="Open HawkAI Admin Copilot (Cmd+K)"
+      title="Open HawkAI (Cmd+K). Drag up or down to move."
       aria-label="Open HawkAI Admin Copilot"
     >
       <div class="hawk-launcher-icon">
@@ -192,7 +193,7 @@
 </template>
 
 <script>
-import { floatWindow } from './floatingWindow.js';
+import { floatWindow, dockLauncher } from './floatingWindow.js';
 import { startDictation } from '../helpers/voiceInput.js';
 export default {
   name: 'HawkAdminCopilot',
@@ -307,6 +308,7 @@ export default {
     }
   },
   methods: {
+    dockLauncher,
     checkAuthStatus() {
       if (typeof window === 'undefined') {
         this.isLoggedIn = false;

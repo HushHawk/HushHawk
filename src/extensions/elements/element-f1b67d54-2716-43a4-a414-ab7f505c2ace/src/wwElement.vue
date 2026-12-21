@@ -39,15 +39,7 @@
           <span v-html="icons.sliders"></span>
         </button>
 
-        <label class="global-search">
-          <span class="icon" v-html="icons.search"></span>
-          <input
-            v-model="searchQuery"
-            type="text"
-            placeholder="Search parcels, contracts, sellers, buyers, or addresses..."
-            aria-label="Global search"
-          />
-        </label>
+        <GlobalSearch />
 
         <div class="topbar-right">
           <div class="live-clock">
@@ -262,6 +254,7 @@
 
 <script>
 import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
+import GlobalSearch from '@/_front/components/GlobalSearch.vue';
 import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
 import '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/hushhawk-client.css';
@@ -352,7 +345,7 @@ const SHELL_SECTIONS = [
 
 export default {
   name: 'HushHawkMasterShell',
-  components: {
+  components: { GlobalSearch, 
     HushHawkGroupedNav,
     HushHawkBrandBar,
     HawkAIView,
@@ -409,7 +402,6 @@ export default {
       // pages rebuilt to the client's Dec 2026 layout: they carry their own title bar, so the old banner is hidden
       clientDesignSections: ['vault', 'facebook-leads', 'hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks', 'calendar', 'automations', 'team', 'analytics', 'settings'],
       navOpen: false,
-      searchQuery: '',
       isQuickAddOpen: false,
       isNotifOpen: false,
       isUserMenuOpen: false,

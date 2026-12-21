@@ -37,6 +37,13 @@ import { renderCrownKey, validateCrownKeyFormat, normalizeParcelMatch } from '..
 import { RbacService, ALL_SECTIONS } from '../services/rbacService.js';
 import { BatchLeadsService } from '../services/batchLeadsService.js';
 import { AutomationService, DEFAULT_INACTIVE_DAYS } from '../services/automationService.js';
+import { CompsService } from '../services/compsService.js';
+import { CountyFilesService } from '../services/countyFilesService.js';
+import { AppointmentService, composeMessage, easternInstant, cleanMinutes } from '../services/appointmentService.js';
+import { readable, isInternalAlert, alertDetails } from '../services/emailContent.js';
+import { isAutomatedSender } from '../services/leadClassifierService.js';
+import { teamMembers, nextOwner } from '../services/teamDirectory.js';
+import { lookupRouter } from './lookupRoutes.js';
 import { requireSession, loginRateLimit, accountLocked, recordLoginFailure, clearLoginFailures, webhookUrl as signedWebhookUrl, publicWebhookUrl, actorName } from '../middleware/auth.js';
 
 export const apiRouter = Router();
@@ -51,6 +58,7 @@ apiRouter.use((req, res, next) => {
 // Every route below requires a valid session unless it is public (health, login, mailer QR pages)
 // or a webhook carrying the shared secret. See middleware/auth.js.
 apiRouter.use(requireSession);
+apiRouter.use(lookupRouter);
 
 // ============================================================================
 // 1. Health & System Overview
@@ -80,26 +88,36 @@ apiRouter.get('/search', async (req, res) => {
         const q = String(req.query.q || '').trim();
         if (q.length < 2) return res.json({ query: q, total: 0, results: [] });
         const term = likeTerm(q);
-        const [props, people, businesses, events] = await Promise.all([
+        const tail = q.replace(/\D/g, ''), phoneTerm = tail.length >= 4 && /^[\d\s()+.-]+$/.test(q) ? `%${tail}%` : null;
+        const [props, people, businesses, events, deals, contacts, buyers] = await Promise.all([
             pool.query(
                 `SELECT DISTINCT p.*, c.county_code FROM core.properties p JOIN ref.counties c USING (county_id)
                  LEFT JOIN core.property_aliases a ON a.property_id = p.property_id
                  WHERE (c.county_code || '-' || p.parcel_raw) ILIKE $1 OR p.parcel_raw ILIKE $1 OR p.parcel_match ILIKE $1
                     OR p.address_line1 ILIKE $1 OR a.alias_parcel ILIKE $1 LIMIT 25`, [term]),
-            pool.query(`SELECT person_id, full_name, primary_phone, primary_email, is_suppressed FROM core.people
-                        WHERE full_name ILIKE $1 OR primary_phone ILIKE $1 OR primary_email ILIKE $1 LIMIT 25`, [term]),
+            pool.query(`SELECT person_id, full_name, primary_phone, primary_email, is_suppressed, (SELECT lead_id FROM core.leads l WHERE l.person_id = people.person_id ORDER BY created_at DESC LIMIT 1) AS lead_id FROM core.people
+                        WHERE full_name ILIKE $1 OR primary_phone ILIKE $1 OR primary_email ILIKE $1 OR ($2::text IS NOT NULL AND regexp_replace(coalesce(primary_phone, ''), '\\D', '', 'g') LIKE $2) LIMIT 25`, [term, phoneTerm]),
             pool.query(`SELECT * FROM core.businesses WHERE legal_name ILIKE $1 OR registration_id ILIKE $1 LIMIT 25`, [term]),
             pool.query(
                 `SELECT e.*, p.parcel_raw, c.county_code FROM core.pillar_events e JOIN core.properties p USING (property_id) JOIN ref.counties c ON c.county_id = p.county_id
                  WHERE e.case_reference ILIKE $1 OR e.external_event_id ILIKE $1
-                    OR (c.county_code || '-' || p.parcel_raw || '-' || e.pillar_code || '-' || lpad(e.event_number::text, 3, '0')) ILIKE $1 LIMIT 25`, [term])
+                    OR (c.county_code || '-' || p.parcel_raw || '-' || e.pillar_code || '-' || lpad(e.event_number::text, 3, '0')) ILIKE $1 LIMIT 25`, [term]),
+            pool.query(`SELECT id, code, address, city, seller, buyer, milestone_index, property_id FROM crm.deal_funnel
+                        WHERE address ILIKE $1 OR seller ILIKE $1 OR buyer ILIKE $1 OR code ILIKE $1 OR file_number ILIKE $1 ORDER BY updated_at DESC LIMIT 25`, [term]),
+            pool.query(`SELECT id, seller_name, phone, email, property_address, contact_type FROM crm.seller_contacts
+                        WHERE seller_name ILIKE $1 OR email ILIKE $1 OR property_address ILIKE $1 OR ($2::text IS NOT NULL AND regexp_replace(coalesce(phone, ''), '\\D', '', 'g') LIKE $2) ORDER BY updated_at DESC LIMIT 25`, [term, phoneTerm]),
+            pool.query(`SELECT id, full_name, company, phone, email, location FROM crm.cash_buyers
+                        WHERE full_name ILIKE $1 OR company ILIKE $1 OR email ILIKE $1 OR ($2::text IS NOT NULL AND regexp_replace(coalesce(phone, ''), '\\D', '', 'g') LIKE $2) ORDER BY updated_at DESC LIMIT 25`, [term, phoneTerm])
         ]);
         const enriched = await CrownKeyService.enrichProperties(props.rows);
         const results = [
             ...enriched.map(p => ({ type: 'PROPERTY', id: p.property_id, title: p.crownKeyBase, subtitle: [p.address_line1, p.city, p.postal_code].filter(Boolean).join(', '), data: p })),
             ...people.rows.map(x => ({ type: 'PERSON', id: x.person_id, title: x.full_name, subtitle: `${x.primary_phone || 'No phone'} · ${x.primary_email || 'No email'}`, badge: x.is_suppressed ? 'SUPPRESSED' : null, data: x })),
             ...businesses.rows.map(x => ({ type: 'BUSINESS', id: x.business_id, title: x.legal_name, subtitle: [x.registration_id && `Reg: ${x.registration_id}`, x.jurisdiction].filter(Boolean).join(' · '), data: x })),
-            ...events.rows.map(x => ({ type: 'EVENT', id: x.event_id, title: `${x.pillar_code} · ${x.case_reference || x.external_event_id || 'event'}`, subtitle: `${x.event_status} · ${x.verification_status} · Parcel ${x.parcel_raw}`, data: x }))
+            ...events.rows.map(x => ({ type: 'EVENT', id: x.event_id, title: `${x.pillar_code} · ${x.case_reference || x.external_event_id || 'event'}`, subtitle: `${x.event_status} · ${x.verification_status} · Parcel ${x.parcel_raw}`, data: x })),
+            ...deals.rows.map(x => ({ type: 'CONTRACT', id: x.id, title: [x.address, x.city].filter(Boolean).join(', '), subtitle: [stageGroupOf(x.milestone_index).name, `Seller ${x.seller}`, x.buyer && x.buyer !== '—' ? `Buyer ${x.buyer}` : ''].filter(Boolean).join(' · '), data: x })),
+            ...contacts.rows.map(x => ({ type: 'CONTACT', id: x.id, title: x.seller_name, subtitle: [x.contact_type || 'Contact', x.phone, x.email, x.property_address].filter(Boolean).join(' · '), data: x })),
+            ...buyers.rows.map(x => ({ type: 'BUYER', id: x.id, title: x.full_name, subtitle: [x.company, x.phone, x.email].filter(Boolean).join(' · ') || 'Cash buyer', data: x }))
         ];
         res.json({ query: q, total: results.length, results });
     } catch (err) {
@@ -140,8 +158,10 @@ apiRouter.get('/properties', async (req, res) => {
 
 apiRouter.get('/properties/:id', async (req, res) => {
     try {
-        const [prop] = await CrownKeyService.loadProperties('WHERE p.property_id = $1', [req.params.id]);
+        let [prop] = await CrownKeyService.loadProperties('WHERE p.property_id = $1', [req.params.id]);
         if (!prop) return res.status(404).json({ error: 'Property not found' });
+        // A property added since the last county load gets its bedrooms and bathrooms from the county record now.
+        if ((prop.metadata?.bedrooms == null || prop.metadata?.bathrooms == null) && await CountyFilesService.fillProperties(prop.property_id)) [prop] = await CrownKeyService.loadProperties('WHERE p.property_id = $1', [req.params.id]);
         const [property, aliases, lineage, tasks] = await Promise.all([
             CrownKeyService.enrichProperty(prop),
             pool.query('SELECT * FROM core.property_aliases WHERE property_id = $1 ORDER BY created_at DESC', [prop.property_id]),
@@ -268,27 +288,8 @@ apiRouter.patch('/properties/:id/facts', async (req, res) => {
 // Comparable sales and an ARV estimate from real nearby sales on the county roll. Nothing is estimated unless at least three comparables exist.
 apiRouter.get('/properties/:propertyId/comps', async (req, res) => {
     try {
-        const { propertyId } = req.params;
-        const { rows: [p] } = await pool.query(
-            `SELECT p.property_id, p.parcel_raw, p.address_line1, p.city, p.postal_code, p.assessed_value, p.metadata, c.county_code
-             FROM core.properties p JOIN ref.counties c USING (county_id) WHERE p.property_id = $1`, [propertyId]);
-        if (!p) return res.status(404).json({ error: 'Property not found.' });
-        const key = `comps:${propertyId}`;
-        if (!req.query.refresh) {
-            const { rows: [hit] } = await pool.query("SELECT value FROM ops.kv_store WHERE key = $1 AND updated_at > now() - interval '7 days'", [key]);
-            if (hit) return res.json({ ...hit.value, cached: true });
-        }
-        let sqft = Number(p.metadata?.living_area_sqft) || 0; let useCode = p.metadata?.land_use_code || null; let yearBuilt = p.metadata?.year_built || null;
-        if (!sqft || !useCode) {
-            const roll = await ParcelLookupService.fetchRollRecord(p.county_code, p.parcel_raw);
-            if (roll) { sqft = roll.TOT_LVG_AR || 0; useCode = roll.DOR_UC || null; yearBuilt = roll.ACT_YR_BLT || null; }
-        }
-        const subject = { address: [p.address_line1, p.city, p.postal_code].filter(Boolean).join(', '), parcelId: p.parcel_raw, sqft, useCode, yearBuilt, assessedValue: Number(p.assessed_value) || null };
-        const where = await ParcelLookupService.geocode([p.address_line1, p.city, 'FL', p.postal_code].filter(Boolean).join(', '));
-        if (!where) return res.json({ subject, comps: [], estimate: null, reason: 'The address could not be located on the map.', source: 'County property appraiser roll' });
-        const result = await ParcelLookupService.fetchComps({ lat: where.lat, lon: where.lon, countyCode: p.county_code, useCode, sqft, parcelId: p.parcel_raw });
-        const out = { subject, ...result, source: 'Qualified sales on the county property appraiser roll (Florida Department of Revenue statewide layer)', generatedAt: new Date().toISOString() };
-        await pool.query(`INSERT INTO ops.kv_store (key, value, updated_at) VALUES ($1, $2::jsonb, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [key, JSON.stringify(out)]);
+        const out = await CompsService.forProperty(req.params.propertyId, { refresh: Boolean(req.query.refresh) });
+        if (!out) return res.status(404).json({ error: 'Property not found.' });
         res.json(out);
     } catch (err) {
         res.status(502).json({ error: `Comparable sales are unavailable right now: ${err.message}` });
@@ -2204,7 +2205,7 @@ apiRouter.get('/activity', async (req, res) => {
         const q = req.query || {};
         const phone = digits(q.phone).length === 10 ? digits(q.phone) : null;
         const email = String(q.email || '').trim().toLowerCase().includes('@') ? String(q.email).trim().toLowerCase() : null;
-        const address = String(q.address || '').trim().toLowerCase() || null;
+        const address = String(q.address || '').split(',')[0].trim().toLowerCase() || null; // matched on the street line
         const leadId = /^[0-9a-f-]{36}$/i.test(String(q.leadId || '')) ? q.leadId : null;
         const limit = Math.min(Number(q.limit) || 100, 300);
         if (!phone && !email && !address && !leadId && !q.dealId) return res.json({ items: [] });
@@ -2214,19 +2215,22 @@ apiRouter.get('/activity', async (req, res) => {
                FROM core.conversation_desk_messages m JOIN core.conversation_desk_threads t ON t.id = m.thread_id
               WHERE ($1::text IS NOT NULL AND right(regexp_replace(coalesce(t.contact_phone, ''), '[^0-9]', '', 'g'), 10) = $1)
                  OR ($2::text IS NOT NULL AND lower(t.contact_email) = $2)
-                 OR ($3::text IS NOT NULL AND lower(t.property_address) = $3)
+                 OR ($3::text IS NOT NULL AND lower(trim(split_part(t.property_address, ',', 1))) = $3)
               ORDER BY m.sent_at DESC LIMIT $4`, [phone, email, address, limit]);
-        msgs.forEach(m => items.push({ id: 'msg-' + m.id, at: m.sent_at, kind: m.platform_id === 'email' ? 'email' : /sms|text|podio/i.test(m.platform_id) ? 'text' : m.platform_id || 'message',
-            direction: /agent|user|team|outbound/i.test(m.sender_type) ? 'out' : 'in', from: m.sender_name, text: m.content }));
+        msgs.filter(m => !isInternalAlert(m.content)).forEach(m => items.push({ id: 'msg-' + m.id, at: m.sent_at, kind: m.platform_id === 'email' ? 'email' : /sms|text|podio/i.test(m.platform_id) ? 'text' : /smrtphone|call/i.test(m.platform_id) ? 'call' : m.platform_id || 'message',
+            direction: /agent|user|team|outbound/i.test(m.sender_type) ? 'out' : 'in', from: m.sender_name, text: readable(m.content) }));
         const { rows: acts } = await pool.query(
             `SELECT i.interaction_id, i.method, i.direction, i.actor_id, i.result, i.notes, i.occurred_at
-               FROM core.interactions i LEFT JOIN core.people pe ON pe.person_id = i.person_id
+               FROM core.interactions i LEFT JOIN core.people pe ON pe.person_id = i.person_id LEFT JOIN core.properties pr ON pr.property_id = i.property_id
               WHERE ($1::uuid IS NOT NULL AND i.lead_id = $1)
                  OR ($2::text IS NOT NULL AND right(regexp_replace(coalesce(pe.primary_phone, ''), '[^0-9]', '', 'g'), 10) = $2)
                  OR ($3::text IS NOT NULL AND lower(pe.primary_email) = $3)
-              ORDER BY i.occurred_at DESC LIMIT $4`, [leadId, phone, email, limit]);
-        acts.forEach(a => items.push({ id: 'int-' + a.interaction_id, at: a.occurred_at, kind: String(a.method).toLowerCase(), direction: a.direction === 'OUTBOUND' ? 'out' : 'in',
-            from: a.actor_id, text: [a.result, a.notes].filter(Boolean).join(' – ') || (a.method + (a.direction === 'OUTBOUND' ? ' sent' : ' received')) }));
+                 OR ($5::text IS NOT NULL AND lower(trim(split_part(pr.address_line1, ',', 1))) = $5)
+              ORDER BY i.occurred_at DESC LIMIT $4`, [leadId, phone, email, limit, address]);
+        // The same message is kept in the conversation and in the log; it is listed once.
+        const twin = a => items.some(m => m.id.startsWith('msg-') && m.kind === String(a.method).toLowerCase() && (m.direction === 'out') === (a.direction === 'OUTBOUND') && Math.abs(new Date(m.at) - new Date(a.occurred_at)) < 120000);
+        acts.filter(a => !isInternalAlert(a.notes) && !twin(a)).forEach(a => items.push({ id: 'int-' + a.interaction_id, at: a.occurred_at, kind: String(a.method).toLowerCase(), direction: a.direction === 'OUTBOUND' ? 'out' : 'in',
+            from: a.actor_id, text: [a.result, readable(a.notes)].filter(Boolean).join(' – ') || (a.method + (a.direction === 'OUTBOUND' ? ' sent' : ' received')) }));
         if (q.dealId) {
             const { rows: [deal] } = await pool.query('SELECT history, offers FROM crm.deal_funnel WHERE id = $1', [q.dealId]);
             (deal?.history || []).forEach((h, i) => {
@@ -2373,10 +2377,19 @@ apiRouter.get('/tasks', async (req, res) => {
                        t.is_completed, t.due_time, t.linked_entity_type, t.linked_entity_id, t.created_at, t.completed_at,
                        t.description AS task_description, t.deal_ref,
                        p.address_line1 as property_address, p.city as property_city, p.parcel_raw,
-                       pe.full_name as rep_name
+                       pe.full_name as rep_name, w.contact_email, w.contact_phone, coalesce(lp.full_name, th.contact_name, sc.seller_name) AS contact_name,
+                       lpr.address_line1 AS lead_address, lpr.city AS lead_city, coalesce(nullif(th.property_address, ''), sc.property_address) AS thread_address
                 FROM core.tasks t
                 LEFT JOIN core.properties p ON t.linked_entity_id = p.property_id
                 LEFT JOIN core.people pe ON t.owner_id = pe.person_id::text
+                -- Who the task is about: the lead it was made from, or the address written in it ("Follow up with name@domain.com").
+                LEFT JOIN core.leads l ON t.linked_entity_type = 'LEAD' AND l.lead_id = t.linked_entity_id
+                LEFT JOIN core.people lp ON lp.person_id = l.person_id
+                LEFT JOIN core.properties lpr ON lpr.property_id = l.property_id
+                LEFT JOIN LATERAL (SELECT coalesce(nullif(t.contact_email, ''), lp.primary_email, substring(t.title from '[[:alnum:]._%+-]+@[[:alnum:].-]+[.][[:alpha:]]{2,}')) AS email) e ON TRUE
+                LEFT JOIN LATERAL (SELECT contact_name, contact_phone, property_address FROM core.conversation_desk_threads WHERE e.email IS NOT NULL AND lower(contact_email) = lower(e.email) ORDER BY last_message_at DESC LIMIT 1) th ON TRUE
+                LEFT JOIN LATERAL (SELECT seller_name, phone, property_address FROM crm.seller_contacts WHERE e.email IS NOT NULL AND lower(email) = lower(e.email) ORDER BY (coalesce(phone, '') = ''), updated_at DESC LIMIT 1) sc ON TRUE
+                LEFT JOIN LATERAL (SELECT e.email AS contact_email, coalesce(nullif(t.contact_phone, ''), nullif(lp.primary_phone, ''), nullif(th.contact_phone, ''), nullif(sc.phone, '')) AS contact_phone) w ON TRUE
                 ORDER BY t.is_completed ASC, t.created_at DESC
             `);
             if (rows && rows.length > 0) {
@@ -2391,8 +2404,8 @@ apiRouter.get('/tasks', async (req, res) => {
                         ? `${r.property_address}${r.property_city ? ', ' + r.property_city : ''}`
                         : '';
                     const parcelNumber = r.parcel_raw ? `DUV-${r.parcel_raw}` : '';
-                    const assignee = r.rep_name || r.owner_id || actorName(req);
-                    const initials = assignee.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() || 'AR';
+                    const assignee = r.rep_name || r.owner_id || '';
+                    const initials = assignee.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() || '–';
                     return {
                         id: r.task_id,
                         task_id: r.task_id,
@@ -2410,6 +2423,11 @@ apiRouter.get('/tasks', async (req, res) => {
                         parcel: parcelNumber,
                         assignee: assignee,
                         repInitials: initials,
+                        contactName: r.contact_name || '',
+                        contactEmail: r.contact_email || '',
+                        contactPhone: r.contact_phone || '',
+                        contactAddress: r.lead_address ? [r.lead_address, r.lead_city].filter(Boolean).join(', ') : r.thread_address || '',
+                        leadId: r.linked_entity_type === 'LEAD' ? r.linked_entity_id : null,
                         dueOn,
                         dueTime: r.due_time || null,
                         completedAt: r.completed_at || null,
@@ -2429,7 +2447,7 @@ apiRouter.get('/tasks', async (req, res) => {
 
 apiRouter.post('/tasks', async (req, res) => {
     try {
-        const { title, deal, description, category, dueDate, priority, assignee } = req.body || {};
+        const { title, deal, description, category, dueDate, priority, assignee, contactEmail, contactPhone } = req.body || {};
         if (!title || !String(title).trim()) return res.status(400).json({ error: 'Task title is required' });
         const rep = assignee || actorName(req);
         // A real calendar date is kept as a date too, so every page can tell when the task is due.
@@ -2438,9 +2456,9 @@ apiRouter.post('/tasks', async (req, res) => {
             return res.status(400).json({ error: 'The due date is not a valid date.' });
         }
         const { rows: [row] } = await pool.query(
-            `INSERT INTO core.tasks (title, status, category, priority, is_completed, due_time, due_date, owner_id, description, deal_ref)
-             VALUES ($1, 'PENDING', $2, $3, false, $4, $5::timestamptz, $6, $7, $8) RETURNING *`,
-            [String(title).trim(), category || 'General', priority || 'Medium', dueDate || null, dueDay ? dueDay + 'T12:00:00Z' : null, rep, description ? String(description).trim() : null, deal ? String(deal).trim() : null]);
+            `INSERT INTO core.tasks (title, status, category, priority, is_completed, due_time, due_date, owner_id, description, deal_ref, contact_email, contact_phone)
+             VALUES ($1, 'PENDING', $2, $3, false, $4, $5::timestamptz, $6, $7, $8, $9, $10) RETURNING *`,
+            [String(title).trim(), category || 'General', priority || 'Medium', dueDate || null, dueDay ? dueDay + 'T12:00:00Z' : null, rep, description ? String(description).trim() : null, deal ? String(deal).trim() : null, String(contactEmail || '').trim() || null, String(contactPhone || '').trim() || null]);
         await audit(pool, { actor: actorName(req), action: 'TASK_CREATED', entityType: 'TASK', entityId: row.task_id, diff: { title: row.title, assignee: rep } });
         const due = row.due_time || '';
         res.status(201).json({
@@ -2478,6 +2496,23 @@ apiRouter.patch('/tasks/:id', async (req, res) => {
             ({ rows: [r] } = await pool.query(`UPDATE core.tasks SET owner_id = $1 WHERE task_id::text = $2 RETURNING *`, [ownerId, id]));
             if (!r) return res.status(404).json({ error: 'Task not found' });
             await audit(pool, { actor: actorName(req), action: 'TASK_ASSIGNED', entityType: 'TASK', entityId: r.task_id, diff: { assignee: assigneeName || null } });
+        }
+        // Edit and Reschedule: the wording, the day, and who the task is about.
+        const edit = req.body || {}, sets = [], vals = [id];
+        const put = (col, v) => { vals.push(v); sets.push(`${col} = $${vals.length}`); };
+        if ('title' in edit) { if (!String(edit.title || '').trim()) return res.status(400).json({ error: 'Task title is required' }); put('title', String(edit.title).trim()); }
+        if ('description' in edit) put('description', String(edit.description || '').trim() || null);
+        if ('contactEmail' in edit) put('contact_email', String(edit.contactEmail || '').trim() || null);
+        if ('contactPhone' in edit) put('contact_phone', String(edit.contactPhone || '').trim() || null);
+        if ('dueDate' in edit) {
+            const day = edit.dueDate ? parseDueDay(edit.dueDate) : null;
+            if (edit.dueDate && !day) return res.status(400).json({ error: 'The due date is not a valid date.' });
+            put('due_date', day ? day + 'T12:00:00Z' : null); put('due_time', edit.dueDate || null);
+        }
+        if (sets.length) {
+            ({ rows: [r] } = await pool.query(`UPDATE core.tasks SET ${sets.join(', ')} WHERE task_id::text = $1 RETURNING *`, vals));
+            if (!r) return res.status(404).json({ error: 'Task not found' });
+            await audit(pool, { actor: actorName(req), action: 'TASK_UPDATED', entityType: 'TASK', entityId: r.task_id, diff: { fields: Object.keys(edit) } });
         }
         if (!r) return res.status(400).json({ error: 'Nothing to update' });
         res.json({ id: r.task_id, task_id: r.task_id, title: r.title, status: r.status, is_completed: r.is_completed, done: r.is_completed, ...(assignee !== undefined ? { assignee: assigneeName || null } : {}) });
@@ -2527,7 +2562,7 @@ apiRouter.get('/notifications', async (req, res) => {
     try {
         const { rows: [result] } = await pool.query(`
             WITH live_notifications AS (
-                SELECT * FROM ops.notifications WHERE notification_id <> ALL($1::uuid[])
+                SELECT * FROM ops.notifications WHERE notification_id <> ALL($1::uuid[]) AND (recipient IS NULL OR recipient = $3)
             ), latest AS (
                 SELECT * FROM live_notifications
                 WHERE NOT $2::boolean OR is_read = false
@@ -2538,7 +2573,7 @@ apiRouter.get('/notifications', async (req, res) => {
                 (SELECT count(*)::int FROM live_notifications WHERE is_read = false) AS unread_count,
                 coalesce(json_agg(latest ORDER BY latest.created_at DESC, latest.notification_id DESC), '[]') AS notifications
             FROM latest
-        `, [demoNotificationIds, req.query.unread_only === 'true']);
+        `, [demoNotificationIds, req.query.unread_only === 'true', actorName(req)]);
 
         res.json({
             total: result.notifications.length,
@@ -2620,7 +2655,7 @@ apiRouter.patch('/notifications/:id/read', async (req, res) => {
 
 apiRouter.post('/notifications/mark-all-read', async (req, res) => {
     try {
-        await pool.query(`UPDATE ops.notifications SET is_read = true, read_at = NOW() WHERE is_read = false`);
+        await pool.query(`UPDATE ops.notifications SET is_read = true, read_at = NOW() WHERE is_read = false AND (recipient IS NULL OR recipient = $1)`, [actorName(req)]);
         res.json({ success: true, message: 'All notifications marked as read' });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -2639,7 +2674,7 @@ apiRouter.delete('/notifications/:id', async (req, res) => {
 
 apiRouter.post('/notifications/clear-all', async (req, res) => {
     try {
-        await pool.query(`DELETE FROM ops.notifications`);
+        await pool.query(`DELETE FROM ops.notifications WHERE recipient IS NULL OR recipient = $1`, [actorName(req)]);
         res.json({ success: true, message: 'All notifications cleared' });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -3909,11 +3944,11 @@ const followUpDate = value => {
 const followUpDto = r => {
     const seller = r.contact_name || '';
     return {
-        id: r.id, seller, address: r.property_address || '', parcelId: r.parcel_raw || '', phone: r.phone || '', email: '',
+        id: r.id, seller, address: r.property_address || '', parcelId: r.parcel_raw || '', phone: r.phone || '', email: r.email || '',
         cadenceStage: r.cadence_stage || '', motivation: r.priority === 'High' || r.priority === 'Overdue' ? 'Hot' : '', channel: 'Call',
         lastOffer: null, arv: null, dueDate: r.due_on || '', overdue: Boolean(r.is_overdue), dueUrgency: r.priority === 'Overdue' || r.is_overdue ? 'urgent' : 'medium',
         attemptCount: r.attempt_count || 0, done: r.status === 'COMPLETED',
-        activityCount: r.activity_count || 0, assignedRep: '', repInitials: seller.split(' ').filter(Boolean).map(w => w[0]).join('').toUpperCase().slice(0, 2),
+        activityCount: r.activity_count || 0, assignedRep: r.assigned_to || '', repInitials: seller.split(' ').filter(Boolean).map(w => w[0]).join('').toUpperCase().slice(0, 2),
         status: r.status, notes: r.notes || '', created_at: r.created_at
     };
 };
@@ -3941,9 +3976,9 @@ apiRouter.post('/follow-ups', async (req, res) => {
         const due = followUpDate(req.body.dueDate);
         if (due === false) return res.status(400).json({ error: 'Enter the due date as MM/DD/YYYY.' });
         const { rows: [row] } = await pool.query(
-            `INSERT INTO core.outreach_calls (id, contact_name, phone, property_address, property_id, cadence_stage, priority, notes, due_at, status, created_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING',NOW()) RETURNING *, ${FOLLOW_UP_DUE}`,
-            ['call-' + crypto.randomUUID(), seller, phone || '', address || null, propertyId || null, cadenceStage || null, ['High', 'Overdue', 'Normal'].includes(priority) ? priority : 'Normal', notes || null, due || null]);
+            `INSERT INTO core.outreach_calls (id, contact_name, phone, property_address, property_id, cadence_stage, priority, notes, due_at, email, assigned_to, status, created_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'PENDING',NOW()) RETURNING *, ${FOLLOW_UP_DUE}`,
+            ['call-' + crypto.randomUUID(), seller, phone || '', address || null, propertyId || null, cadenceStage || null, ['High', 'Overdue', 'Normal'].includes(priority) ? priority : 'Normal', notes || null, due || null, String(req.body.email || '').trim() || null, String(req.body.assignedRep || '').trim() || (await nextOwner())]);
         await audit(pool, { actor: actorName(req), action: 'FOLLOW_UP_CREATED', entityType: 'FOLLOW_UP', entityId: crypto.randomUUID(), diff: { followUpId: row.id } });
         res.status(201).json(followUpDto(row));
     } catch (err) {
@@ -3960,9 +3995,9 @@ apiRouter.patch('/follow-ups/:id', async (req, res) => {
         const { rows: [row] } = await pool.query(
             `UPDATE core.outreach_calls SET status = coalesce($2, status), priority = coalesce($3, priority), notes = coalesce($4, notes),
                cadence_stage = coalesce($5, cadence_stage), due_at = CASE WHEN $6 THEN $7::date ELSE due_at END,
-               attempt_count = coalesce($8, attempt_count), updated_at = now() WHERE id = $1 RETURNING *, ${FOLLOW_UP_DUE}`,
+               attempt_count = coalesce($8, attempt_count), email = coalesce($9, email), assigned_to = coalesce($10, assigned_to), phone = coalesce($11, phone), updated_at = now() WHERE id = $1 RETURNING *, ${FOLLOW_UP_DUE}`,
             [req.params.id, ['PENDING', 'COMPLETED'].includes(status) ? status : null, ['High', 'Overdue', 'Normal'].includes(priority) ? priority : null, notes ?? null, cadenceStage ?? null, due !== undefined, due ?? null,
-                Number.isInteger(attemptCount) && attemptCount >= 0 ? attemptCount : null]);
+                Number.isInteger(attemptCount) && attemptCount >= 0 ? attemptCount : null, req.body?.email || null, req.body?.assignedRep || null, req.body?.phone || null]);
         if (!row) return res.status(404).json({ error: 'Follow-up not found' });
         res.json(followUpDto(row));
     } catch (err) {
@@ -4672,6 +4707,8 @@ apiRouter.get('/communications', async (req, res) => {
         const { rows: threadsRows } = await pool.query(threadsQuery);
 
         const threadIds = threadsRows.map(r => r.id);
+        const [members, { rows: stateRows }] = await Promise.all([teamMembers(), pool.query('SELECT key, value FROM ops.kv_store WHERE key LIKE $1', [COMM_STATE_PREFIX + '%'])]);
+        const states = new Map(stateRows.map(r => [r.key.slice(COMM_STATE_PREFIX.length), r.value || {}])), told = {}, hidden = new Set();
         let messagesByThread = {};
         if (threadIds.length > 0) {
             const msgsQuery = `
@@ -4682,12 +4719,14 @@ apiRouter.get('/communications', async (req, res) => {
             `;
             const { rows: msgs } = await pool.query(msgsQuery, [threadIds]);
             for (const m of msgs) {
+                // Alerts to our own team are not part of the conversation; only what they say about the lead is used.
+                if (m.sender_type !== 'lead' && isInternalAlert(m.content)) { told[m.thread_id] = { ...told[m.thread_id], ...Object.fromEntries(Object.entries(alertDetails(m.content)).filter(([, v]) => v)) }; hidden.add(m.thread_id); continue; }
                 if (!messagesByThread[m.thread_id]) messagesByThread[m.thread_id] = [];
                 messagesByThread[m.thread_id].push({
                     id: m.id,
                     sender: m.sender_type === 'lead' ? 'contact' : 'rep',
                     name: m.sender_name,
-                    text: m.content,
+                    text: readable(m.content),
                     links: Array.isArray(m.links) ? m.links : [],
                     attachments: Array.isArray(m.attachments) ? m.attachments : [],
                     time: deskTimeFormat.format(new Date(m.sent_at)),
@@ -4697,7 +4736,10 @@ apiRouter.get('/communications', async (req, res) => {
             }
         }
 
-        const threads = threadsRows.map((t) => {
+        // A conversation made only of alerts is not a conversation.
+        const threads = threadsRows.filter(t => messagesByThread[t.id] || !hidden.has(t.id)).map((t, i) => {
+            const list = messagesByThread[t.id] || [], last = list[list.length - 1], state = states.get(t.id) || {}, sentBy = [...list].reverse().find(m => m.outgoing && members.some(p => p.name === m.name))?.name;
+            const waiting = Boolean(last?.outgoing), automated = isAutomatedSender(t.contact_email);
             let commType = 'SMS';
             if (t.platform_id === 'smrtphone' || t.platform_id === 'calls') commType = 'Calls';
             else if (t.platform_id === 'email' || t.platform_id === 'gmail') commType = 'Email';
@@ -4707,15 +4749,22 @@ apiRouter.get('/communications', async (req, res) => {
             return {
                 id: t.id,
                 contact: t.contact_name,
-                phone: t.contact_phone || '',
+                phone: t.contact_phone || told[t.id]?.phone || '',
                 email: t.contact_email,
-                address: t.property_address || '',
+                address: t.property_address || told[t.id]?.address || '',
                 property_id: t.property_id,
                 parcelId: t.parcel_raw,
                 type: commType,
                 role: t.status || '',
                 source: t.platform_id ? t.platform_id.toUpperCase() : 'CRM',
-                lastMessage: t.last_message_preview || '',
+                lastMessage: last ? last.text.slice(0, 200) : readable(t.last_message_preview),
+                lastAt: last?.at || t.last_message_at,
+                automated,
+                // Who handles it, and the next follow-up: three days after our last message when nobody has answered or picked another day.
+                assignedRep: state.owner || sentBy || (members.length ? members[threadIds.indexOf(t.id) % members.length].name : ''),
+                followUpOn: state.followUpOn || (waiting ? new Date(new Date(last.at).getTime() + 3 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) : null),
+                doneAt: state.done || 0,
+                note: state.note || '',
                 time: t.last_message_at ? deskTimeFormat.format(new Date(t.last_message_at)) : '',
                 unread: (t.unread_count || 0) > 0,
                 messages: messagesByThread[t.id] || []
@@ -4757,6 +4806,11 @@ apiRouter.put('/communications/state/:threadId', async (req, res) => {
         if ('owner' in body) patch.owner = String(body.owner || '').trim().slice(0, 120);
         if ('snoozeUntil' in body) patch.snoozeUntil = Number(body.snoozeUntil) > 0 ? Number(body.snoozeUntil) : 0;
         if ('done' in body) patch.done = Number(body.done) > 0 ? Number(body.done) : 0;
+        if ('note' in body) patch.note = String(body.note || '').trim().slice(0, 500);
+        if ('followUpOn' in body) {
+            if (body.followUpOn && !parseDueDay(body.followUpOn)) return res.status(400).json({ ok: false, error: 'Choose a valid follow-up date.' });
+            patch.followUpOn = body.followUpOn ? parseDueDay(body.followUpOn) : null;
+        }
         const logText = typeof body.logText === 'string' ? body.logText.trim().slice(0, 200) : '';
         const key = COMM_STATE_PREFIX + id;
         const state = await withTransaction(async client => {
@@ -4797,7 +4851,13 @@ apiRouter.post('/communications/messages', async (req, res, next) => {
         const to = isEmail ? thread.contact_email : thread.contact_phone;
         if (!to && !META_PLATFORMS[thread.platform_id]) return res.status(409).json({ error: 'This contact has no address or number for the selected channel.' });
 
-        const subject = 'Property update from HushHawk';
+        // A reply keeps the subject of the message it answers.
+        let subject = String(req.body.subject || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 200);
+        if (isEmail && !subject) {
+            const { rows } = await pool.query(`SELECT content FROM core.conversation_desk_messages WHERE thread_id = $1 AND content LIKE 'Subject: %' ORDER BY (sender_type = 'lead') DESC, sent_at DESC LIMIT 5`, [threadId]);
+            const original = rows.filter(r => !isInternalAlert(r.content)).map(r => /^Subject:\s*([\s\S]{1,200}?)\s+—\s/.exec(r.content)?.[1]).find(Boolean);
+            subject = original ? (/^re:/i.test(original) ? readable(original) : `Re: ${readable(original)}`) : 'Your property';
+        }
         const carrier = await (META_PLATFORMS[thread.platform_id] ? MetaService.sendToThread(threadId, message) : isEmail
             ? DeliveryService.email({ to, subject, text: message, leadName: thread.contact_name, propertyAddress: thread.property_address })
             : DeliveryService.text({ to, message, leadName: thread.contact_name, propertyAddress: thread.property_address }));
@@ -5250,7 +5310,43 @@ apiRouter.get('/calendar', (req, res) => {
     res.json({ total: events.length, events });
 });
 
-apiRouter.post('/calendar', (req, res) => {
+/** The parts of an appointment about people and sending, cleaned. Only the keys that were given are returned. */
+function calendarExtras(b, current = {}) {
+    const out = {}, bad = message => Object.assign(new Error(message), { status: 400 });
+    if ('contactEmail' in b) { out.contactEmail = String(b.contactEmail || '').trim(); if (out.contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(out.contactEmail)) throw bad('That email address is not valid.'); }
+    if ('meetingUrl' in b) { out.meetingUrl = String(b.meetingUrl || '').trim(); if (out.meetingUrl && !/^https:\/\/[^\s]+$/i.test(out.meetingUrl)) throw bad('The meeting link must start with https://'); }
+    if ('propertyId' in b) out.propertyId = /^[0-9a-f-]{36}$/i.test(String(b.propertyId || '')) ? b.propertyId : null;
+    if ('reminders' in b) { out.reminders = cleanMinutes(b.reminders); if (JSON.stringify(out.reminders) !== JSON.stringify(current.reminders)) out.reminders_set_at = new Date().toISOString(); }
+    if ('remindBy' in b) out.remindBy = ['email', 'text'].includes(b.remindBy) ? b.remindBy : '';
+    if ('meetingApp' in b) out.meetingApp = String(b.meetingApp || '').slice(0, 30);
+    if ('durationMinutes' in b) out.durationMinutes = Math.min(Math.max(Math.round(Number(b.durationMinutes)) || 60, 5), 600);
+    if ('sendChannels' in b) { out.clientChannels = (Array.isArray(b.sendChannels) ? b.sendChannels : []).filter(c => c === 'email' || c === 'text'); out.clientReminders = Boolean(b.clientReminders) && out.clientChannels.length > 0; }
+    return out;
+}
+const senderOf = async req => (await teamMembers(actorName(req))).find(m => m.name === actorName(req)) || { name: actorName(req) };
+
+/** What the seller or client would receive. Nothing is sent. */
+apiRouter.post('/calendar/preview', async (req, res) => {
+    try {
+        const b = req.body || {}, kind = ['new', 'changed', 'cancelled'].includes(b.kind) ? b.kind : 'new';
+        const message = composeMessage({ ...b, inviteToken: b.inviteToken || (kind === 'cancelled' ? null : 'link-is-added-when-sent') }, kind, await senderOf(req));
+        res.json({ ...message, to: { email: b.contactEmail || '', text: b.phone || '' } });
+    } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+
+/** Sends the current details of an appointment to its seller or client. kind: new | changed | cancelled. */
+apiRouter.post('/calendar/events/:id/send', async (req, res) => {
+    try {
+        const event = db.data.crm.calendar_events.find(e => e.id === req.params.id);
+        if (!event) return res.status(404).json({ error: 'Appointment not found' });
+        const channels = (Array.isArray(req.body?.channels) ? req.body.channels : []).filter(c => c === 'email' || c === 'text');
+        if (!channels.length) return res.status(400).json({ error: 'Choose email or text.' });
+        const results = await AppointmentService.notify(event, { kind: ['new', 'changed', 'cancelled'].includes(req.body?.kind) ? req.body.kind : 'new', channels, sender: await senderOf(req), user: req.user });
+        res.json({ event, results });
+    } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+
+apiRouter.post('/calendar', async (req, res) => {
     try {
         const { title, type, date, time, address, rep, notes, contactName, phone, lockbox, parcelId, repeat } = req.body || {};
         const repeatRule = cleanRepeat(repeat);
@@ -5259,24 +5355,42 @@ apiRouter.post('/calendar', (req, res) => {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return res.status(400).json({ error: 'A date in YYYY-MM-DD format is required' });
         if (Number.isNaN(Date.parse(`${date}T00:00:00Z`))) return res.status(400).json({ error: 'That date is not valid' });
         if (!time || !String(time).trim()) return res.status(400).json({ error: 'A time is required' });
+        const extras = calendarExtras(req.body || {}), channels = extras.clientChannels || [];
+        if (channels.includes('email') && !extras.contactEmail) return res.status(400).json({ error: 'Add an email address, or turn off sending by email.' });
+        if (channels.includes('text') && !phone) return res.status(400).json({ error: 'Add a phone number, or turn off sending by text.' });
+        if (channels.length && !easternInstant(date, time)) return res.status(400).json({ error: 'Choose a start time first.' });
+        if (extras.meetingApp === 'zoom') { const m = await Zoom.create({ topic: title, date, time, durationMinutes: extras.durationMinutes || 60 }); extras.meetingUrl = m.joinUrl; extras.zoomMeetingId = m.id; }
+        else if (extras.meetingApp === 'jitsi') extras.meetingUrl = `https://meet.jit.si/HushHawk-${crypto.randomBytes(6).toString('hex')}`;
 
         const event = {
             id: crypto.randomUUID(), date, ...describeDay(date), time: String(time).trim(), title: String(title).trim(),
             address: address || '', parcelId: parcelId || '', type: type || '', rep: rep || actorName(req), contactName: contactName || '',
-            phone: phone || '', lockbox: lockbox || '', notes: notes || '', repeat: repeatRule, completed: false, created_by: actorName(req), created_at: new Date().toISOString()
+            phone: phone || '', lockbox: lockbox || '', notes: notes || '', repeat: repeatRule, completed: false, created_by: actorName(req), created_at: new Date().toISOString(), ...extras
         };
         db.data.crm.calendar_events.unshift(event);
         db.persist();
+        // The appointment is part of its property's history.
+        if (event.propertyId) await pool.query(`INSERT INTO core.interactions (property_id, lead_id, method, direction, actor_id, result, notes, occurred_at)
+            SELECT p.property_id, (SELECT lead_id FROM core.leads WHERE property_id = p.property_id ORDER BY created_at DESC LIMIT 1), 'MEETING', 'OUTBOUND', $2, 'SCHEDULED', $3, now() FROM core.properties p WHERE p.property_id = $1`,
+            [event.propertyId, actorName(req), `${event.title} on ${event.dateString} at ${event.time}${event.contactName ? ' with ' + event.contactName : ''}`]).catch(e => console.error('[Calendar] property history not saved:', e.message));
+        if (channels.length) await AppointmentService.notify(event, { kind: 'new', channels, sender: await senderOf(req), user: req.user });
         db.logAudit({ actor: actorName(req), action: 'CALENDAR_EVENT_CREATED', entityType: 'CALENDAR_EVENT', entityId: event.id, redactedDiff: { title: event.title, date } });
         res.status(201).json(event);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(err.status || 500).json({ error: err.message });
     }
 });
 
-apiRouter.patch('/calendar/events/:id', (req, res) => {
+apiRouter.patch('/calendar/events/:id', async (req, res) => {
     const event = db.data.crm.calendar_events.find(e => e.id === req.params.id);
     if (!event) return res.status(404).json({ error: 'Appointment not found' });
+    try {
+        const b = req.body || {}, extras = calendarExtras(b, event);
+        // A meeting saved without a link gets one when an app is chosen.
+        if (!event.meetingUrl && !extras.meetingUrl && extras.meetingApp === 'zoom') { const m = await Zoom.create({ topic: b.title || event.title, date: b.date || event.date, time: b.time || event.time, durationMinutes: extras.durationMinutes || event.durationMinutes || 60 }); extras.meetingUrl = m.joinUrl; extras.zoomMeetingId = m.id; }
+        else if (!event.meetingUrl && !extras.meetingUrl && extras.meetingApp === 'jitsi') extras.meetingUrl = `https://meet.jit.si/HushHawk-${crypto.randomBytes(6).toString('hex')}`;
+        Object.assign(event, extras);
+    } catch (err) { return res.status(err.status || 500).json({ error: err.message }); }
     for (const key of ['title', 'time', 'address', 'rep', 'notes', 'contactName', 'phone', 'lockbox', 'type', 'completed']) {
         if (req.body && key in req.body) event[key] = req.body[key];
     }
@@ -5576,7 +5690,9 @@ apiRouter.get('/live', async (req, res) => {
 apiRouter.get('/dashboard/overview', async (req, res) => {
     try {
         const [props, deals, leads, followUps, threads, events, radar, recent] = await Promise.all([
-            pool.query(`SELECT count(*)::int AS total, coalesce(sum(assessed_value), 0) AS value FROM core.properties`),
+            pool.query(`SELECT count(*)::int AS total, coalesce(sum(assessed_value), 0) AS value, count(*) FILTER (WHERE bal IS NOT NULL AND assessed_value > 0)::int AS with_loan,
+                               coalesce(sum(assessed_value - bal) FILTER (WHERE bal IS NOT NULL AND assessed_value > 0), 0) AS equity
+                        FROM (SELECT assessed_value, CASE WHEN metadata->>'loan_balance' ~ '^[0-9]+([.][0-9]+)?$' THEN (metadata->>'loan_balance')::numeric END AS bal FROM core.properties) p`),
             pool.query(`SELECT id, code, address, city, state, milestone_index, closing_date, created_at, coalesce(days_in_stage, 0) AS days_in_stage, buyer, title_agency, inspection_date, history
                         FROM crm.deal_funnel ORDER BY milestone_index DESC, created_at DESC`),
             pool.query(`SELECT l.lead_id, l.status, l.created_at, l.first_source_code, coalesce(s.source_name, l.first_source_code, 'Unknown') AS source,
@@ -5597,7 +5713,7 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
                         ORDER BY count(DISTINCT e.pillar_code) DESC, max(coalesce(e.event_date::timestamptz, e.created_at)) DESC LIMIT 50`),
             pool.query(`SELECT m.id, m.thread_id, m.sender_type, m.sent_at, left(m.content, 400) AS content, t.contact_name, t.contact_email, t.contact_phone, t.platform_id, t.unread_count,
                                coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(m.attachments) = 'array' THEN m.attachments END), 0)::int AS files
-                        FROM core.conversation_desk_messages m JOIN core.conversation_desk_threads t ON t.id = m.thread_id ORDER BY m.sent_at DESC NULLS LAST LIMIT 12`)
+                        FROM core.conversation_desk_messages m JOIN core.conversation_desk_threads t ON t.id = m.thread_id ORDER BY m.sent_at DESC NULLS LAST LIMIT 80`)
         ]);
         const now = Date.now();
         // Steps ticked in Contracts count here too, so this page and Contracts always agree.
@@ -5633,7 +5749,11 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
         res.json({
             kpis: {
                 totalProperties: props.rows[0].total, activeDeals: open.filter(d => d.milestone_index >= 1).length, underContract: contractStage.length,
-                inEscrow: escrow.length, inTitle: title.length, closing30: closingSoon.length, totalValue: Number(props.rows[0].value) || 0, totalEquity: null
+                inEscrow: escrow.length, inTitle: title.length, closing30: closingSoon.length, totalValue: Number(props.rows[0].value) || 0,
+                // Which stage the closings are in, so the number can be matched to the boxes beside it.
+                closing30By: Object.entries(closingSoon.reduce((a, d) => { const n = stageOf(d.milestone_index); a[n] = (a[n] || 0) + 1; return a; }, {})).map(([name, count]) => ({ name, count })),
+                // County value minus the loan balance, only for properties whose loan balance has been entered.
+                totalEquity: props.rows[0].with_loan ? Number(props.rows[0].equity) : null, equityKnown: props.rows[0].with_loan
             },
             work: {
                 counts: { actNow: work.filter(w => w.priority !== 'Medium').length, newLeads: work.filter(w => String(w.status).toUpperCase() === 'NEW').length,
@@ -5647,10 +5767,10 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
             },
             messages: {
                 email: platform('email'), text: platform('podio'), calls: platform('smrtphone'),
-                recent: recent.rows.map(m => ({
+                recent: recent.rows.filter(m => !isInternalAlert(m.content)).slice(0, 12).map(m => ({
                     id: m.id, threadId: m.thread_id, contact: m.contact_name || m.contact_email || m.contact_phone || 'Unknown contact', incoming: m.sender_type === 'lead',
                     kind: m.platform_id === 'email' ? 'Email' : m.platform_id === 'smrtphone' ? 'Call' : 'Text', unread: m.unread_count > 0, files: m.files, at: m.sent_at,
-                    text: String(m.content || '').replace(/<[^>]*>/g, ' ').replace(/^Subject:\s*/, '').replace(/\s+/g, ' ').trim().slice(0, 160)
+                    text: readable(m.content).replace(/^Subject:\s*/, '').replace(/\s+/g, ' ').trim().slice(0, 160)
                 })),
                 total: threads.rows.reduce((s, r) => s + r.threads, 0), unread: threads.rows.reduce((s, r) => s + r.unread, 0)
             },

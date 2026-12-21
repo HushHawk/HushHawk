@@ -88,7 +88,7 @@
                 <button class="cx-btn gold" :disabled="savingFacts"><HhIcon name="save" /> Save Details</button>
               </form>
               <p v-if="factNote" class="cx-muted">{{ factNote }}</p>
-              <ul v-if="!facts" class="pc-kv">
+              <ul v-if="!facts" class="pc-kv two">
                 <li><span>Address</span><b>{{ fullAddress }}</b></li>
                 <li><span>Property Type</span><b>{{ typeText(sel) || '—' }}<small v-if="typeText(sel) && !propertyTypeOf(sel).chosen" class="cx-muted" title="Read from the county record or the old type. Use Edit Details to confirm it."> (from county record)</small></b></li>
                 <li><span>Bedrooms / Baths</span><b>{{ meta.bedrooms || '—' }} / {{ meta.bathrooms || '—' }}</b></li>
@@ -110,14 +110,16 @@
             </div>
             <div class="cx-panel">
               <h3><HhIcon name="wrench" /> Condition &amp; Opportunity</h3>
+              <div class="pc-cond">
               <ul class="pc-kv">
                 <li><span>Condition</span><b>{{ meta.condition || 'Not inspected yet' }}</b></li>
                 <li><span>Repair Level</span><b>{{ meta.repair_level || 'Not set' }}</b></li>
                 <li><span>Est. Repairs</span><b>{{ calc.repairs ? money(calc.repairs) : 'Enter in Calculator' }}</b></li>
                 <li><span>Opportunity</span><b>{{ opportunity }}</b></li>
               </ul>
-              <p class="pc-notes-h">Notes</p>
-              <ul class="pc-notes"><li v-for="n in summaryNotes" :key="n">{{ n }}</li></ul>
+              <div><p class="pc-notes-h">Notes</p>
+              <ul class="pc-notes"><li v-for="n in summaryNotes" :key="n">{{ n }}</li></ul></div>
+              </div>
             </div>
           </div>
           <div class="cx-panel pc-tabbody1" v-else-if="tab === 'Photos'">
@@ -167,6 +169,53 @@
             <textarea v-model="noteDraft" class="cx-input" rows="5" placeholder="Add a note for this property… (saved on this device)"></textarea>
             <button class="cx-btn gold" style="margin-top:8px" @click="saveNote">Save Note</button>
           </div>
+          <!-- Owner, contact and skip trace: directly under the cards above, whatever the right column does -->
+          <div class="pc-owner">
+          <div class="pc-owner-side">
+          <div class="cx-panel">
+            <h3><HhIcon name="user" /> Owner Details</h3>
+            <ul class="pc-kv small">
+              <li><span>Owner</span><b>{{ owner.ownerOfRecord || (owner.contacts[0] && owner.contacts[0].name) || '—' }}</b></li>
+              <li><span>Owner Type</span><b>{{ ownerType }}</b></li>
+              <li><span>Mailing Address</span><b>{{ owner.ownerMailing || '—' }}</b></li>
+              <li><span>Years Owned</span><b>{{ yearsOwned != null ? yearsOwned : '—' }}</b></li>
+              <li><span>Est. Equity</span><b :title="equity != null ? 'County value less the loan balance entered' : 'Enter the loan balance under Edit Details'">{{ equity != null ? money(equity) : '—' }}</b></li>
+              <li><span>Roll Checked</span><b>{{ owner.rollCheckedAt ? date(owner.rollCheckedAt) : '—' }}</b></li>
+            </ul>
+          </div>
+          <div class="cx-panel pc-drawer" @click="go('/communications')"><HhIcon name="mail" /> Communication Drawer ({{ owner.contacts.length }}) <HhIcon name="chevronDown" /></div>
+          </div>
+          <div class="pc-owner-side">
+          <div class="cx-panel">
+            <h3><HhIcon name="phone" /> Contact Owner</h3>
+            <div class="pc-contact">
+              <a class="cx-btn gold" :class="{ dis: !phone }" :href="phone ? 'tel:' + phone : undefined" @click.prevent="dialPhone(phone)"><HhIcon name="phone" /> Call</a>
+              <a class="cx-btn" :class="{ dis: !email }" :href="email ? 'mailto:' + email : undefined"><HhIcon name="mail" /> Email</a>
+              <button class="cx-btn" :disabled="!phone || texting" :title="phone ? '' : 'No phone number on file'" @click="sendText"><HhIcon name="message" /> Text</button>
+            </div>
+            <p v-if="textNote" class="cx-muted pc-textnote">{{ textNote }}</p>
+          </div>
+          <div class="cx-panel">
+            <div class="pc-rec-head"><h3><HhIcon name="search" /> SkipBuddy™ Skip Trace</h3><button class="cx-btn blue sm" @click="go('/skip-tracing')">Run Skip Trace</button></div>
+            <template v-if="owner.contacts.length">
+              <p class="cx-muted">Contacts on file ({{ owner.contacts.length }})</p>
+              <ul class="pc-skip">
+                <li v-for="c in owner.contacts" :key="c.personId">
+                  <b>{{ c.name || 'Contact' }}</b>
+                  <span v-for="ph in c.phones" :key="ph"><HhIcon name="phone" /> {{ ph }} <span class="cx-up"><HhIcon name="check" /></span></span>
+                  <span v-for="em in c.emails" :key="em"><HhIcon name="mail" /> {{ em }}</span>
+                  <span v-if="!c.phones.length && !c.emails.length" class="cx-muted">No phone or email yet</span>
+                </li>
+              </ul>
+            </template>
+            <div v-else class="cx-empty">No owner contacts yet. Send this property to SkipBuddy to find them.</div>
+            <div v-if="owner.contacts.length" class="pc-rel"><p class="cx-muted"><HhIcon name="users" /> Relatives / Associates ({{ relatives.length }})</p>
+              <ul v-if="relatives.length" class="pc-skip"><li v-for="(r, i) in relatives" :key="'r' + i"><b>{{ r.name }}<small v-if="r.relation"> ({{ r.relation }})</small></b><span v-if="r.phone"><HhIcon name="phone" /> {{ r.phone }}</span></li></ul>
+              <small v-else class="cx-muted">None returned yet. Relatives show here when the skip-trace provider returns them.</small>
+              <p v-if="altMailing.length" class="cx-muted"><HhIcon name="mail" /> Additional mailing: {{ altMailing.join(' · ') }}</p></div>
+          </div>
+          </div>
+          </div>
         </section>
 
         <!-- Records column -->
@@ -211,50 +260,6 @@
             </div>
           </div>
         </section>
-
-        <!-- Owner column -->
-        <section class="pc-owner">
-          <div class="cx-panel">
-            <h3><HhIcon name="user" /> Owner Details</h3>
-            <ul class="pc-kv small">
-              <li><span>Owner</span><b>{{ owner.ownerOfRecord || (owner.contacts[0] && owner.contacts[0].name) || '—' }}</b></li>
-              <li><span>Owner Type</span><b>{{ ownerType }}</b></li>
-              <li><span>Mailing Address</span><b>{{ owner.ownerMailing || '—' }}</b></li>
-              <li><span>Years Owned</span><b>{{ yearsOwned != null ? yearsOwned : '—' }}</b></li>
-              <li><span>Est. Equity</span><b :title="equity != null ? 'County value less the loan balance entered' : 'Enter the loan balance under Edit Details'">{{ equity != null ? money(equity) : '—' }}</b></li>
-              <li><span>Roll Checked</span><b>{{ owner.rollCheckedAt ? date(owner.rollCheckedAt) : '—' }}</b></li>
-            </ul>
-          </div>
-          <div class="cx-panel">
-            <h3><HhIcon name="phone" /> Contact Owner</h3>
-            <div class="pc-contact">
-              <a class="cx-btn gold" :class="{ dis: !phone }" :href="phone ? 'tel:' + phone : undefined" @click.prevent="dialPhone(phone)"><HhIcon name="phone" /> Call</a>
-              <a class="cx-btn" :class="{ dis: !email }" :href="email ? 'mailto:' + email : undefined"><HhIcon name="mail" /> Email</a>
-              <button class="cx-btn" :disabled="!phone || texting" :title="phone ? '' : 'No phone number on file'" @click="sendText"><HhIcon name="message" /> Text</button>
-            </div>
-            <p v-if="textNote" class="cx-muted pc-textnote">{{ textNote }}</p>
-          </div>
-          <div class="cx-panel">
-            <div class="pc-rec-head"><h3><HhIcon name="search" /> SkipBuddy™ Skip Trace</h3><button class="cx-btn blue sm" @click="go('/skip-tracing')">Run Skip Trace</button></div>
-            <template v-if="owner.contacts.length">
-              <p class="cx-muted">Contacts on file ({{ owner.contacts.length }})</p>
-              <ul class="pc-skip">
-                <li v-for="c in owner.contacts" :key="c.personId">
-                  <b>{{ c.name || 'Contact' }}</b>
-                  <span v-for="ph in c.phones" :key="ph"><HhIcon name="phone" /> {{ ph }} <span class="cx-up"><HhIcon name="check" /></span></span>
-                  <span v-for="em in c.emails" :key="em"><HhIcon name="mail" /> {{ em }}</span>
-                  <span v-if="!c.phones.length && !c.emails.length" class="cx-muted">No phone or email yet</span>
-                </li>
-              </ul>
-            </template>
-            <div v-else class="cx-empty">No owner contacts yet. Send this property to SkipBuddy to find them.</div>
-            <div v-if="owner.contacts.length" class="pc-rel"><p class="cx-muted"><HhIcon name="users" /> Relatives / Associates ({{ relatives.length }})</p>
-              <ul v-if="relatives.length" class="pc-skip"><li v-for="(r, i) in relatives" :key="'r' + i"><b>{{ r.name }}<small v-if="r.relation"> ({{ r.relation }})</small></b><span v-if="r.phone"><HhIcon name="phone" /> {{ r.phone }}</span></li></ul>
-              <small v-else class="cx-muted">None returned yet. Relatives show here when the skip-trace provider returns them.</small>
-              <p v-if="altMailing.length" class="cx-muted"><HhIcon name="mail" /> Additional mailing: {{ altMailing.join(' · ') }}</p></div>
-          </div>
-          <div class="cx-panel pc-drawer" @click="go('/communications')"><HhIcon name="mail" /> Communication Drawer ({{ owner.contacts.length }}) <HhIcon name="chevronDown" /></div>
-        </section>
       </template>
       <div v-else class="cx-panel pc-none">{{ loaded ? 'Select a property.' : 'Loading…' }}</div>
     </div>
@@ -287,7 +292,7 @@ import { dial } from '../dial.js';
 import { PROPERTY_TYPES, propertyTypeOf, typeByLabel } from './propertyTypes.js';
 import { h } from 'vue';
 const PILLARS = { FC: 'Foreclosure', PFC: 'Pre-Foreclosure', TAX: 'Tax Delinquent', TCERT: 'Tax Certificate', TDEED: 'Tax Deed', CODE: 'Code Violation', PRB: 'Probate', INH: 'Inherited', VAC: 'Vacant', ML: 'Municipal Lien', EVI: 'Eviction', DIV: 'Divorce', ABS: 'Absentee Owner', OOS: 'Out-of-State Owner' };
-const PER_PAGE = 8;
+const PER_PAGE = 25;
 
 export default {
   name: 'PropertiesClientView',
@@ -305,15 +310,16 @@ export default {
         if (!rows.length) return h('div', { class: 'cx-empty' }, (st.data && st.data.reason) || 'No qualified nearby sales found.');
         const m = v => pc.money(v);
         const est = st.data.estimate, arvText = est ? m(est.arv || est.value || est) : '—';
+        const day = v => pc.soldText(String(v).slice(0, 10)), when = h('p', { class: 'cx-muted pc-compdate' }, st.data.salesUpdated ? `Comps last updated ${day(st.data.salesUpdated)} (county sales file). Newest sale in it: ${day(st.data.salesThrough)}.` : `Comps last updated ${pc.date(st.data.generatedAt)} (state roll).`);
         if (this.limit < 10) {
           return h('div', { class: 'pc-complist' }, [...rows.slice(0, this.limit).map(c => h('div', { class: 'pc-comp' }, [h('b', c.address || c.parcelId), h('span', [h('strong', m(c.soldPrice || c.salePrice || c.price)), ' · sold ' + pc.soldText(c.soldDate || c.saleDate), c.sqft ? ' · ' + Number(c.sqft).toLocaleString() + ' SF' : ''])])),
-            h('div', { class: 'pc-comp avg' }, [h('b', 'Comp Avg / ARV'), h('span', [h('strong', arvText), est && est.count ? ' · from ' + est.count + ' sales' : ''])])]);
+            h('div', { class: 'pc-comp avg' }, [h('b', 'Comp Avg / ARV'), h('span', [h('strong', arvText), est && est.count ? ' · from ' + est.count + ' sales' : ''])]), when]);
         }
-        return h('div', { class: 'cx-table-wrap' }, [h('table', { class: 'cx-table' }, [
-          h('thead', [h('tr', ['Address', 'SF', 'Sale Price', '$/SF', 'Sold'].map(c => h('th', c)))]),
-          h('tbody', [...rows.slice(0, this.limit).map(c => h('tr', [h('td', c.address || c.parcelId), h('td', c.sqft ? Number(c.sqft).toLocaleString() : '—'), h('td', m(c.soldPrice || c.salePrice || c.price)), h('td', c.pricePerSqft ? '$' + Math.round(c.pricePerSqft) : '—'), h('td', pc.soldText(c.soldDate || c.saleDate))])),
-            h('tr', { class: 'pc-compavg' }, [h('td', 'Comp Avg / ARV'), h('td', ''), h('td', arvText), h('td', est && est.medianPricePerSqft ? '$' + est.medianPricePerSqft : ''), h('td', '')])])
-        ])]);
+        return h('div', [when, h('div', { class: 'cx-table-wrap pc-comptable' }, [h('table', { class: 'cx-table' }, [
+          h('thead', [h('tr', ['Address', 'Sale Price', '$/SF', 'Sold'].map(c => h('th', c)))]),
+          h('tbody', [...rows.slice(0, this.limit).map(c => h('tr', [h('td', [h('b', String(c.address || c.parcelId).replace(/ \d{5}$/, '')), h('small', [c.beds || c.baths ? (c.beds || '—') + ' bed / ' + (c.baths || '—') + ' bath' : '', c.sqft ? Number(c.sqft).toLocaleString() + ' SF' : '', c.distance == null ? '' : c.distance.toFixed(2) + ' mi'].filter(Boolean).join(' · '))]), h('td', m(c.soldPrice || c.salePrice || c.price)), h('td', c.pricePerSqft ? '$' + Math.round(c.pricePerSqft) : '—'), h('td', pc.soldText(c.soldDate || c.saleDate))])),
+            h('tr', { class: 'pc-compavg' }, [h('td', 'Comp Avg / ARV'), h('td', arvText), h('td', est && est.medianPricePerSqft ? '$' + est.medianPricePerSqft : ''), h('td', est ? est.count + ' sales' : '')])])
+        ])])]);
       }
     }
   },
@@ -453,7 +459,7 @@ export default {
     go(path, e) { if (e) e.preventDefault(); if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
     pillar(c) { return PILLARS[c] || c; },
     signalCount(label) { return this.all.filter(p => (p.events || []).some(e => this.pillar(e.pillar_code) === label)).length; },
-    soldText(v) { const s = String(v || ''); const m = /^(\d{4})-(\d{1,2})/.exec(s); if (!m) return s || '—'; return new Date(+m[1], +m[2] - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }); },
+    soldText(v) { const s = String(v || ''); const m = /^(\d{4})-(\d{1,2})(?:-(\d{2}))?/.exec(s); if (!m) return s || '—'; if (m[3]) return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); return new Date(+m[1], +m[2] - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }); },
     dayText(v) { const s = String(v || '').slice(0, 10); const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); return m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'; },
     photoFailed(i) { this.badPhoto = { ...this.badPhoto, [i]: true }; },
     showPhoto(i) { this.photoIndex = i; },
@@ -555,7 +561,7 @@ export default {
 .pc-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .pc-facts label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--cx-sub); min-width: 0; } .pc-facts .cx-input { width: 100%; min-width: 0; } .pc-facts button { grid-column: 1 / -1; }
 .pc-fema { font-size: 11px; font-weight: 600; color: #8cc0ff; }
 .propc { padding-top: 0; }
-.pc-grid { display: grid; grid-template-columns: 240px minmax(0, 1.35fr) minmax(0, 1.25fr) minmax(250px, .9fr); gap: 10px; align-items: start; }
+.pc-grid { display: grid; grid-template-columns: 240px minmax(0, 1.35fr) minmax(0, 1.25fr); gap: 10px; align-items: stretch; }
 .cx-panel h3 { margin: 0 0 8px; font-size: 15px; font-weight: 800; color: #fff; }
 .pc-dir { padding: 10px; position: sticky; top: 8px; }
 .pc-dir-head { display: flex; justify-content: space-between; align-items: center; } .pc-dir-head h3 { font-size: 14px; margin: 0; }
@@ -606,7 +612,7 @@ export default {
 .pc-calc input { width: 96px; padding: 3px 6px; border-radius: 5px; border: 1px solid #5a7fb5; background: #c9d8ef; color: #0c1a33; font-size: 12px; text-align: right; }
 .pc-contact { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } .pc-contact .cx-btn { min-width: 0; padding-left: 6px; padding-right: 6px; justify-content: center; font-size: 12.5px; } .pc-contact .dis { opacity: .5; pointer-events: none; }
 .pc-skip { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 12px; } .pc-skip li { display: flex; flex-direction: column; gap: 2px; color: #dbe5f5; } .pc-skip b { color: #fff; }
-.pc-drawer { display: flex; justify-content: space-between; cursor: pointer; font-weight: 800; }
+.pc-drawer { display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; font-weight: 800; font-size: 13.5px; }
 .pc-none { grid-column: span 3; }
 .pc-bottom { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
 .pc-right { margin-left: auto; font-size: 11px; }
@@ -616,10 +622,21 @@ export default {
 .pc-qa { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .pc-qa .cx-btn { font-size: 12px; padding: 7px 6px; } .pc-wide { grid-column: span 2; }
 .pc-classic { display: block; margin-top: 8px; font-size: 11px; color: #9fb2cf; }
 .propc :deep(.pc-compavg td) { font-weight: 800; background: #fff4cf !important; }
-@media (max-width: 1800px) { .pc-grid { grid-template-columns: 230px minmax(0, 1.2fr) minmax(0, 1fr); } .pc-owner { grid-column: 2 / span 2; display: grid; grid-template-columns: repeat(3, 1fr); } .pc-owner .pc-drawer { grid-column: span 3; } .pc-bottom { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 1700px) { .pc-two { grid-template-columns: 1fr; } } @media (max-width: 1500px) { .pc-tabbody { grid-template-columns: 1fr; } }
-@media (max-width: 1500px) { .pc-grid { grid-template-columns: 220px minmax(0, 1fr); } .pc-dir { grid-row: span 3; } .pc-records, .pc-owner { grid-column: 2; } .pc-two { grid-template-columns: 1.3fr 1fr; } .pc-records { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; } .pc-records > .pc-two { grid-column: 1 / -1; } .pc-bottom { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 1180px) { .pc-owner, .pc-media, .pc-tabbody, .pc-two, .pc-records { grid-template-columns: minmax(0, 1fr); } .pc-owner .pc-drawer { grid-column: auto; } .pc-bottom { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pc-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 900px) { .pc-grid, .pc-bottom { grid-template-columns: minmax(0, 1fr); } .pc-grid > * { grid-column: auto; grid-row: auto; } .pc-dir { position: static; } }
+.pc-kv.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); column-gap: 18px; }
+.pc-tabbody { grid-template-columns: minmax(0, 1fr); } .pc-cond { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 6px 18px; } .pc-cond .pc-notes-h { margin-top: 0; }
+/* Two columns that each stack on their own, so a tall right side never pushes the left cards down. The map takes up any height left over. */
+.pc-owner { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; } .pc-owner-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pc-mapbox { flex: 1 0 auto; display: flex; flex-direction: column; } .pc-mapbox .pc-map { flex: 1 1 auto; min-height: 190px; }
+.propc :deep(.pc-comptable) { max-height: 470px; overflow: auto; } .propc :deep(.pc-comptable th) { position: sticky; top: 0; background: #0c1e3c; } .propc :deep(.pc-comptable td), .propc :deep(.pc-comptable th) { padding: 7px 6px; } .propc :deep(.pc-comptable small) { display: block; font-size: 11.5px; color: var(--cx-sub); }
+/* The list is as tall as the page beside it and scrolls inside. */
+.pc-dir { display: flex; flex-direction: column; height: 0; min-height: max(100%, 620px); } .pc-dir .pc-list { flex: 1 1 0; min-height: 0; max-height: none; overflow-y: auto; align-content: start; }
+.pc-compdate, .propc :deep(.pc-compdate) { margin: 6px 0; font-size: 11.5px; }
+/* Cards as tall as their content, packed into columns with no holes. */
+@media (max-width: 1800px) { .pc-bottom { display: block; columns: 3; column-gap: 10px; } .pc-bottom > * { break-inside: avoid; margin: 0 0 10px; } }
+@media (max-width: 1700px) { .pc-two { grid-template-columns: 1fr; } }
+@media (max-width: 1500px) { .pc-grid { grid-template-columns: 215px minmax(0, 1.15fr) minmax(0, 1fr); gap: 10px; } }
+@media (max-width: 1320px) { .pc-media, .pc-owner { grid-template-columns: minmax(0, 1fr); } .pc-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1180px) { .pc-grid { grid-template-columns: 215px minmax(0, 1fr); } .pc-dir { grid-row: span 2; } .pc-records { grid-column: 2; } .pc-bottom { columns: 2; } }
+@media (max-width: 900px) { .pc-grid { grid-template-columns: minmax(0, 1fr); } .pc-bottom { columns: 1; } .pc-grid > * { grid-column: auto; grid-row: auto; } .pc-dir { position: static; height: auto; min-height: 0; } .pc-dir .pc-list { flex: none; max-height: 340px; } }
 .pc-textnote { margin: 6px 0 0; font-size: 12px; }
 </style>

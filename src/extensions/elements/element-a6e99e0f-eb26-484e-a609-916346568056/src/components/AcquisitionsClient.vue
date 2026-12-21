@@ -12,10 +12,10 @@
     </div>
 
     <div class="cx-panel cx-kpis">
-      <div class="cx-kpi" title="Seller leads marked Qualified or further along (Appointment, Offer, Contract, Closed). Team & Operations counts the same way."><span class="cx-kpi-ico"><HhIcon name="barChart" /></span><div><strong>{{ qualifiedCount }}</strong><span>Qualified Sellers</span></div></div>
+      <div class="cx-kpi" title="Seller leads marked Qualified or further along (Appointment, Offer, Contract, Closed). Team & Operations counts the same way."><span class="cx-kpi-ico"><HhIcon name="barChart" /></span><div><strong>{{ qualifiedCount }}</strong><span>Qualified Sellers <small class="acq-note">Running total. {{ qualifiedNow }} in the Qualified column now</small></span></div></div>
       <div class="cx-kpi"><span class="cx-kpi-ico"><HhIcon name="file" /></span><div><strong>{{ offers.length }}</strong><span>Offers Outstanding <b class="cx-gold">{{ money(sum(offers, 'price')) }}</b></span></div></div>
       <div class="cx-kpi"><span class="cx-kpi-ico"><HhIcon name="pen" /></span><div><strong>{{ signed.length }}</strong><span>Contracts Signed <b class="cx-gold">{{ money(sum(signed, 'price')) }}</b></span></div></div>
-      <div class="cx-kpi"><span class="cx-kpi-ico"><HhIcon name="coins" /></span><div><strong>{{ money(projectedProfit) }}</strong><span>Projected Assignment Profit</span></div></div>
+      <div class="cx-kpi" title="The sum of the assignment fees on open deals. Enter the fee on the contract in Contracts."><span class="cx-kpi-ico"><HhIcon name="coins" /></span><div><strong>{{ withFee.length ? money(projectedProfit) : 'Not set' }}</strong><span>Projected Assignment Profit <small v-if="feeNote" class="acq-note">{{ feeNote }}</small></span></div></div>
       <div class="cx-kpi"><span class="cx-kpi-ico"><HhIcon name="calendar" /></span><div><strong>{{ deadlines.length }}</strong><span>Critical Deadlines <small class="cx-down">(Next 14 Days)</small></span></div></div>
     </div>
 
@@ -188,6 +188,10 @@ export default {
     },
     offers() { return this.items.filter(i => (i.kind === 'deal' && i.ms === 3) || i.status === 'Offer Made'); },
     signed() { return this.items.filter(i => i.kind === 'deal' && i.ms >= 4); },
+    qualifiedNow() { return (this.columns.find(c => c.key === 'qualified') || { items: [] }).items.length; },
+    feeDeals() { return this.items.filter(i => i.kind === 'deal' && i.ms >= 3); },
+    withFee() { return this.items.filter(i => i.fee > 0); },
+    feeNote() { const missing = this.feeDeals.filter(i => !(i.fee > 0)).length; return missing ? `Add the assignment fee on ${missing} deal${missing === 1 ? '' : 's'}` : ''; },
     projectedProfit() { return this.items.reduce((a, i) => a + (i.fee || 0), 0); },
     deadlines() { const now = Date.now(), lim = now + 14 * 864e5; return this.items.filter(i => i.closingDate && new Date(i.closingDate).getTime() >= now - 864e5 && new Date(i.closingDate).getTime() <= lim); },
     salePrice() { return this.sel && this.sel.arv ? Math.round(this.sel.arv * 0.965) : 0; },
@@ -317,7 +321,8 @@ export default {
 
 <style scoped>
 .acq-tick { border: 0; background: none; color: var(--cx-gold, #e9c46a); cursor: pointer; padding: 2px; }
-.acq-board { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 14px; }
+.acq-board { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.acq-note { display: block; font-size: 11px; line-height: 1.25; font-weight: 500; color: #f6dc95; }
 .acq-col { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 10px; border-radius: 12px; border: 1px solid var(--cx-line); background: rgba(8, 22, 46, .7); }
 .acq-col-head { display: flex; gap: 8px; align-items: flex-start; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid rgba(233, 196, 106, .35); color: var(--cx-gold); font-size: 18px; }
 .acq-col-head b { display: block; font-size: 13px; color: #fff; } .acq-col-head span { font-size: 15px; font-weight: 800; color: #fff; }

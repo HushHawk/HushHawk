@@ -35,7 +35,7 @@
     </div>
 
     <div class="cal-kpis">
-      <div v-for="k in kpis" :key="k.l" class="cx-panel cal-kpi" :class="k.c"><HhIcon :name="k.i" :size="26" /><div><span>{{ k.l }}</span><strong>{{ k.v }}</strong></div></div>
+      <div v-for="k in kpis" :key="k.l" class="cx-panel cal-kpi" :class="k.c"><HhIcon :name="k.i" :size="26" /><div><span>{{ k.l }}</span><strong>{{ k.v }}</strong><small>{{ k.n }}</small></div></div>
     </div>
 
     <div class="cal-bar">
@@ -65,16 +65,16 @@
           <div class="cal-hours"><span class="corner"></span><span class="allday">All day</span><span v-for="h in hours" :key="h">{{ hourLabel(h) }}</span></div>
           <div v-for="d in cols" :key="d.t" class="cal-day" :class="{ today: d.today }" @dblclick="openNew(d.iso)">
             <header><b>{{ d.wd }}</b><small>{{ d.label }}</small></header>
-            <div class="allday"><button v-for="e in d.allDay" :key="e.id" class="cal-ev" :class="e.kind" @click="sel = e"><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</button></div>
+            <div class="allday"><button v-for="e in d.allDay" :key="e.id" class="cal-ev wrap" :class="e.kind" :title="e.title" @click="sel = e"><span><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</span></button></div>
             <div class="cal-slots"><i v-for="h in hours" :key="h"></i>
-              <button v-for="e in d.timed" :key="e.id" class="cal-ev abs" :class="[e.kind, { on: sel && sel.id === e.id }]" :style="{ top: (e.min - hours[0] * 60) * px + 'px', height: Math.max(28, e.dur * px - 2) + 'px' }" @click="sel = e"><b><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</b><small>{{ e.time }}</small></button></div>
+              <button v-for="e in d.timed" :key="e.id" class="cal-ev abs" :class="[e.kind, { on: sel && sel.id === e.id }]" :style="{ top: (e.min - hours[0] * 60) * px + 'px', height: Math.max(28, e.dur * px - 2) + 'px' }" :title="e.title + ' · ' + e.time" @click="sel = e"><b><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</b><small>{{ e.time }}</small></button></div>
           </div>
         </div>
         <div v-else-if="mode === 'month'" class="cal-month">
           <span v-for="d in ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']" :key="d" class="h">{{ d }}</span>
           <div v-for="d in monthGrid" :key="d.t" class="cal-mday" :class="{ out: !d.in, today: d.today }" @dblclick="openNew(new Date(d.t).toISOString().slice(0, 10))">
             <b @click="pick(d.t); mode = 'day'">{{ d.n }}</b>
-            <button v-for="e in d.items.slice(0, 3)" :key="e.id" class="cal-ev" :class="e.kind" @click="sel = e"><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</button>
+            <button v-for="e in d.items.slice(0, 3)" :key="e.id" class="cal-ev" :class="e.kind" :title="e.title" @click="sel = e"><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</button>
             <em v-if="d.items.length > 3" @click="pick(d.t); mode = 'day'">+{{ d.items.length - 3 }} more</em>
           </div>
         </div>
@@ -96,31 +96,23 @@
           <div v-if="!sel" class="cx-empty">Click an event to see its details.</div>
           <template v-else>
             <div class="cal-sel" :class="sel.kind"><b>{{ sel.title }}</b><small>{{ sel.where || kindName(sel.kind) }}</small></div>
-            <dl class="cal-dl"><dt><HhIcon name="user" /> Responsible</dt><dd>{{ sel.who || '—' }}</dd><dt><HhIcon name="calendar" /> Date &amp; Time</dt><dd>{{ dayLabel(sel.t) }}{{ sel.time ? ' · ' + sel.time : '' }}</dd><dt><HhIcon name="tag" /> Type</dt><dd>{{ kindName(sel.kind) }}</dd><dt v-if="sel.notes"><HhIcon name="info" /> Notes</dt><dd v-if="sel.notes">{{ sel.notes }}</dd></dl>
+            <dl class="cal-dl"><dt><HhIcon name="user" /> Responsible</dt><dd>{{ sel.who || '—' }}</dd><dt><HhIcon name="calendar" /> Date &amp; Time</dt><dd>{{ dayLabel(sel.t) }}{{ sel.time ? ' · ' + sel.time : '' }}</dd><dt><HhIcon name="tag" /> Type</dt><dd>{{ kindName(sel.kind) }}</dd><template v-if="sel.raw"><dt v-if="sel.raw.contactName"><HhIcon name="users" /> Client</dt><dd v-if="sel.raw.contactName">{{ [sel.raw.contactName, sel.raw.contactEmail, sel.raw.phone].filter(Boolean).join(' · ') }}</dd><dt v-if="(sel.raw.reminders || []).length"><HhIcon name="bell" /> Reminder</dt><dd v-if="(sel.raw.reminders || []).length">{{ sel.raw.reminders.map(minutesText).join(', ') }} before</dd><dt v-if="sentLine(sel.raw)"><HhIcon name="send" /> Client told</dt><dd v-if="sentLine(sel.raw)" :class="sentLine(sel.raw).ok ? 'cal-ok' : 'cal-bad'">{{ sentLine(sel.raw).text }}</dd></template><dt v-if="sel.notes"><HhIcon name="info" /> Notes</dt><dd v-if="sel.notes">{{ sel.notes }}</dd></dl>
             <div class="cal-sel-btns"><button class="cx-btn sm" @click="go(sel.kind === 'closing' || sel.kind === 'deadline' ? '/contracts' : '/acquisitions')"><HhIcon name="home" /> View Deal</button><button class="cx-btn sm" @click="go('/tasks')"><HhIcon name="checkSquare" /> View Tasks</button><button v-if="sel.src === 'event'" class="cx-btn sm" :disabled="busy" @click="openEdit(sel)"><HhIcon name="edit" /> Edit Event</button><button v-for="p in syncButtons.filter(x => x.connected && sel.src === 'event')" :key="p.k" class="cx-btn sm" :disabled="busy || pushedTo(sel, p.k)" :title="pushedTo(sel, p.k) ? 'Already added' : 'Add this event to ' + p.l" @click="push(sel, p)"><HhIcon :name="pushedTo(sel, p.k) ? 'check' : 'upload'" /> {{ pushedTo(sel, p.k) ? 'In ' + p.short : 'Add to ' + p.short }}</button><a v-if="sel.link" class="cx-btn sm" :href="sel.link" target="_blank" rel="noopener"><HhIcon name="arrowUpRight" /> Open</a><button v-if="sel.src === 'event'" class="cx-btn sm red" :disabled="busy" @click="remove(sel)"><HhIcon name="trash" /> Delete</button></div>
           </template>
         </div>
       </div>
     </div>
 
-    <div v-if="form" class="cal-modal" @click.self="form = null">
-      <form class="cx-panel cal-form" @submit.prevent="save">
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="plus" /></span><div><h3>{{ form.rid ? 'Edit Event' : 'New Event' }}</h3></div><div class="cx-head-right"><button type="button" class="cx-btn sm" @click="form = null"><HhIcon name="x" /></button></div></div>
-        <label class="cx-field">Title<input v-model="form.title" required placeholder="Seller meeting – 9102 San Jose Blvd" /></label>
-        <div class="cal-two"><label class="cx-field">Type<select v-model="form.type"><option v-for="c in kinds.filter(k => k.k !== 'task')" :key="c.k" :value="c.k">{{ c.l }}</option></select></label><label class="cx-field">Responsible<input v-model="form.rep" /></label></div>
-        <div class="cal-two"><label class="cx-field">Date<input v-model="form.date" type="date" required /></label><label class="cx-field">Time<input v-model="form.time" type="time" required /></label></div>
-        <label class="cx-field">Address<input v-model="form.address" /></label>
-        <label class="cx-field">Notes<input v-model="form.notes" /></label>
-        <div class="cal-two"><label class="cx-field">Repeats<select v-model="form.repeat"><option value="">Does not repeat</option><option value="daily">Every day</option><option value="weekly">Every week</option><option value="biweekly">Every 2 weeks</option><option value="monthly">Every month</option></select></label><label v-if="form.repeat" class="cx-field">Until<input v-model="form.until" type="date" :min="form.date" /></label></div>
-        <button class="cx-btn gold block" :disabled="busy"><HhIcon name="save" /> Save Event</button>
-      </form>
-    </div>
-    <p v-if="notice" class="cal-notice">{{ notice }}</p>
+    <EventForm v-if="form" :event="form.event" :start="form.start" :types="kinds.filter(k => k.k !== 'task').map(k => ({ k: k.k, l: k.l }))" @close="form = null" @saved="onSaved" />
+    <p v-if="notice" class="cal-notice" role="status">{{ notice }}</p>
   </div>
 </template>
 
 <script>
 import { taskDueDay } from './taskDue.js';
+import { apiSend } from '@/_front/helpers/apiSend.js';
+import EventForm from './EventForm.vue';
+import { people, sentLine, minutesText } from './appointments.js';
 const D = 864e5;
 const sod = t => { const x = new Date(t); x.setHours(0, 0, 0, 0); return x.getTime(); };
 const KINDS = [{ k: 'appt', l: 'Property Appointments', i: 'users' }, { k: 'meeting', l: 'Team Meetings', i: 'messages' }, { k: 'inspection', l: 'Inspections', i: 'search' }, { k: 'deadline', l: 'Contract Deadlines', i: 'alert' }, { k: 'closing', l: 'Closings', i: 'flag' }, { k: 'task', l: 'Follow-Ups & Tasks', i: 'checkSquare' }, { k: 'company', l: 'Company Events', i: 'building' }];
@@ -128,6 +120,7 @@ const kindOf = t => { t = String(t || '').toLowerCase(); return /company|holiday
 const parseTime = s => { const m = String(s || '').trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i); if (!m) return null; let h = +m[1]; const mm = +(m[2] || 0), ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; return h * 60 + mm; };
 export default {
   name: 'CalendarClientView',
+  components: { EventForm },
   emits: ['navigate'],
   data: () => ({ D, events: [], tasks: [], contracts: [], me: '', focus: 0, weekStart: 0, month: 0, mode: 'week', scope: 'company', shown: KINDS.map(k => k.k), upTab: 7, sel: null, form: null, notice: '', busy: false, sync: {}, ext: [], links: [], showLinks: false, linkForm: { name: '', url: '' }, px: 0.9, showMine: true, recs: false, full: false }),
   computed: {
@@ -140,7 +133,7 @@ export default {
     modes() { return [{ k: 'day', l: 'Day' }, { k: 'week', l: 'Week' }, { k: 'month', l: 'Month' }, { k: 'agenda', l: 'Agenda' }, { k: 'timeline', l: 'Timeline', i: 'list' }]; },
     hours() { return [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]; },
     all() {
-      const ev = this.events.flatMap(e => { const t0 = sod(e.date + 'T00:00:00'), min = parseTime(e.time), base = { rid: e.id, src: 'event', min, dur: 60, time: e.time, title: e.title, kind: kindOf(e.type || e.title), where: e.address, who: e.rep, notes: e.notes, synced: e.synced || {}, link: e.meetingUrl || null, repeat: e.repeat || null };
+      const ev = this.events.flatMap(e => { const t0 = sod(e.date + 'T00:00:00'), min = parseTime(e.time), base = { rid: e.id, src: 'event', min, dur: 60, time: e.time, title: e.title, kind: kindOf(e.type || e.title), where: e.address, who: e.rep, notes: e.notes, synced: e.synced || {}, link: e.meetingUrl || null, repeat: e.repeat || null, raw: e };
         return this.occurrences(t0, e.repeat).map((t, i) => ({ ...base, id: 'e' + e.id + (i ? '-' + i : ''), t })); });
       const ex = this.ext.map(x => { const d = x.allDay ? new Date(x.date + 'T00:00:00') : new Date(x.start), min = x.allDay ? null : d.getHours() * 60 + d.getMinutes(); return { id: 'x' + x.id, src: x.provider, t: sod(d.getTime()), min, dur: x.end && !x.allDay ? Math.max(15, (new Date(x.end) - d) / 6e4) : 60, time: x.allDay ? '' : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), title: x.title, kind: x.meetingUrl ? 'meeting' : 'appt', where: x.address, who: x.provider === 'link' ? x.source : x.provider === 'google' ? 'Google Calendar' : 'Outlook', notes: '', link: x.meetingUrl || x.link }; });
       const tk = this.tasks.filter(x => !x.done).map(x => ({ x, t: taskDueDay(x) })).filter(o => o.t != null).map(({ x, t }) => ({ id: 't' + x.id, src: 'task', t, min: null, time: '', title: x.title, kind: /contract|deadline/i.test(x.category) ? 'deadline' : 'task', where: x.deal, who: x.assignee, notes: x.description }));
@@ -148,7 +141,7 @@ export default {
       return [...ev, ...ex, ...tk, ...cl];
     },
     visible() {
-      const me = (this.me || '').toLowerCase(), ok = e => { switch (this.scope) { case 'mine': return !!me && (e.who || '').toLowerCase() === me; case 'closing': return e.kind === 'closing'; case 'deadline': return e.kind === 'deadline'; case 'property': return !!e.where; default: return true; } };
+      const me = (this.me || '').toLowerCase(), ok = e => { switch (this.scope) { case 'mine': return !!me && this.isMine(e); case 'closing': return e.kind === 'closing'; case 'deadline': return e.kind === 'deadline'; case 'property': return !!e.where; default: return true; } };
       return this.all.filter(e => this.shown.includes(e.kind) && ok(e) && (this.showMine || this.scope === 'mine' || !this.isMine(e)));
     },
     mineCount() { return this.all.filter(this.isMine).length; },
@@ -171,6 +164,7 @@ export default {
       const noDate = this.contracts.filter(c => !c.closingDate && Number(c.milestoneIndex) < 11); if (noDate.length) out.push({ t: noDate.length + ' contract' + (noDate.length > 1 ? 's have' : ' has') + ' no closing date, so ' + (noDate.length > 1 ? 'they are' : 'it is') + ' missing from this calendar.', go: '/contracts' });
       return out.length ? out.slice(0, 8) : [{ t: 'Nothing to change in the next two weeks.' }];
     },
+    allDayH() { const most = Math.max(0, ...this.cols.map(d => d.allDay.length)); return this.mode === 'day' ? Math.max(40, most * 30 + 8) + 'px' : (most ? Math.min(190, most * 78 + 8) : 40) + 'px'; },
     cols() { return this.mode === 'day' ? this.weekDays.filter(d => d.t === this.focus) : this.weekDays; },
     monthGrid() {
       const m = new Date(this.month), first = new Date(m.getFullYear(), m.getMonth(), 1), start = sod(first.getTime() - first.getDay() * D), today = sod(Date.now());
@@ -196,9 +190,10 @@ export default {
     conflicts() { let c = 0; this.weekDays.forEach(d => { const t = d.timed.slice().sort((a, b) => a.min - b.min); for (let i = 1; i < t.length; i++) if (t[i].min < t[i - 1].min + t[i - 1].dur) c++; }); return c; },
     weekDeadlines() { return this.inWeek.filter(e => e.kind === 'deadline').length; },
     kpis() {
-      const n = sod(Date.now()), c = k => this.all.filter(e => e.kind === k && e.t >= n).length;
-      return [{ l: 'Total Events', v: this.all.filter(e => e.t >= n).length, i: 'calendar', c: 'hi' }, { l: 'Action Needed', v: this.overdueItems.length, i: 'alert', c: 'r' }, { l: 'Appointments', v: c('appt'), i: 'users' }, { l: 'Deadlines', v: c('deadline'), i: 'file' },
-        { l: 'Closings', v: c('closing'), i: 'handshake' }, { l: 'Team Meetings', v: c('meeting'), i: 'messages' }, { l: 'Recurring', v: this.events.filter(e => e.repeat).length, i: 'refresh' }, { l: 'This Week', v: this.inWeek.length, i: 'target' }];
+      const n = sod(Date.now()), ahead = this.all.filter(e => e.t >= n), c = k => ahead.filter(e => e.kind === k).length;
+      const open = this.all.filter(e => e.src === 'task').length, late = this.overdueItems.length, wk = this.inWeek.length;
+      return [{ l: 'Upcoming Events', v: ahead.length, n: 'Today onward, tasks included', i: 'calendar', c: 'hi' }, { l: 'Overdue Tasks', v: late, n: 'Past due, not in Upcoming', i: 'alert', c: 'r' }, { l: 'Appointments', v: c('appt'), n: 'Upcoming', i: 'users' }, { l: 'Deadlines', v: c('deadline'), n: 'Upcoming', i: 'file' },
+        { l: 'Closings', v: c('closing'), n: 'Upcoming', i: 'handshake' }, { l: 'Team Meetings', v: c('meeting'), n: 'Upcoming', i: 'messages' }, { l: 'Follow-Ups & Tasks', v: open, n: `${late} overdue + ${open - late > 0 ? open - late : 0} upcoming`, i: 'checkSquare' }, { l: 'Shown This Week', v: wk, n: 'Sun to Sat, all types', i: 'target' }];
     }
   },
   created() { this.weekStart = this.startOfWeek(Date.now()); this.month = sod(Date.now()); this.focus = sod(Date.now()); try { const s = JSON.parse(sessionStorage.getItem('hushhawk_session') || localStorage.getItem('hushhawk_session') || 'null'); const u = s && (s.user || s); this.me = (u && u.name) || ''; } catch (e) { /* ignore */ } },
@@ -206,14 +201,16 @@ export default {
     document.addEventListener('fullscreenchange', this.onFull);
     await this.load();
     const qs = new URLSearchParams(window.location.search), q = qs.get('new');
-    if (q) { this.openNew(qs.get('date') || undefined); if (KINDS.some(k => k.k === q)) this.form.type = q; ['title', 'address', 'notes'].forEach(k => { if (qs.get(k)) this.form[k] = qs.get(k).slice(0, 300); }); }
+    if (q) { this.openNew(qs.get('date') || undefined); const s = { type: KINDS.some(k => k.k === q) ? q : 'appt', date: qs.get('date') || '' }; ['title', 'address', 'notes'].forEach(k => { if (qs.get(k)) s[k] = qs.get(k).slice(0, 300); }); this.form = { start: s }; }
     if (qs.get('synced')) this.notice = (qs.get('synced') === 'google' ? 'Google Calendar' : 'Outlook') + ' is connected. Its events now show on this calendar.';
     if (qs.get('sync_error')) this.notice = 'Calendar not connected: ' + qs.get('sync_error');
     this.loadSync();
   },
   beforeUnmount() { document.removeEventListener('fullscreenchange', this.onFull); },
   methods: {
-    isMine(e) { return Boolean(this.me) && (e.who || '').toLowerCase() === this.me.toLowerCase(); },
+    isMine(e) { return Boolean(this.me) && people(e.who).some(n => n.toLowerCase() === this.me.toLowerCase()); },
+    sentLine, minutesText,
+    onSaved(ev, note) { this.form = null; this.notice = note; this.load().then(() => { if (ev && ev.date) this.pick(sod(ev.date + 'T00:00:00')); this.sel = this.all.find(x => ev && x.rid === ev.id) || this.sel; }); },
     onFull() { this.full = Boolean(document.fullscreenElement); },
     async toggleFull() { try { if (document.fullscreenElement) await document.exitFullscreen(); else await this.$refs.root.requestFullscreen(); } catch (e) { this.notice = 'This browser did not allow full screen.'; } },
     async load() {
@@ -289,22 +286,18 @@ export default {
     kindName(k) { return (KINDS.find(x => x.k === k) || KINDS[0]).l; },
     dayLabel(t) { return new Date(t).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); },
     wk(k) { return this.inWeek.filter(e => e.kind === k).length; },
-    openNew(iso) { this.form = { title: '', type: 'appt', rep: '', date: iso || new Date().toISOString().slice(0, 10), time: '10:00', address: '', notes: '', repeat: '', until: '' }; },
-    async save() {
-      const f = this.form, [h, m] = f.time.split(':').map(Number), time = (h % 12 || 12) + ':' + String(m).padStart(2, '0') + ' ' + (h < 12 ? 'AM' : 'PM');
-      this.busy = true; this.notice = '';
-      try { const r = await fetch(f.rid ? '/api/v1/calendar/events/' + f.rid : '/api/v1/calendar', { method: f.rid ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...f, rid: undefined, time, type: f.type, repeat: f.repeat ? { freq: f.repeat, until: f.until || null } : null }) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); this.form = null; this.notice = 'Event saved.'; await this.load(); this.weekStart = this.startOfWeek(new Date(f.date + 'T00:00:00').getTime()); }
-      catch (e) { this.notice = 'Not saved: ' + e.message; }
-      this.busy = false;
-    },
-    openEdit(e) {
-      const src = this.events.find(x => x.id === e.rid); if (!src) return;
-      const m = parseTime(src.time), hh = m == null ? '10:00' : String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-      this.form = { rid: src.id, title: src.title, type: kindOf(src.type || src.title), rep: src.rep || '', date: src.date, time: hh, address: src.address || '', notes: src.notes || '', repeat: (src.repeat && src.repeat.freq) || '', until: (src.repeat && src.repeat.until) || '' };
-    },
+    openNew(iso) { this.form = { start: { date: iso || new Date().toLocaleDateString('en-CA') } }; },
+    openEdit(e) { const src = this.events.find(x => x.id === e.rid); if (src) this.form = { event: src, start: { type: kindOf(src.type || src.title) } }; },
     async remove(e) {
       if (!window.confirm('Delete "' + e.title + '"? This cannot be undone.')) return;
-      this.busy = true; try { const r = await fetch('/api/v1/calendar/events/' + e.rid, { method: 'DELETE' }); if (!r.ok) throw new Error('HTTP ' + r.status); this.sel = null; this.notice = 'Event deleted.'; await this.load(); } catch (err) { this.notice = 'Not deleted: ' + err.message; } this.busy = false;
+      const told = [...new Set(((e.raw && e.raw.sends) || []).filter(x => x.status === 'SENT' && x.kind !== 'cancelled').map(x => x.channel))];
+      const tell = told.length && e.t >= sod(Date.now()) && window.confirm((e.raw.contactName || 'The client') + ' was sent this appointment. Send them a cancellation by ' + told.join(' and ') + '?\n\nOK sends it. Cancel deletes the event without telling them.');
+      this.busy = true; let note = '';
+      try {
+        if (tell) { const r = await apiSend('/api/v1/calendar/events/' + e.rid + '/send', 'POST', { kind: 'cancelled', channels: told }), bad = r.results.filter(x => x.status !== 'SENT'); if (bad.length) throw new Error('the cancellation was not sent (' + bad[0].error + '). The event is still here'); note = ' Cancellation sent to ' + r.results.map(x => x.to).join(' and ') + '.'; }
+        await apiSend('/api/v1/calendar/events/' + e.rid, 'DELETE'); this.sel = null; this.notice = 'Event deleted.' + note; await this.load();
+      } catch (err) { this.notice = 'Not deleted: ' + err.message; }
+      this.busy = false;
     }
   }
 };
@@ -314,8 +307,11 @@ export default {
 .cal.full { overflow: auto; padding: 14px; background: #061226; } .cal-kind i.mine { background: #12305e; }
 .cal-ai .cx-btn.block { margin-top: 8px; } .cal-advice { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; } .cal-advice li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; line-height: 1.4; } .cal-advice span { min-width: 0; overflow-wrap: anywhere; } .cal-advice button { flex: none; }
 .cal-sub { padding-left: 18px; border-left: 1px solid rgba(233, 196, 106, .5); font-size: 17px; color: #fff; }
-.cal-kpis { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+.cal-kpis { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
 .cal-kpi { display: flex; align-items: center; gap: 10px; padding: 10px 12px; color: var(--cx-gold); } .cal-kpi span { display: block; font-size: 12px; font-weight: 700; color: #fff; white-space: nowrap; } .cal-kpi strong { font-size: 24px; font-weight: 800; color: #fff; line-height: 1.1; }
+.cal-kpi small { display: block; font-size: 11px; line-height: 1.25; color: #b9c9e2; } .cal-kpi > div { min-width: 0; } .cal-kpi span { white-space: normal !important; }
+.cal-ok { color: #147a43; } .cal-bad { color: #b42320; } .cal-dl dd { overflow-wrap: anywhere; }
+.cal-ev.wrap { white-space: normal; flex: none; overflow: visible; overflow-wrap: anywhere; line-height: 1.25; } .cal-ev.abs b { white-space: normal; align-items: flex-start; line-height: 1.2; }
 .cal-kpi.hi { border-color: #e9c46a; } .cal-kpi.r .hh-icon { color: #ff6b66; }
 .cal-bar { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .cal-grid { display: grid; grid-template-columns: 250px minmax(0, 1fr) 320px; gap: 12px; align-items: start; }
@@ -333,10 +329,10 @@ export default {
 .cal-main { padding: 12px; }
 .cal-main-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; color: #1d5ead; } .cal-main-head h2 { margin: 0 auto 0 4px; font-family: 'Inter', Arial, sans-serif; font-weight: 800; letter-spacing: -.01em; font-size: 22px; color: #0c1a33; }
 .cal-week { display: grid; grid-template-columns: 64px repeat(7, minmax(0, 1fr)); border: 1px solid #d6e0ee; border-radius: 10px; overflow: hidden; }
-.cal-hours { display: flex; flex-direction: column; background: #f3f6fb; } .cal-hours span { height: 54px; font-size: 11px; color: #4a5a75; padding: 2px 6px; text-align: right; box-sizing: border-box; } .cal-hours .corner { height: 44px; } .cal-hours .allday { height: 40px; display: flex; align-items: center; justify-content: flex-end; font-weight: 700; }
+.cal-hours { display: flex; flex-direction: column; background: #f3f6fb; } .cal-hours span { height: 54px; font-size: 11px; color: #4a5a75; padding: 2px 6px; text-align: right; box-sizing: border-box; } .cal-hours .corner { height: 44px; } .cal-hours .allday { height: v-bind(allDayH); display: flex; align-items: center; justify-content: flex-end; font-weight: 700; }
 .cal-day { border-left: 1px solid #e3e9f3; min-width: 0; } .cal-day header { height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: linear-gradient(180deg, #17407a, #0e2c58); color: #fff; } .cal-day header b { font-size: 14px; } .cal-day header small { font-size: 11px; color: #cfe2ff; }
 .cal-day.today header { background: linear-gradient(180deg, #f3d27c, #d6a446); color: #1b1408; } .cal-day.today header small { color: #3a2a08; } .cal-day.today { background: #fffaf0; }
-.cal-day .allday { height: 40px; padding: 3px; box-sizing: border-box; overflow: auto; border-bottom: 1px solid #d6e0ee; display: flex; flex-direction: column; gap: 2px; }
+.cal-day .allday { height: v-bind(allDayH); padding: 3px; box-sizing: border-box; overflow: auto; border-bottom: 1px solid #d6e0ee; display: flex; flex-direction: column; gap: 2px; }
 .cal-slots { position: relative; } .cal-slots > i { display: block; height: 54px; border-bottom: 1px dashed #e8edf5; box-sizing: border-box; }
 .cal-ev { display: flex; flex-direction: column; gap: 1px; padding: 3px 6px; border: 0; border-left: 3px solid var(--k); border-radius: 6px; background: color-mix(in srgb, var(--k) 14%, #fff); color: #0c1a33; font: 600 11px 'Inter', sans-serif; text-align: left; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cal-ev.abs { position: absolute; left: 3px; right: 3px; } .cal-ev b { font-size: 11px; display: flex; gap: 3px; align-items: center; overflow: hidden; } .cal-ev small { font-size: 10.5px; color: #4a5a75; } .cal-ev.on { box-shadow: 0 0 0 2px #e9c46a; } .cal-ev .hh-icon { color: var(--k); flex: none; }
@@ -350,7 +346,7 @@ export default {
 .cal-modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(3, 10, 24, .65); backdrop-filter: blur(3px); }
 .cal-form { width: 440px; display: flex; flex-direction: column; gap: 10px; } .cal-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .cal-notice { margin: 0; padding: 8px 12px; border-radius: 10px; background: rgba(233, 196, 106, .1); border: 1px solid rgba(233, 196, 106, .4); color: #f6dc95; font-size: 13px; }
-@media (max-width: 1600px) { .cal-kpis { grid-template-columns: repeat(4, 1fr); } .cal-grid { grid-template-columns: 230px minmax(0, 1fr); } .cal-grid > .cal-side:last-child { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; } .cal-sub { display: none; } }
+@media (max-width: 1600px) { .cal-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } .cal-grid { grid-template-columns: 230px minmax(0, 1fr); } .cal-grid > .cal-side:last-child { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; } .cal-sub { display: none; } }
 
 .cal-week.one { grid-template-columns: 64px 1fr !important; }
 .cal-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }

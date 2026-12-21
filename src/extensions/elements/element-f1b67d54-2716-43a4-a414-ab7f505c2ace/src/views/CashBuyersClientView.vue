@@ -141,7 +141,7 @@ export default {
     lastSent() { const a = this.deal && this.deal.address, l = this.blasts.filter(i => !a || (i.notes || '').includes(a)); return l.length ? l[0].occurred_at : null; }
   },
   watch: { q(v) { this.page = 1; if (this.ai && v.trim() !== this.ai.query) this.ai = null; }, tab() { this.page = 1; }, dealId() { if (this.tab === 'match') this.page = 1; }, f: { deep: true, handler() { this.page = 1; } } },
-  async mounted() { await this.load(); this.stopLive = onLive(() => this.load()); },
+  async mounted() { this.q = (new URLSearchParams(window.location.search).get('q') || '').slice(0, 120); await this.load(); this.stopLive = onLive(() => this.load()); },
   beforeUnmount() { if (this.stopLive) this.stopLive(); },
   methods: {
     dialPhone(phone) { if (phone) dial(phone); },

@@ -124,3 +124,24 @@ export function extractEmail(body) {
     }
     return { text, links, missing };
 }
+
+/**
+ * Alerts Podio sends to the team ("Hi Dejon, New Lead at ! Call ... at ... immediately!"). Podio files them under the lead's own
+ * address, so they looked like messages to the seller. They are not part of any conversation.
+ */
+export const isInternalAlert = text => /\bnew lead\b[\s\S]{0,240}\bcall\b[\s\S]{0,160}\bimmediately\b/i.test(String(text || ''));
+
+/** What such an alert says about the lead. Only parts that are really there are returned. */
+export function alertDetails(text) {
+    const m = /new lead at\s*([^!]*)!\s*call\s+([\s\S]*?)\s+at\s+(\+?[\d().\s-]{7,20})?\s*immediately/i.exec(String(text || ''));
+    if (!m) return {};
+    const digits = String(m[3] || '').replace(/\D/g, '').slice(-10), own = String(process.env.PODIO_OUTBOUND_PHONE || '').replace(/\D/g, '').slice(-10);
+    return { address: m[1].trim() || null, name: m[2].trim() || null, phone: digits.length === 10 && digits !== own ? m[3].trim() : null };
+}
+
+/** Readable text for the screen: no tags, no &amp;, no "[Podio Feeds #1963]" prefix. */
+export function readable(text) {
+    let s = String(text || '').replace(/\[Podio Feeds[^\]]*\]\s*/gi, '');
+    if (/<\/?[a-z][^>]*>/i.test(s)) s = extractEmail(s).text;
+    return decodeEntities(s).trim();
+}

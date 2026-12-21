@@ -31,6 +31,12 @@ export function classifyLead({ email, name, phone, source, status, hasProperty, 
     return { kind: 'NEEDS_REVIEW', reason: emailOnly ? 'An email sender with no phone or property; a person must say whether this is a seller.' : 'Not enough information to say.' };
 }
 
+/** True for notification, signing and newsletter senders (DocuSign, no-reply@ ...). */
+export function isAutomatedSender(email) {
+    const [local, domain] = String(email || '').trim().toLowerCase().split('@');
+    return Boolean(domain) && (AUTOMATED_LOCAL.test(local) || AUTOMATED_DOMAINS.test(domain));
+}
+
 export class LeadClassifierService {
     static async internalDomains() {
         const { rows } = await pool.query(`SELECT DISTINCT lower(split_part(email, '@', 2)) AS d FROM core.users WHERE email LIKE '%@%'`);

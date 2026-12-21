@@ -18,6 +18,9 @@ import { ConnectorService } from './services/connectorService.js';
 import { GraphService } from './services/graphService.js';
 import { requireSession, bearerToken, loginRateLimit } from './middleware/auth.js';
 import { AutomationService } from './services/automationService.js';
+import { CompsService } from './services/compsService.js';
+import { CountyFilesService } from './services/countyFilesService.js';
+import { AppointmentService } from './services/appointmentService.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -150,6 +153,19 @@ function startScheduler() {
             const result = await pull;
             console.log(`[Scheduler:county-parcels] ${JSON.stringify(result)}`);
         }
+    });
+    // The county publishes its sales and building files once a month. Checked twice a day, loaded only when a newer file is out.
+    schedule('county-sales', 12 * 60 * 60_000, async () => {
+        const result = await CountyFilesService.refresh('DUV');
+        const filled = await CountyFilesService.fillProperties();
+        console.log(`[Scheduler:county-sales] ${JSON.stringify({ ...result, filled })}`);
+        const comps = await CompsService.prepare();
+        if (comps) console.log(`[Scheduler:county-sales] comps prepared for ${comps} properties`);
+    });
+    // Appointment reminders: the people responsible, and the client when sending was turned on for that meeting.
+    schedule('event-reminders', 60_000, async () => {
+        const sent = await AppointmentService.runReminders();
+        if (sent.team || sent.client) console.log(`[Scheduler:event-reminders] ${JSON.stringify(sent)}`);
     });
     // A compressed copy of the whole database goes to the private S3 bucket once a day (only when storage is configured).
     if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {

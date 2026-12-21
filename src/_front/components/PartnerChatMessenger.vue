@@ -4,9 +4,10 @@
     <transition name="pm-fade">
       <button
         v-if="!isOpen"
+        :ref="el => dockLauncher(el, 'hh-dock:chat')"
         class="partner-launcher-btn"
         @click="toggleOpen"
-        title="Open team chat"
+        title="Open team chat. Drag up or down to move."
         aria-label="Open team chat"
       >
         <div class="launcher-avatars-cluster">
@@ -411,7 +412,7 @@
 </template>
 
 <script>
-import { floatWindow } from './floatingWindow.js';
+import { floatWindow, dockLauncher } from './floatingWindow.js';
 const API_BASE = (typeof window !== 'undefined' && window.location.origin)
   ? `${window.location.origin}/api/v1`
   : 'http://3.148.218.118/api/v1';
@@ -598,6 +599,7 @@ export default {
     if (this.authCheckInterval) clearInterval(this.authCheckInterval);
   },
   methods: {
+    dockLauncher,
     checkAuthStatus() {
       if (typeof window === 'undefined') {
         this.isLoggedIn = false;
@@ -2523,8 +2525,13 @@ export default {
    in the bottom-right corner, and each launcher moves aside so it is never hidden under the other window. */
 @media (min-width: 769px) {
   body.hawk-ai-open .partner-chat-window:not(.hh-moved) { right: max(12px, min(510px, calc(100vw - 604px))); }
-  body.hawk-ai-open .partner-launcher-btn { right: max(12px, min(510px, calc(100vw - 260px))); bottom: 24px; }
-  body.partner-chat-active .hawk-launcher-btn { right: max(12px, min(620px, calc(100vw - 160px))); }
+  /* Closed, both are small tabs in a strip on the right edge that every page keeps free (padding below), so they cover nothing. */
+  .partner-launcher-btn.partner-launcher-btn, .hawk-launcher-btn.hawk-launcher-btn { right: 0; width: 44px; height: 52px; padding: 0; gap: 0; justify-content: center; border-radius: 12px 0 0 12px; border-right: 0; touch-action: none; transition: border-color .2s, box-shadow .2s; }
+  .partner-launcher-btn.partner-launcher-btn { bottom: 84px; } .partner-launcher-btn:hover, .hawk-launcher-btn:hover { transform: none; }
+  .partner-launcher-btn .launcher-avatars-cluster { width: 28px; } .partner-launcher-btn .avatar-waldo, .partner-launcher-btn .launcher-title > span:first-child, .partner-launcher-btn .launcher-sub, .partner-launcher-btn .launcher-pulse-ring, .hawk-launcher-btn .hawk-launcher-label, .hawk-launcher-btn .hawk-pulse-ring { display: none; }
+  .partner-launcher-btn .launcher-text-wrap { position: absolute; top: -7px; left: -7px; }
+  .partner-launcher-btn.hh-dragging, .hawk-launcher-btn.hh-dragging { cursor: grabbing; border-color: #ffdf73; }
+  html .hushhawk-gold:not(.hushhawk-auth-wrapper) .cx-page.cx-page { padding-right: 52px !important; }
   .partner-chat-window.hh-dragging, .hawk-copilot-drawer.hh-dragging { transition: none !important; user-select: none; box-shadow: 0 34px 80px rgba(0, 0, 0, .9), 0 0 0 1px rgba(212, 175, 55, .6); }
 }
 </style>
