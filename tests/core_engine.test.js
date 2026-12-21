@@ -1601,6 +1601,20 @@ test('county lead finder: a pull that stops part way continues from the last par
         assert.equal(batches, 2, 'only the two missing batches were read again');
         const { rows: [{ n }] } = await pool.query(`SELECT count(*)::int AS n FROM intel.county_parcels WHERE county_code = 'CLY' AND parcel_id LIKE $1 AND on_roll`, [`R${run}%`]);
         assert.equal(n, 1200);
+        // The page's numbers come from one saved count and match the table; the second visit does not read the table again.
+        await pool.query(`UPDATE intel.county_parcels SET score = 45, signals = '{EST,OLD}', property_type = 'Condo' WHERE county_code = 'CLY' AND parcel_id IN ($1, $2)`, [`R${run}${ids[0]}`, `R${run}${ids[1]}`]);
+        await pool.query(`UPDATE intel.county_parcels SET excluded = 'x' WHERE county_code = 'CLY' AND parcel_id = $1`, [`R${run}${ids[2]}`]);
+        const direct = async w => (await pool.query(`SELECT count(*)::int AS n FROM intel.county_parcels WHERE county_code = 'CLY' AND on_roll ${w}`)).rows[0].n;
+        const s = await CountyParcelService.summary('CLY');
+        assert.deepEqual([s.parcels, s.eligible, s.hot, s.bands.s40], [await direct(''), await direct('AND excluded IS NULL'), await direct('AND excluded IS NULL AND score >= 40'), await direct('AND excluded IS NULL AND score >= 40 AND score < 60')]);
+        assert.equal(s.signals.find(x => x.code === 'EST').count, await direct(`AND excluded IS NULL AND 'EST' = ANY(signals)`));
+        assert.equal(s.types.find(t => t.type === 'Condo').n, await direct(`AND excluded IS NULL AND property_type = 'Condo'`));
+        assert.equal(s.roll_year, 2026); assert.ok(!Number.isNaN(new Date(s.updated).getTime()));
+        for (const f of [{}, { min: 40 }, { signals: ['EST', 'OLD'] }, { type: 'Condo' }, { type: 'Condo', min: 60 }]) {
+            const l = await CountyParcelService.list('CLY', { ...f, limit: 5000 }); assert.equal(l.total, l.rows.length, JSON.stringify(f));
+        }
+        await pool.query(`UPDATE intel.county_parcels SET excluded = NULL WHERE county_code = 'CLY' AND parcel_id = $1`, [`R${run}${ids[2]}`]);
+        assert.equal((await CountyParcelService.summary('CLY')).eligible, s.eligible, 'saved until the next pull');
     } finally { globalThis.fetch = realFetch; Object.assign(pullSettings, retry); }
 });
 
