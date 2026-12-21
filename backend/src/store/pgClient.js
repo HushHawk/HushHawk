@@ -50,8 +50,11 @@ export const pool = new Pool({
     ssl,
     lookup: customLookup,
     max: 20,
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 5000,
+    // Several people opening pages at once need many connections together, and opening them is the slow part on this small server.
+    // Keep them open between bursts, and let a page wait instead of failing.
+    idleTimeoutMillis: 10 * 60000,
+    connectionTimeoutMillis: 15000,
+    keepAlive: true,
 });
 
 pool.on('error', (err) => {
