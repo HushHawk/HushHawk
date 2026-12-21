@@ -139,7 +139,8 @@ export class AppointmentService {
                     const n = Math.min(...clientDue), key = `client|${n}`;
                     if (await claim(key)) {
                         const channels = event.clientChannels?.length ? event.clientChannels : ['email'], by = (await teamMembers('*')).find(m => m.name === event.created_by) || { name: event.created_by };
-                        const results = await this.notify({ ...event, date }, { kind: 'reminder', channels, sender: by, minutes: n }).then(r => { event.sends = [...(event.sends || []), ...r].slice(-40); db.persist(); return r; });
+                        // Nobody is signed in when the timer runs. The person who turned reminders on was checked when they saved; opt-outs and limits are checked again here.
+                        const results = await this.notify({ ...event, date }, { kind: 'reminder', channels, sender: by, minutes: n, user: { name: by.name || 'HushHawk', permissions: ['/follow-ups'] } }).then(r => { event.sends = [...(event.sends || []), ...r].slice(-40); db.persist(); return r; });
                         await done(key, results); out.client++;
                     }
                 }
