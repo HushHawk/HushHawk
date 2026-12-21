@@ -190,6 +190,20 @@ apiRouter.get('/properties/:id/owner', async (req, res) => {
             phones: [...new Set([r.primary_phone, ...(Array.isArray(r.phones) ? r.phones.map(x => x && (x.formatted || x.raw || x.number || x)) : [])].filter(v => typeof v === 'string' && v.trim()))],
             emails: [...new Set([r.primary_email, ...(Array.isArray(r.emails) ? r.emails.map(x => x && (x.address || x.email || x)) : [])].filter(v => typeof v === 'string' && v.includes('@')))]
         }));
+        // Somebody we already text or email about this property is a contact too, even before there is a lead.
+        const { rows: talks } = await pool.query(
+            `SELECT id, contact_name, contact_phone, contact_email FROM core.conversation_desk_threads WHERE (coalesce(contact_phone, '') <> '' OR coalesce(contact_email, '') <> '')
+               AND (property_id = $1 OR lower(regexp_replace(trim(split_part(property_address, ',', 1)), '\\s+', ' ', 'g')) = (SELECT lower(regexp_replace(trim(split_part(nullif(address_line1, ''), ',', 1)), '\\s+', ' ', 'g')) FROM core.properties WHERE property_id = $1))
+             ORDER BY last_message_at DESC LIMIT 10`, [p.property_id]);
+        const tail = v => String(v || '').replace(/\D/g, '').slice(-10), low = v => String(v || '').toLowerCase();
+        for (const t of talks) {
+            if (isAutomatedSender(t.contact_email)) continue;
+            const known = contacts.find(c => (t.contact_phone && c.phones.some(x => tail(x) === tail(t.contact_phone))) || (t.contact_email && c.emails.some(x => low(x) === low(t.contact_email))) || low(c.name) === low(t.contact_name));
+            const to = known || { personId: t.id, name: t.contact_name, mailing: null, relatives: [], phones: [], emails: [] };
+            if (t.contact_phone && !to.phones.some(x => tail(x) === tail(t.contact_phone))) to.phones.push(t.contact_phone);
+            if (t.contact_email && !to.emails.some(x => low(x) === low(t.contact_email))) to.emails.push(t.contact_email);
+            if (!known) contacts.push(to);
+        }
         const meta = p.metadata || {};
         res.json({ ownerOfRecord: meta.county_owner_of_record || null, ownerMailing: meta.owner_mailing || null, rollCheckedAt: meta.roll_checked_at || null, contacts });
     } catch (err) {
@@ -2378,7 +2392,7 @@ apiRouter.get('/tasks', async (req, res) => {
                        t.description AS task_description, t.deal_ref,
                        p.address_line1 as property_address, p.city as property_city, p.parcel_raw,
                        pe.full_name as rep_name, w.contact_email, w.contact_phone, coalesce(lp.full_name, th.contact_name, sc.seller_name) AS contact_name,
-                       lpr.address_line1 AS lead_address, lpr.city AS lead_city, coalesce(nullif(th.property_address, ''), sc.property_address) AS thread_address
+                       lpr.address_line1 AS lead_address, lpr.city AS lead_city, coalesce(nullif(th.property_address, ''), sc.property_address) AS thread_address, l.lead_kind
                 FROM core.tasks t
                 LEFT JOIN core.properties p ON t.linked_entity_id = p.property_id
                 LEFT JOIN core.people pe ON t.owner_id = pe.person_id::text
@@ -2426,7 +2440,9 @@ apiRouter.get('/tasks', async (req, res) => {
                         contactName: r.contact_name || '',
                         contactEmail: r.contact_email || '',
                         contactPhone: r.contact_phone || '',
-                        contactAddress: r.lead_address ? [r.lead_address, r.lead_city].filter(Boolean).join(', ') : r.thread_address || '',
+                        contactAddress: r.lead_address ? [r.lead_address, r.lead_city].filter(Boolean).join(', ') : /\d/.test(r.thread_address || '') ? r.thread_address : '',
+                        // Made from an email a system sent (DocuSign, alerts), so there is nobody to call.
+                        automated: r.lead_kind === 'AUTOMATED',
                         leadId: r.linked_entity_type === 'LEAD' ? r.linked_entity_id : null,
                         dueOn,
                         dueTime: r.due_time || null,
@@ -3671,7 +3687,9 @@ const contactDto = row => {
         id: row.id, name, company: row.company || '', type: row.contact_type || '', phone: row.phone || '', email: row.email || '',
         tags: row.tags || [], property: row.property_address || '', status: row.lead_status || '',
         initials: name.split(' ').filter(Boolean).map(w => w[0]).join('').toUpperCase().slice(0, 2),
-        lastTouch: row.updated_at || row.created_at, notes: row.notes || '', created_at: row.created_at
+        lastTouch: row.updated_at || row.created_at, notes: row.notes || '', created_at: row.created_at,
+        // DocuSign, alerts and other systems saved as a seller before they were filtered. A person's own category wins.
+        automated: isAutomatedSender(row.email) && !row.phone && ['', 'seller'].includes(String(row.contact_type || '').toLowerCase())
     };
 };
 

@@ -1815,3 +1815,43 @@ test('a new event opens on the next free hour in Eastern time, never in the past
     assert.deepEqual(nextSlot('2026-12-28', [], noon), { date: '2026-12-28', time: '10:00' });
     assert.deepEqual(nextSlot('', [], at('2026-07-01T14:10:00Z')), { date: '2026-07-01', time: '11:00' }, 'summer time');
 });
+
+test('picking an address finds the person we already text about it, or the owner on the county record', async () => {
+    const run = crypto.randomUUID().slice(0, 6), street = `${Math.floor(10000 + Math.random() * 80000)} Zq${run} Rd`;
+    const { rows: [county] } = await pool.query(`SELECT county_id FROM ref.counties WHERE county_code = 'DUV'`);
+    const { rows: [p] } = await pool.query(`INSERT INTO core.properties (county_id, parcel_raw, parcel_match, address_line1, city, state_code, metadata) VALUES ($1, $2, $2, $3, 'Jacksonville', 'FL', '{"county_owner_of_record":"BRADFORD KEITHE"}') RETURNING property_id`, [county.county_id, `T${run}`.toUpperCase(), street]);
+    const look = async () => (await asJson(await json('GET', `/lookup/addresses?q=${encodeURIComponent(street)}`))).body.addresses.find(a => a.propertyId === p.property_id);
+    const first = (await look()).sellers;
+    assert.deepEqual(first.map(s => [s.name, s.ownerOnRecord, s.email]), [['Bradford Keithe', true, '']]);
+    const { rows: [platform] } = await pool.query('SELECT platform_id FROM core.conversation_desk_platforms LIMIT 1');
+    const id = `th-${run}`;
+    await pool.query(`INSERT INTO core.conversation_desk_threads (id, platform_id, contact_name, contact_phone, property_address) VALUES ($1, $2, $3, '+15715550147', $4), ($1 || 'x', $2, 'Alerts', NULL, $4)`, [id, platform.platform_id, `Keithe ${run}`, `${street}, Jacksonville, FL 32208, USA`]);
+    await pool.query(`UPDATE core.conversation_desk_threads SET contact_email = 'no-reply@example.test' WHERE id = $1 || 'x'`, [id]);
+    try {
+        const seller = (await look()).sellers;
+        assert.deepEqual(seller.map(s => [s.name, s.phone]), [[`Keithe ${run}`, '+15715550147']], 'the person, not the automatic sender');
+        const owner = (await asJson(await json('GET', `/properties/${p.property_id}/owner`))).body;
+        assert.deepEqual(owner.contacts.map(c => [c.name, c.phones]), [[`Keithe ${run}`, ['+15715550147']]]);
+        assert.equal(owner.ownerOfRecord, 'BRADFORD KEITHE');
+    } finally { await pool.query('DELETE FROM core.conversation_desk_threads WHERE id LIKE $1', [id + '%']); }
+});
+
+test('contact search puts names that start with the text first and leaves out automatic senders', async () => {
+    const run = 'zz' + crypto.randomUUID().slice(0, 5);
+    await json('POST', '/contacts', { name: `Kelly ${run}`, email: `${run}ell@example.test`, type: 'Seller' });
+    await json('POST', '/contacts', { name: `${run}ell Moss`, email: `m-${run}@example.test`, type: 'Seller' });
+    await json('POST', '/contacts', { name: `${run}ell Alerts`, email: `no-reply@${run}.test`, type: 'Seller' });
+    await json('POST', '/contacts', { name: `Kelly2 ${run}`, email: `${run}ell2@example.test`, type: 'Seller' });
+    const names = (await asJson(await json('GET', `/lookup/contacts?q=${run}ell`))).body.contacts.map(c => c.name);
+    assert.equal(names[0], `${run}ell Moss`); assert.equal(names.length, 3); assert.ok(!names.some(n => /Alerts/.test(n)));
+    const all = (await asJson(await json('GET', '/contacts'))).body.contacts.filter(c => c.name.includes(run));
+    assert.deepEqual(all.filter(c => c.automated).map(c => c.name), [`${run}ell Alerts`]);
+});
+
+test('a task made from an automatic sender is marked, so it is not listed as a person to call', async () => {
+    const { rows: [lead] } = await pool.query(`INSERT INTO core.leads (status, lead_kind) VALUES ('NEW', 'AUTOMATED') RETURNING lead_id`);
+    const { rows: [real] } = await pool.query(`INSERT INTO core.leads (status, lead_kind) VALUES ('NEW', 'SELLER') RETURNING lead_id`);
+    const ids = []; for (const l of [lead, real]) ids.push((await pool.query(`INSERT INTO core.tasks (title, linked_entity_type, linked_entity_id) VALUES ('Qualify lead', 'LEAD', $1) RETURNING task_id`, [l.lead_id])).rows[0].task_id);
+    const tasks = (await asJson(await json('GET', '/tasks'))).body.tasks;
+    assert.deepEqual(ids.map(id => tasks.find(t => t.id === id).automated), [true, false]);
+});

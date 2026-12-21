@@ -12,7 +12,7 @@
     </div>
 
     <div class="ct-cats">
-      <button v-for="c in cats" :key="c.key" class="ct-cat" :class="{ on: cat === c.key }" @click="cat = c.key; page = 1"><HhIcon :name="c.icon" :size="30" /><div><span>{{ c.label }}</span><strong>{{ c.items.length.toLocaleString('en-US') }}</strong></div></button>
+      <button v-for="c in cats.filter(x => !x.listOnly)" :key="c.key" class="ct-cat" :class="{ on: cat === c.key }" @click="cat = c.key; page = 1"><HhIcon :name="c.icon" :size="30" /><div><span>{{ c.label }}</span><strong>{{ c.items.length.toLocaleString('en-US') }}</strong></div></button>
     </div>
 
     <div class="cx-panel ct-filters">
@@ -78,23 +78,25 @@
 import { onLive } from '../live.js';
 import { dial } from '../dial.js';
 const CATS = [
-  { key: 'all', label: 'All Contacts', short: 'All', icon: 'users', test: () => true },
-  { key: 'owner', label: 'Owners / Sellers', short: 'Seller', icon: 'home', test: c => /seller|owner/i.test(c.type) },
+  { key: 'all', label: 'All Contacts', short: 'All', icon: 'users', test: (c, q) => Boolean(q) || !c.automated },
+  { key: 'owner', label: 'Owners / Sellers', short: 'Seller', icon: 'home', test: c => !c.automated && /seller|owner/i.test(c.type) },
   { key: 'buyer', label: 'Buyers', short: 'Buyer', icon: 'handshake', test: c => /buyer/i.test(c.type) },
   { key: 'lender', label: 'Lenders', short: 'Lender', icon: 'landmark', test: c => /lender|bank/i.test(c.type) },
   { key: 'contractor', label: 'Contractors', short: 'Contractor', icon: 'hardHat', test: c => /contractor/i.test(c.type) },
-  { key: 'partner', label: 'Team & Partners', short: 'Partner', icon: 'users', test: c => /team|partner|title|realtor|agent/i.test(c.type) }
+  { key: 'partner', label: 'Team & Partners', short: 'Partner', icon: 'users', test: c => /team|partner|title|realtor|agent/i.test(c.type) },
+  // Choosable in the list only: DocuSign, alerts and other systems are not people to call.
+  { key: 'auto', label: 'Automatic Senders', short: 'System', icon: 'mail', listOnly: true, test: c => c.automated }
 ];
 export default {
   name: 'ContactsClientView',
   emits: ['navigate'],
   data: () => ({ contacts: [], allDeals: [], deals: [], threads: [], loaded: false, q: '', cat: 'all', status: '', page: 1, per: 6, sel: null, notice: '', busy: false, ef: null }),
   computed: {
-    cats() { return CATS.map(c => ({ ...c, items: this.contacts.filter(c.test) })); },
+    cats() { return CATS.map(c => ({ ...c, items: this.contacts.filter(x => c.test(x)) })); },
     statuses() { return [...new Set(this.contacts.map(c => c.status).filter(Boolean))]; },
     filtered() {
       const q = this.q.trim().toLowerCase(), cat = CATS.find(c => c.key === this.cat) || CATS[0];
-      return this.contacts.filter(c => cat.test(c) && (!this.status || c.status === this.status) && (!q || [c.name, c.company, c.phone, c.email, (c.tags || []).join(' '), c.property].join(' ').toLowerCase().includes(q)));
+      return this.contacts.filter(c => cat.test(c, q) && (!this.status || c.status === this.status) && (!q || [c.name, c.company, c.phone, c.email, (c.tags || []).join(' '), c.property].join(' ').toLowerCase().includes(q)));
     },
     pages() { return Math.max(1, Math.ceil(this.filtered.length / this.per)); },
     pageNums() { const s = Math.max(1, Math.min(this.page - 2, this.pages - 4)); return Array.from({ length: Math.min(5, this.pages) }, (_, i) => s + i); },
