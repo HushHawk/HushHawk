@@ -89,8 +89,8 @@ export default {
   computed: {
     heading() { return (this.event ? 'Edit ' : this.meeting ? 'Schedule ' : 'New ') + (this.meeting ? 'Meeting' : 'Event'); },
     people() {
-      const names = this.members.map(m => m.name), all = names.join(', '), list = names.map(x => ({ v: x, l: x === this.me ? x + ' (you)' : x }));
-      if (names.length > 1) list.push({ v: all, l: names.length === 2 ? 'Both' : 'Everyone (' + names.length + ')' });
+      const names = this.members.map(m => m.name), team = this.members.filter(m => !m.shared).map(m => m.name), list = names.map(x => ({ v: x, l: x === this.me ? x + ' (you)' : x }));
+      if (team.length > 1) list.push({ v: team.join(', '), l: team.length === 2 ? 'Both' : 'Everyone (' + team.length + ')' });
       if (this.f.rep && !list.some(o => o.v === this.f.rep)) list.unshift({ v: this.f.rep, l: this.f.rep });
       return list;
     },

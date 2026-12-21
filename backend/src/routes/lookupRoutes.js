@@ -57,7 +57,7 @@ async function findContacts({ q = null, address = null, propertyId = null, limit
 lookupRouter.get('/team-members', async (req, res) => {
     try {
         const me = actorName(req), members = await teamMembers(me);
-        res.json({ me, members: members.map(m => ({ name: m.name, email: m.email || '', phone: m.phone || '' })) });
+        res.json({ me, members: members.map(m => ({ name: m.name, email: m.email || '', phone: m.phone || '', shared: Boolean(m.shared) })) });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 

@@ -1767,3 +1767,16 @@ test('Duval parcel numbers match the state roll in either format', async () => {
     assert.equal(rollParcel('DUV', '0358170000R'), '0358170000R');
     assert.equal(rollParcel('CLA', '12-34-56'), '12-34-56');
 });
+
+test('the shared login is marked, so the Both option covers only the team, and its reminders still reach it', async () => {
+    const { teamMembers } = await import('../backend/src/services/teamDirectory.js');
+    const email = `shared-${crypto.randomUUID()}@example.test`;
+    await pool.query(`INSERT INTO core.users (full_name, email, role, status, password_hash) VALUES ('Main Administrator', $1, 'SUPER_ADMIN', 'ACTIVE', 'x')`, [email]);
+    try {
+        const main = list => list.find(m => m.email === email);
+        assert.equal(main(await teamMembers()), undefined, 'not offered to other people');
+        assert.equal(main(await teamMembers('Main Administrator')).shared, true, 'offered to itself, marked as shared');
+        assert.equal(main(await teamMembers('*')).email, email, 'a reminder can find its address');
+        assert.ok((await teamMembers('*')).some(m => !m.shared));
+    } finally { await pool.query('DELETE FROM core.users WHERE email = $1', [email]); }
+});
