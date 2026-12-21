@@ -103,7 +103,7 @@
       </div>
     </div>
 
-    <EventForm v-if="form" :event="form.event" :start="form.start" :types="kinds.filter(k => k.k !== 'task').map(k => ({ k: k.k, l: k.l }))" @close="form = null" @saved="onSaved" />
+    <EventForm v-if="form" :event="form.event" :start="form.start" :booked="events" :types="kinds.filter(k => k.k !== 'task').map(k => ({ k: k.k, l: k.l }))" @close="form = null" @saved="onSaved" />
     <p v-if="notice" class="cal-notice" role="status">{{ notice }}</p>
   </div>
 </template>
@@ -286,7 +286,7 @@ export default {
     kindName(k) { return (KINDS.find(x => x.k === k) || KINDS[0]).l; },
     dayLabel(t) { return new Date(t).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); },
     wk(k) { return this.inWeek.filter(e => e.kind === k).length; },
-    openNew(iso) { this.form = { start: { date: iso || new Date().toLocaleDateString('en-CA') } }; },
+    openNew(iso) { this.form = { start: { date: iso || '' } }; },
     openEdit(e) { const src = this.events.find(x => x.id === e.rid); if (src) this.form = { event: src, start: { type: kindOf(src.type || src.title) } }; },
     async remove(e) {
       if (!window.confirm('Delete "' + e.title + '"? This cannot be undone.')) return;

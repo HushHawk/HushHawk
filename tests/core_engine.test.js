@@ -1803,3 +1803,15 @@ test('after a restart the background jobs take turns, and a slow or failing one 
     let ticks = 0; schedule('often', 40, async () => { ticks++; });
     await wait(250); assert.ok(ticks >= 3, 'and jobs keep repeating');
 });
+
+test('a new event opens on the next free hour in Eastern time, never in the past', async () => {
+    const { nextSlot } = await import('../src/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/views/appointments.js');
+    const at = iso => new Date(iso), noon = at('2026-12-21T16:45:00Z'); // 11:45 AM Eastern
+    assert.deepEqual(nextSlot('', [], noon), { date: '2026-12-21', time: '12:00' });
+    assert.deepEqual(nextSlot('', [{ date: '2026-12-21', time: '12:00 PM' }, { date: '2026-12-21', time: '1:30 PM' }], noon), { date: '2026-12-21', time: '14:00' }, 'booked hours are skipped');
+    assert.deepEqual(nextSlot('', [], at('2026-12-21T11:00:00Z')), { date: '2026-12-21', time: '09:00' }, 'early morning starts at 9');
+    assert.deepEqual(nextSlot('', [], at('2026-12-22T01:00:00Z')), { date: '2026-12-22', time: '10:00' }, 'in the evening, the next day');
+    assert.deepEqual(nextSlot('2026-12-21', [], at('2026-12-21T23:30:00Z')), { date: '2026-12-21', time: '19:00' }, 'a picked day is kept');
+    assert.deepEqual(nextSlot('2026-12-28', [], noon), { date: '2026-12-28', time: '10:00' });
+    assert.deepEqual(nextSlot('', [], at('2026-07-01T14:10:00Z')), { date: '2026-07-01', time: '11:00' }, 'summer time');
+});
