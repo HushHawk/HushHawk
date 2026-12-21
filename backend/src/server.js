@@ -19,6 +19,7 @@ import { GraphService } from './services/graphService.js';
 import { requireSession, bearerToken, loginRateLimit } from './middleware/auth.js';
 import { AutomationService } from './services/automationService.js';
 import { CompsService } from './services/compsService.js';
+import { createScheduler } from './services/jobScheduler.js';
 import { CountyFilesService } from './services/countyFilesService.js';
 import { AppointmentService } from './services/appointmentService.js';
 
@@ -92,16 +93,7 @@ app.use((err, req, res, next) => {
 // Background automation: keep data current without anyone clicking Sync.
 // Each job is guarded against overlapping runs and logs failures instead of hiding them.
 // ---------------------------------------------------------------------------
-const running = new Set();
-function schedule(name, intervalMs, job) {
-    const tick = async () => {
-        if (running.has(name)) return;
-        running.add(name);
-        try { await job(); await AlertService.jobResult(name, null); } catch (error) { console.error(`[Scheduler:${name}] failed:`, error.message); await AlertService.jobResult(name, error).catch(() => {}); } finally { running.delete(name); }
-    };
-    setTimeout(tick, 15_000);
-    return setInterval(tick, intervalMs).unref();
-}
+const schedule = createScheduler({ onResult: (name, error) => AlertService.jobResult(name, error) });
 
 function startScheduler() {
     const minutes = name => Math.max(1, Number.parseInt(process.env[name] ?? '', 10) || 0);
@@ -141,6 +133,28 @@ function startScheduler() {
         await pool.query(`INSERT INTO ops.kv_store (key, value, updated_at) VALUES ('county-scan:last', $1::jsonb, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
             [JSON.stringify({ at: new Date().toISOString(), checked: result.checked, eventsCreated: result.eventsCreated, eventsResolved: result.eventsResolved, notOnRoll: result.notOnRoll, failedCount: result.failed.length, by: 'Scheduler' })]).catch(() => {});
     });
+    // Appointment reminders: the people responsible, and the client when sending was turned on for that meeting.
+    schedule('event-reminders', 60_000, async () => {
+        const sent = await AppointmentService.runReminders();
+        if (sent.team || sent.client) console.log(`[Scheduler:event-reminders] ${JSON.stringify(sent)}`);
+    }, { now: true });
+    // A compressed copy of the whole database goes to the private S3 bucket once a day (only when storage is configured).
+    if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
+        schedule('db-backup', 60 * 60_000, async () => {
+            const result = await BackupService.runIfDue();
+            if (result) console.log(`[Scheduler:db-backup] ${result.key} ${result.bytes} bytes, ${result.rows} rows, pruned ${result.pruned}`);
+        });
+    }
+    // Owner inactivity: look for open seller leads that have gone quiet, every 6 hours.
+    schedule('owner-inactivity', 6 * 60 * 60_000, async () => {
+        const result = await AutomationService.checkInactiveLeads();
+        if (result.rules) console.log(`[Scheduler:owner-inactivity] ${JSON.stringify(result)}`);
+    });
+    schedule('connectors', 5 * 60_000, async () => {
+        const results = await ConnectorService.runDue();
+        if (results.length) console.log(`[Scheduler:connectors] ran ${results.length} connector(s)`);
+    });
+    // The two long county jobs come last, so they hold up nothing else after a restart.
     // County lead finder: every parcel of each priority county is read from the state roll and scored once a week.
     schedule('county-parcels', 6 * 60 * 60_000, async () => {
         const { rows: [saved] } = await pool.query(`SELECT value FROM ops.app_settings WHERE key = 'countyFocus'`);
@@ -162,32 +176,11 @@ function startScheduler() {
         const comps = await CompsService.prepare();
         if (comps) console.log(`[Scheduler:county-sales] comps prepared for ${comps} properties`);
     });
-    // Appointment reminders: the people responsible, and the client when sending was turned on for that meeting.
-    schedule('event-reminders', 60_000, async () => {
-        const sent = await AppointmentService.runReminders();
-        if (sent.team || sent.client) console.log(`[Scheduler:event-reminders] ${JSON.stringify(sent)}`);
-    });
-    // A compressed copy of the whole database goes to the private S3 bucket once a day (only when storage is configured).
-    if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
-        schedule('db-backup', 60 * 60_000, async () => {
-            const result = await BackupService.runIfDue();
-            if (result) console.log(`[Scheduler:db-backup] ${result.key} ${result.bytes} bytes, ${result.rows} rows, pruned ${result.pruned}`);
-        });
-    }
-    // Owner inactivity: look for open seller leads that have gone quiet, every 6 hours.
-    schedule('owner-inactivity', 6 * 60 * 60_000, async () => {
-        const result = await AutomationService.checkInactiveLeads();
-        if (result.rules) console.log(`[Scheduler:owner-inactivity] ${JSON.stringify(result)}`);
-    });
-    schedule('connectors', 5 * 60_000, async () => {
-        const results = await ConnectorService.runDue();
-        if (results.length) console.log(`[Scheduler:connectors] ran ${results.length} connector(s)`);
-    });
     if (GraphService.isConfigured()) {
         schedule('graph-outbox', 30_000, async () => {
             const result = await GraphService.syncOutbox();
             if (result.published || result.failed) console.log(`[Scheduler:graph-outbox] published=${result.published} failed=${result.failed}`);
-        });
+        }, { now: true });
     }
 }
 

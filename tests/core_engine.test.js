@@ -1780,3 +1780,26 @@ test('the shared login is marked, so the Both option covers only the team, and i
         assert.ok((await teamMembers('*')).some(m => !m.shared));
     } finally { await pool.query('DELETE FROM core.users WHERE email = $1', [email]); }
 });
+
+test('after a restart the background jobs take turns, and a slow or failing one does not stop the rest', async () => {
+    const { createScheduler } = await import('../backend/src/services/jobScheduler.js');
+    const wait = ms => new Promise(r => setTimeout(r, ms)), log = [], results = [];
+    let active = 0, most = 0;
+    const schedule = createScheduler({ firstDelayMs: 20, turnLimitMs: 150, onResult: async (name, error) => { results.push([name, error?.message || null]); } });
+    const job = (name, ms, fail) => async () => { active++; most = Math.max(most, active); log.push(name); await wait(ms); active--; if (fail) throw new Error('no'); };
+    schedule('one', 60_000, job('one', 30));
+    schedule('two', 60_000, job('two', 30, true));
+    schedule('three', 60_000, job('three', 30));
+    let urgent = 0;
+    schedule('urgent', 60_000, async () => { urgent = log.length; await wait(1); }, { now: true });
+    await wait(250);
+    assert.deepEqual(log, ['one', 'two', 'three']);
+    assert.equal(most, 1, 'only one at a time');
+    assert.ok(urgent <= 1, 'an urgent job does not wait for a turn');
+    assert.deepEqual(results.find(r => r[0] === 'two'), ['two', 'no']);
+    schedule('stuck', 60_000, () => wait(600)); schedule('next', 60_000, async () => { log.push('next'); });
+    await wait(300);
+    assert.ok(log.includes('next'), 'the next job starts when one takes too long');
+    let ticks = 0; schedule('often', 40, async () => { ticks++; });
+    await wait(250); assert.ok(ticks >= 3, 'and jobs keep repeating');
+});

@@ -373,7 +373,7 @@ export class PodioSyncService {
         const norm = t => t.toUpperCase().replace(/\.$/, '').replace(/^ST\.? /, 'ST ');
         let synced = 0; let skipped = 0;
 
-        for (const chunk of chunkArray(items, 15)) {
+        for (const chunk of chunkArray(items, 5)) {
             await Promise.all(chunk.map(async it => { const r = await this.upsertPropertyItem(it, counties); if (r === 'synced') synced++; else if (r === 'skipped') skipped++; }));
         }
         this.lastPropertySkips = skipped;
@@ -391,7 +391,7 @@ export class PodioSyncService {
         const items = data.items || [];
         let count = 0;
 
-        for (const chunk of chunkArray(items, 15)) {
+        for (const chunk of chunkArray(items, 5)) {
             await Promise.all(chunk.map(async it => { if (await this.upsertLeadItem(it)) count++; }));
         }
         // Only trust the list when Podio returned a complete page (a full page may be truncated).
@@ -1322,9 +1322,10 @@ export class PodioSyncService {
      */
     static async syncAll() {
         console.log('=== [HushHawk Master Sync] Synchronizing All 16 Podio Apps ===');
+        // These two write the most, so they run first and on their own; together with the rest they used every database connection.
+        const propsCount = await this.syncProperties().catch(() => null);
+        const leadsCount = await this.syncLeads().catch(() => null);
         const [
-            propsCount,
-            leadsCount,
             commsCount,
             buyers,
             contacts,
@@ -1335,8 +1336,6 @@ export class PodioSyncService {
             coldLeads,
             team
         ] = await Promise.all([
-            this.syncProperties().catch(() => null),
-            this.syncLeads().catch(() => null),
             this.syncCommunications(100).catch(() => null),
             this.syncCashBuyers().catch(() => []),
             this.syncContacts().catch(() => []),
