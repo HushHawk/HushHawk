@@ -73,17 +73,17 @@
 
 <script>
 import { apiSend } from '@/_front/helpers/apiSend.js';
-import { minutesText, to24 } from './appointments.js';
+import { minutesText, nextSlot, to24 } from './appointments.js';
 // One form for the Calendar and Video Meetings. Nothing is sent to anybody unless a sending box is turned on, and the exact message is shown first.
 let n = 0;
 export default {
   name: 'EventForm',
-  props: { meeting: Boolean, event: { type: Object, default: null }, start: { type: Object, default: () => ({}) }, types: { type: Array, default: () => [] }, zoom: Boolean },
+  props: { meeting: Boolean, event: { type: Object, default: null }, start: { type: Object, default: () => ({}) }, types: { type: Array, default: () => [] }, zoom: Boolean, booked: { type: Array, default: () => [] } },
   emits: ['close', 'saved'],
   data() {
-    const e = this.event || {}, s = this.start || {}, now = new Date(), today = new Date(now.getTime() + (now.getHours() >= 10 ? 864e5 : 0)).toLocaleDateString('en-CA');
+    const e = this.event || {}, s = this.start || {}, slot = nextSlot(s.date, this.booked);
     return { uid: 'ev' + ++n, members: [], me: '', look: '', searching: false, addresses: [], contacts: [], picked: null, typePhone: false, more: false, email: false, text: false, custom: false, customN: 3, customU: 60, preview: null, previewNote: '', error: '', busy: false, askAgain: false,
-      f: { title: e.title || s.title || '', type: this.meeting ? 'Video Meeting' : s.type || 'appt', rep: e.rep || '', date: e.date || s.date || today, time: to24(e.time) || '10:00', address: e.address || s.address || '', propertyId: e.propertyId || s.propertyId || null, contactName: e.contactName || s.contactName || '', contactEmail: e.contactEmail || s.contactEmail || '', phone: e.phone || s.phone || '',
+      f: { title: e.title || s.title || '', type: this.meeting ? 'Video Meeting' : s.type || 'appt', rep: e.rep || '', date: e.date || slot.date, time: to24(e.time) || to24(s.time) || slot.time, address: e.address || s.address || '', propertyId: e.propertyId || s.propertyId || null, contactName: e.contactName || s.contactName || '', contactEmail: e.contactEmail || s.contactEmail || '', phone: e.phone || s.phone || '',
         meetingApp: e.meetingApp || 'jitsi', meetingUrl: e.meetingUrl || '', repeat: (e.repeat && e.repeat.freq) || '', until: (e.repeat && e.repeat.until) || '', reminders: e.reminders ? [...e.reminders] : e.id ? [] : [60], remindBy: e.remindBy || '', notes: e.notes || s.notes || '', clientReminders: e.id ? Boolean(e.clientReminders) : true } };
   },
   computed: {

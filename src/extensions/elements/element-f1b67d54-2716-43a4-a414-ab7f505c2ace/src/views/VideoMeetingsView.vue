@@ -125,7 +125,7 @@
         <p v-if="znote" class="vm-note">{{ znote }}</p>
       </div>
     </div>
-    <EventForm v-if="form" meeting :event="form.event" :zoom="zoomOn" @close="form = null" @saved="onSaved" />
+    <EventForm v-if="form" meeting :event="form.event" :booked="events" :zoom="zoomOn" @close="form = null" @saved="onSaved" />
     <div v-if="transcript" class="vm-modal" @click.self="transcript = null">
       <div class="cx-panel vm-form wide"><div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>{{ transcript.topic }}</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="transcript = null"><HhIcon name="x" /></button></div></div><pre class="vm-transcript">{{ transcript.text }}</pre></div>
     </div>
