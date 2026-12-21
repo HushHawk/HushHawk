@@ -238,13 +238,16 @@ test('texts and emails hand off to Podio Feeds when no carrier is configured, an
     const { DeliveryService } = await import('../backend/src/services/deliveryService.js');
     const { PodioSyncService } = await import('../backend/src/services/podioSyncService.js');
     const saved = {};
-    const keys = ['PODIO_CLIENT_ID', 'PODIO_APP_TOKEN', 'PODIO_APP_ID', 'PODIO_FEEDS_APP_ID'];
+    const keys = ['PODIO_CLIENT_ID', 'PODIO_APP_TOKEN', 'PODIO_APP_ID', 'PODIO_FEEDS_APP_ID', 'PODIO_DELIVERS_MESSAGES'];
     keys.forEach(k => { saved[k] = process.env[k]; delete process.env[k]; });
     const original = PodioSyncService.sendOutboundCommunication;
     try {
         const none = await DeliveryService.text({ to: '+15555550100', message: 'hi' });
         assert.equal(none.success, false);
         keys.forEach(k => { process.env[k] = 'x'; });
+        const logOnly = await DeliveryService.email({ to: 'a@example.com', subject: 's', text: 'b' });
+        assert.deepEqual([logOnly.success, logOnly.error], [false, 'Not sent. No email service is connected to HushHawk yet.'], 'Podio only records messages, so nothing is called sent');
+        process.env.PODIO_DELIVERS_MESSAGES = 'true';
         const calls = [];
         PodioSyncService.sendOutboundCommunication = async args => { calls.push(args); return { itemId: 4242 }; };
         const text = await DeliveryService.text({ to: '+15555550100', message: 'hi' });
@@ -1749,13 +1752,15 @@ test('appointments: nothing is sent unless sending is on, times are Eastern, and
     assert.equal(quiet.status, 201); assert.equal(quiet.body.sends, undefined);
     assert.equal((await json('POST', '/calendar', { title: 'x', date, time, sendChannels: ['email'] })).status, 400, 'no address to send to');
     // No provider in tests: the failure is kept on the event, not hidden.
-    const sent = await asJson(await json('POST', '/calendar', { title: `Loud ${run}`, date, time, contactEmail: 'ann@example.test', sendChannels: ['email'], type: 'Video Meeting', meetingApp: 'jitsi', rep: 'Test Admin', reminders: [60, 15] }));
+    const sent = await asJson(await json('POST', '/calendar', { title: `Loud ${run}`, date, time, contactEmail: 'ann@example.test', sendChannels: ['email'], type: 'Video Meeting', meetingApp: 'jitsi', rep: 'Test Admin', reminders: [60, 15], clientReminders: true }));
     assert.equal(sent.body.sends[0].status, 'FAILED'); assert.match(sent.body.meetingUrl, /^https:\/\/meet\.jit\.si\/HushHawk-[0-9a-f]{12}$/);
     assert.equal((await fetch(`${base}/track/invite/${sent.body.inviteToken}`, { headers: { authorization: '' } })).status, 200);
 
-    db.data.crm.calendar_events.find(e => e.id === sent.body.id).reminders_set_at = new Date(Date.now() - 86400000).toISOString();
+    db.data.crm.calendar_events.find(e => e.id === sent.body.id).reminders_set_at = new Date(Date.now() - 2 * 86400000).toISOString();
     assert.equal((await AppointmentService.runReminders()).team, 1, 'the one hour reminder is due');
     assert.equal((await AppointmentService.runReminders()).team, 0, 'and is not repeated');
+    const last = db.data.crm.calendar_events.find(e => e.id === sent.body.id).sends.at(-1);
+    assert.deepEqual([last.kind, last.error], ['reminder', 'Not sent. No email service is connected to HushHawk yet.'], 'the client reminder passes the permission check and reaches the mail service');
     const { rows } = await pool.query('SELECT recipient FROM ops.notifications WHERE title LIKE $1', [`%Loud ${run}`]);
     assert.deepEqual(rows, [{ recipient: 'Test Admin' }]);
     db.data.crm.calendar_events = db.data.crm.calendar_events.filter(e => !e.title.endsWith(run)); db.persist();

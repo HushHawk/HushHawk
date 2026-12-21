@@ -51,9 +51,9 @@ Add the keys in the backend `.env`, restart, then run **Settings → Test All Co
 | Email event webhook (SendGrid) | Cash Buyers → Delivery Tracking opens and clicks | not built yet; needs SendGrid first |
 | Zoom Server-to-Server app | Video Meetings: start and schedule Zoom meetings, recordings, transcripts | `ZOOM_ACCOUNT_ID`, `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET` |
 
-### Optional: direct text and email carriers
+### Needed: text and email carriers
 
-Texts and emails already go out through **Podio Feeds**. HushHawk creates an outbound Feeds item and the Podio workspace's automation delivers it. Calls go through smrtPhone. The carriers below are needed only to send directly from HushHawk instead, which is faster and reports delivery. HushHawk tries them first and falls back to Podio.
+HushHawk cannot send texts or emails until one of these is connected. Podio Feeds only records messages; a real test on December 21, 2026 did not arrive. Calls go through smrtPhone.
 
 | Account | Turns on | Server settings |
 |---|---|---|

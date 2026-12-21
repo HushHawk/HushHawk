@@ -24,7 +24,7 @@ import { DealFunnelService } from '../services/dealFunnelService.js';
 import { LeadDeskService } from '../services/leadDeskService.js';
 import { OutreachActionsService } from '../services/outreachActionsService.js';
 import { PodioSyncService, fetchPodioFile } from '../services/podioSyncService.js';
-import { DeliveryService } from '../services/deliveryService.js';
+import { DeliveryService, podioDelivers } from '../services/deliveryService.js';
 import { MetaService, META_PLATFORMS } from '../services/metaService.js';
 import { LeadClassifierService } from '../services/leadClassifierService.js';
 import { CountyRollService } from '../services/countyRollService.js';
@@ -4880,7 +4880,7 @@ apiRouter.post('/communications/messages', async (req, res, next) => {
             ? DeliveryService.email({ to, subject, text: message, leadName: thread.contact_name, propertyAddress: thread.property_address })
             : DeliveryService.text({ to, message, leadName: thread.contact_name, propertyAddress: thread.property_address }));
         if (!carrier?.success) {
-            return res.status(503).json({ error: carrier?.provider === 'meta' && carrier.error ? `${carrier.error} Your draft was kept.` : 'The delivery provider could not accept this message. Your draft was kept.' });
+            return res.status(503).json({ error: carrier?.provider === 'meta' && carrier.error ? `${carrier.error} Your draft was kept.` : `${carrier?.error || 'The delivery provider could not accept this message.'} Your draft was kept.` });
         }
 
         // Sent through Podio: keep Podio's item number, so the copy that comes back is the same message and not a second one.
@@ -6191,7 +6191,6 @@ function extraIntegrationStatuses(mk) {
 }
 
 /** Podio Feeds can deliver texts and emails when no direct carrier is set (see deliveryService.js). */
-const podioDelivers = () => configured('PODIO_CLIENT_ID', 'PODIO_APP_TOKEN', 'PODIO_APP_ID', 'PODIO_FEEDS_APP_ID');
 
 function integrationStatuses(pgOnline, s3Config) {
     const carrier = CarrierDispatchService.getCarrierStatus();
