@@ -1,11 +1,11 @@
 import { pool } from '../store/pgClient.js';
 
-/** Active team members people can be assigned to. Shared logins ("Main Admin") are left out unless that is who is signed in. */
+/** Active team members people can be assigned to. Shared logins ("Main Admin") are left out unless that is who is signed in; '*' is everyone. */
 const SHARED_LOGIN = /^(main|admin|administrator|system|hushhawk|support)\b/i;
 
 export async function teamMembers(signedInName = '') {
     const { rows } = await pool.query(`SELECT full_name AS name, email, phone FROM core.users WHERE status = 'ACTIVE' ORDER BY created_at, user_id`);
-    const people = rows.filter(r => !SHARED_LOGIN.test(r.name) || r.name === signedInName);
+    const people = rows.filter(r => !SHARED_LOGIN.test(r.name) || signedInName === '*' || r.name === signedInName).map(r => ({ ...r, shared: SHARED_LOGIN.test(r.name) }));
     return people.length ? people : rows;
 }
 
