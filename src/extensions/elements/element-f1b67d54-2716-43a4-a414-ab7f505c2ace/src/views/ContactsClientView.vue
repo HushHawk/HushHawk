@@ -102,7 +102,7 @@ export default {
     threadCount() { const s = this.sel; if (!s) return 0; const p = (s.phone || '').replace(/\D/g, '').slice(-10), e = (s.email || '').toLowerCase(); return this.threads.filter(t => (p && (t.phone || '').replace(/\D/g, '').slice(-10) === p) || (e && (t.email || '').toLowerCase() === e)).length; }
   },
   watch: { q() { this.page = 1; }, status() { this.page = 1; }, filtered(v) { if (!this.sel || !v.includes(this.sel)) this.sel = v[0] || null; }, sel() { this.syncDeals(); } },
-  async mounted() { await this.load(); this.stopLive = onLive(() => this.load()); },
+  async mounted() { this.q = (new URLSearchParams(window.location.search).get('q') || '').slice(0, 120); await this.load(); if (this.q && this.filtered.length) this.sel = this.filtered[0]; this.stopLive = onLive(() => this.load()); },
   beforeUnmount() { if (this.stopLive) this.stopLive(); },
   methods: {
     dialPhone(phone) { if (phone) dial(phone); },

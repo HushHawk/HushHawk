@@ -1,3 +1,4 @@
+import { logOutbound } from './conversationLog.js';
 import { DeliveryService } from './deliveryService.js';
 /**
  * @file backend/src/services/outreachActionsService.js
@@ -315,6 +316,7 @@ export class OutreachActionsService {
             record = created;
         }
 
+        await logOutbound({ channel: 'TEXT', to: targetPhone, name: record.contact_name || contactName, address: record.property_address, propertyId: record.property_id, text: message, actor, itemId: carrierResult.itemId || null }).catch(e => console.error('[Outreach] text not added to the conversation:', e.message));
         await pool.query(
             `INSERT INTO core.interactions (interaction_id, property_id, method, direction, actor_id, result, notes, occurred_at)
              VALUES (gen_random_uuid(), $1, 'TEXT', 'OUTBOUND', $3, 'SENT', $2, now())`,
@@ -367,6 +369,7 @@ export class OutreachActionsService {
             record = created;
         }
 
+        await logOutbound({ channel: 'EMAIL', to, name: record.recipient_name || recipientName, address: record.property_address, propertyId: record.property_id, subject: finalSubject, text: finalBody, actor, itemId: carrierResult.itemId || null }).catch(e => console.error('[Outreach] email not added to the conversation:', e.message));
         await pool.query(
             `INSERT INTO core.interactions (interaction_id, property_id, method, direction, actor_id, result, notes, occurred_at)
              VALUES (gen_random_uuid(), $1, 'EMAIL', 'OUTBOUND', $3, 'SENT', $2, now())`,

@@ -33,16 +33,7 @@
       <span v-html="icons.sliders"></span>
     </button>
 
-    <label class="global-search">
-      <span class="icon" v-html="icons.search"></span>
-      <input
-        v-model="query"
-        :disabled="isEditing"
-        type="text"
-        placeholder="Search parcels, contracts, sellers, buyers, or addresses..."
-        aria-label="Global search"
-      />
-    </label>
+    <GlobalSearch />
 
     <div class="topbar-right">
       <div class="live-clock">
@@ -220,6 +211,7 @@
 <script>
 import { apiSend } from '@/_front/helpers/apiSend.js';
 import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
+import GlobalSearch from '@/_front/components/GlobalSearch.vue';
 import AcquisitionsClient from './components/AcquisitionsClient.vue';
 import '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/hushhawk-client.css';
 import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
@@ -231,7 +223,7 @@ import { useNotifications } from '@/_common/use/useNotifications.js';
 import {navigation,iconDefaults,stages} from './data.js';
 import { icons as masterIcons } from '../../element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/icons.js';
 export default {
- components:{AcquisitionsClient,HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,HushHawkNotificationDropdown},
+ components:{ GlobalSearch, AcquisitionsClient,HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,HushHawkNotificationDropdown},
  props:{uid:{type:String,required:true},content:{type:Object,required:true},},
  setup(props){
  const isEditing=computed(()=>{return false;});

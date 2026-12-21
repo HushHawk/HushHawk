@@ -1642,3 +1642,128 @@ test('go-live fixes: one stage list, lead property link, bulk actions only queue
     const ready = await asJson(await json('GET', '/dispositions/blast/ready'));
     assert.equal(typeof ready.body.ready, 'boolean');
 });
+
+// ---------------------------------------------------------------- December 20 fix list
+test('county sales file: only qualified improved sales are read, and the newest file link is chosen', async () => {
+    const { parseSale, parseHome, newestFile, CountyFilesService } = await import('../backend/src/services/countyFilesService.js');
+    const { deflateRawSync } = await import('node:zlib');
+    const row = ({ parcel, date, price, qual = '01', vi = 'I', book = '20001' }) => {
+        const c = Array(160).fill(' '); const put = (at, v) => [...v].forEach((x, i) => { c[at + i] = x; });
+        put(0, '00003'); put(5, parcel); put(72, book); put(80, '00012'); put(88, qual); put(90, vi); put(95, date); put(130, String(price)); return c.join('');
+    };
+    const recent = new Date(Date.now() - 40 * 86400000), us = `${String(recent.getUTCMonth() + 1).padStart(2, '0')}/${String(recent.getUTCDate()).padStart(2, '0')}/${recent.getUTCFullYear()}`;
+    assert.equal(parseSale(row({ parcel: '0358170000R', date: us, price: 185000 })).price, 185000);
+    assert.equal(parseSale(row({ parcel: '0358170000R', date: us, price: 185000, qual: '11' })), null);
+    assert.equal(parseSale(row({ parcel: '0358170000R', date: us, price: 185000, vi: 'V' })), null);
+    assert.deepEqual(parseHome('00007|0358170000R|1|BR|Bedrooms|3.00'), { parcel: '0358170000R', building: '1', field: 'bedrooms', value: 3 });
+    const page = 'href="/x/DCPAO-REAL-ESTATE-SALES-FIXED-FORMAT-TEXT-FILE-11-01-2026.zip?a=1" href="/x/DCPAO-REAL-ESTATE-SALES-FIXED-FORMAT-TEXT-FILE-12-01-2026.zip?a=1&amp;b=2"';
+    assert.equal(newestFile(page, 'SALES').date, '2026-12-01');
+    const zip = text => { const name = Buffer.from('a.txt'), data = deflateRawSync(Buffer.from(text)), h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(8, 8); h.writeUInt16LE(name.length, 26); return [Buffer.concat([h, name]).subarray(0, 20), Buffer.concat([h, name]).subarray(20), data]; };
+    const parcel = `T${run}R`.slice(0, 12).padEnd(12, 'X');
+    const out = await CountyFilesService.load('TST', 'SALES', { url: 'test', date: '2026-12-01' }, zip([row({ parcel, date: us, price: 150000 }), row({ parcel, date: us, price: 150000 }), row({ parcel, date: '01/05/2001', price: 9000000 })].join('\r\n') + '\r\n'));
+    assert.equal(out.rows, 1);
+    assert.equal((await CountyFilesService.salesOf('TST', [parcel]))[0].price, 150000);
+    // A file that cannot be read keeps the earlier sales.
+    await assert.rejects(CountyFilesService.load('TST', 'SALES', { url: 'test', date: '2027-01-01' }, zip('nothing useful\n')));
+    assert.equal((await CountyFilesService.salesOf('TST', [parcel])).length, 1);
+    assert.equal((await CountyFilesService.lastLoad('TST', 'SALES')).fileDate, '2026-12-01');
+    await pool.query(`DELETE FROM intel.county_sales WHERE county_code = 'TST'`);
+});
+
+test('county bedrooms and bathrooms fill a property that has none, and never replace typed numbers', async () => {
+    const p = await makeProperty(`77${run.slice(0, 5)}R`);
+    const parcel = p.parcel_raw || `77${run.slice(0, 5)}R`;
+    await pool.query(`INSERT INTO intel.county_parcels (county_code, parcel_id, bedrooms, bathrooms) VALUES ('DUV', $1, 3, 1) ON CONFLICT DO NOTHING`, [parcel]);
+    await pool.query(`UPDATE core.properties SET metadata = coalesce(metadata, '{}'::jsonb) || '{"bedrooms":4}'::jsonb WHERE property_id = $1`, [p.property_id]);
+    const { body } = await asJson(await json('GET', `/properties/${p.property_id}`));
+    assert.equal(body.property.metadata.bedrooms, 4);
+    assert.equal(Number(body.property.metadata.bathrooms), 1);
+    await pool.query(`DELETE FROM intel.county_parcels WHERE parcel_id = $1`, [parcel]);
+});
+
+test('rent index is read by ZIP, with quoted names', async () => {
+    const { readRentIndex } = await import('../backend/src/services/rentService.js');
+    const index = readRentIndex(['RegionID,RegionName,State,City,Metro,2026-10-31,2026-11-30', '1,32208,FL,Jacksonville,"Jacksonville, FL",1340.2,1357.4', '2,10001,NY,New York,"New York, NY",4000,4100']);
+    assert.deepEqual(index, { month: '2026-11', zips: { 32208: 1357 } });
+});
+
+test('text is cleaned and team alerts are kept out of a contact\'s conversation and history', async () => {
+    const { readable, isInternalAlert, alertDetails } = await import('../backend/src/services/emailContent.js');
+    assert.equal(readable('[Podio Feeds #1963] <p>Tom &amp;amp; Ann</p>'), 'Tom & Ann');
+    const alert = 'Hi Dejon,New Lead at 12 Oak St! Call Tyler P at +19045551234 immediately!';
+    assert.ok(isInternalAlert(alert)); assert.ok(isInternalAlert('Hi Dejon,New Lead at ! Call x@y.com at +19045551234 immediately!'));
+    assert.ok(!isInternalAlert('Hi, please call me about my house'));
+    assert.deepEqual(alertDetails(alert), { address: '12 Oak St', name: 'Tyler P', phone: '+19045551234' });
+    const email = `tyler-${run.toLowerCase()}@example.test`, id = `th-${run}`;
+    await pool.query(`INSERT INTO core.conversation_desk_platforms (platform_id, name, color) VALUES ('email', 'Email', '#d4a928') ON CONFLICT DO NOTHING`);
+    await pool.query(`INSERT INTO core.conversation_desk_threads (id, platform_id, contact_name, contact_email, property_address, last_message_at) VALUES ($1, 'email', 'Tyler P', $2, '', now())`, [id, email]);
+    await pool.query(`INSERT INTO core.conversation_desk_messages (id, thread_id, sender_type, sender_name, content, sent_at) VALUES ($1, $3, 'agent', 'Dejon', '<p>Hello &amp; thanks</p>', now() - interval '5 days'), ($2, $3, 'agent', 'Podio user', $4, now())`, [`m1-${run}`, `m2-${run}`, id, alert]);
+    const { body } = await asJson(await json('GET', '/communications'));
+    const t = body.threads.find(x => x.id === id);
+    assert.equal(t.messages.length, 1); assert.equal(t.messages[0].text, 'Hello & thanks');
+    assert.equal(t.phone, '+19045551234'); assert.equal(t.address, '12 Oak St');
+    assert.ok(t.assignedRep, 'has someone responsible'); assert.match(t.followUpOn, /^\d{4}-\d{2}-\d{2}$/);
+    const act = await asJson(await json('GET', `/activity?email=${encodeURIComponent(email)}`));
+    assert.deepEqual(act.body.items.map(i => i.text), ['Hello & thanks']);
+    // The day can be moved, and the thread remembers it.
+    assert.equal((await json('PUT', `/communications/state/${id}`, { followUpOn: '2030-01-05' })).status, 200);
+    assert.equal((await asJson(await json('GET', '/communications'))).body.threads.find(x => x.id === id).followUpOn, '2030-01-05');
+    // A task named after the email knows the email and the conversation's phone.
+    const task = await asJson(await json('POST', '/tasks', { title: `Follow up with ${email}`, category: 'Follow-Up' }));
+    const listed = (await asJson(await json('GET', '/tasks'))).body.tasks.find(x => x.id === task.body.id);
+    assert.equal(listed.contactEmail, email); assert.equal(listed.contactName, 'Tyler P');
+    assert.equal((await json('PATCH', `/tasks/${task.body.id}`, { dueDate: '2030-02-01', title: 'Moved' })).status, 200);
+    assert.equal((await asJson(await json('GET', '/tasks'))).body.tasks.find(x => x.id === task.body.id).dueOn, '2030-02-01');
+});
+
+test('search finds contracts, contacts and buyers as well as properties', async () => {
+    await pool.query(`INSERT INTO crm.deal_funnel (id, code, milestone_index, address, seller) VALUES ($1, $1, 4, $2, 'Sam Seller')`, [`d-${run}`, `${run} Deal Road`]);
+    await pool.query(`INSERT INTO crm.cash_buyers (id, full_name) VALUES ($1, $2)`, [`b-${run}`, `Buyer ${run}`]);
+    await json('POST', '/contacts', { name: `Contact ${run}`, email: `c-${run}@example.test` });
+    const types = (await asJson(await json('GET', `/search?q=${run}`))).body.results.map(r => r.type);
+    for (const t of ['CONTRACT', 'BUYER', 'CONTACT']) assert.ok(types.includes(t), t);
+});
+
+test('address lookup brings the seller, and an email typed for them is saved to the contact', async () => {
+    const address = `${run.slice(0, 4)}9 Lookup Lane`;
+    await json('POST', '/contacts', { name: `Lena ${run}`, phone: '9045550147', property: `${address}, Jacksonville`, type: 'Seller' });
+    const p = (await asJson(await json('POST', '/properties', { county_code: 'DUV', parcel_raw: `88${run.slice(0, 5)}R`, address_line1: address }))).body;
+    const found = (await asJson(await json('GET', `/lookup/addresses?q=${encodeURIComponent(address.slice(0, 9))}`))).body.addresses.find(a => a.propertyId === p.property_id);
+    assert.equal(found.sellers[0].name, `Lena ${run}`); assert.equal(found.sellers[0].email, '');
+    assert.equal((await json('POST', '/lookup/contact', { contactId: found.sellers[0].contactId, email: 'not an email' })).status, 400);
+    assert.equal((await json('POST', '/lookup/contact', { contactId: found.sellers[0].contactId, email: `lena-${run}@example.test` })).status, 200);
+    const again = (await asJson(await json('GET', `/lookup/contacts?q=${encodeURIComponent('Lena ' + run)}`))).body.contacts[0];
+    assert.equal(again.email, `lena-${run}@example.test`);
+});
+
+test('appointments: nothing is sent unless sending is on, times are Eastern, and a reminder goes out once', async () => {
+    const { AppointmentService, easternInstant, composeMessage } = await import('../backend/src/services/appointmentService.js');
+    assert.equal(easternInstant('2026-12-22', '2:00 PM').toISOString(), '2026-12-22T19:00:00.000Z');
+    assert.equal(easternInstant('2026-07-01', '12:15 AM').toISOString(), '2026-07-01T04:15:00.000Z');
+    const m = composeMessage({ date: '2026-12-22', time: '2:00 PM', contactName: 'Ann', address: '1 Oak St' }, 'new', { name: 'Dejon', phone: '904' });
+    assert.equal(m.subject, 'Your appointment on Tuesday, Dec 22');
+    assert.match(m.text, /^Hi Ann,\n\nYour appointment is set for Tuesday, December 22 at 2:00 PM ET\.\nAddress: 1 Oak St\n\nIf you need to change the time, reply to this email\.\n\nDejon\n904$/);
+
+    const at = new Date(Date.now() + 40 * 60000), date = at.toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), time = at.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+    const quiet = await asJson(await json('POST', '/calendar', { title: `Quiet ${run}`, date, time, contactEmail: 'ann@example.test' }));
+    assert.equal(quiet.status, 201); assert.equal(quiet.body.sends, undefined);
+    assert.equal((await json('POST', '/calendar', { title: 'x', date, time, sendChannels: ['email'] })).status, 400, 'no address to send to');
+    // No provider in tests: the failure is kept on the event, not hidden.
+    const sent = await asJson(await json('POST', '/calendar', { title: `Loud ${run}`, date, time, contactEmail: 'ann@example.test', sendChannels: ['email'], type: 'Video Meeting', meetingApp: 'jitsi', rep: 'Test Admin', reminders: [60, 15] }));
+    assert.equal(sent.body.sends[0].status, 'FAILED'); assert.match(sent.body.meetingUrl, /^https:\/\/meet\.jit\.si\/HushHawk-[0-9a-f]{12}$/);
+    assert.equal((await fetch(`${base}/track/invite/${sent.body.inviteToken}`, { headers: { authorization: '' } })).status, 200);
+
+    db.data.crm.calendar_events.find(e => e.id === sent.body.id).reminders_set_at = new Date(Date.now() - 86400000).toISOString();
+    assert.equal((await AppointmentService.runReminders()).team, 1, 'the one hour reminder is due');
+    assert.equal((await AppointmentService.runReminders()).team, 0, 'and is not repeated');
+    const { rows } = await pool.query('SELECT recipient FROM ops.notifications WHERE title LIKE $1', [`%Loud ${run}`]);
+    assert.deepEqual(rows, [{ recipient: 'Test Admin' }]);
+    db.data.crm.calendar_events = db.data.crm.calendar_events.filter(e => !e.title.endsWith(run)); db.persist();
+});
+
+test('Duval parcel numbers match the state roll in either format', async () => {
+    const { rollParcel } = await import('../backend/src/services/parcelLookupService.js');
+    assert.equal(rollParcel('DUV', '035817-0000'), '0358170000R');
+    assert.equal(rollParcel('DUV', '0358170000R'), '0358170000R');
+    assert.equal(rollParcel('CLA', '12-34-56'), '12-34-56');
+});

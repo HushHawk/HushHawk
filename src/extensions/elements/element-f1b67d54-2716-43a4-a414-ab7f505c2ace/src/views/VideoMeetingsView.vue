@@ -7,11 +7,12 @@
       <div class="vm-sub">Company Meeting &amp; Collaboration Center</div>
       <div class="vm-actions">
         <button class="cx-btn gold" :disabled="zbusy" :title="zoomOn ? 'Starts a Zoom meeting on the company account' : 'Starts a private Jitsi room (no account needed)'" @click="zoomOn ? zoomNow() : startNow()"><HhIcon name="video" /> Start Meeting Now</button>
-        <button class="cx-btn" @click="zoomOn ? openZoomForm() : go('/calendar?new=meeting')"><HhIcon name="calendar" /> Schedule Meeting</button>
+        <button class="cx-btn" @click="form = {}"><HhIcon name="calendar" /> Schedule Meeting</button>
         <button class="cx-btn" @click="joinByLink"><HhIcon name="link" /> Join by Link</button>
       </div>
     </div>
 
+    <p v-if="note" class="vm-said" role="status">{{ note }}</p>
     <div class="vm-platforms">
       <button v-for="p in platforms" :key="p.name" class="vm-platform" :class="{ primary: p.primary, dark: p.dark }" :title="p.note" @click="pick(p)">
         <span class="vm-p-ico"><HhIcon :name="p.icon" /></span><b>{{ p.name }}</b>
@@ -30,7 +31,7 @@
           <span class="cx-ico"><HhIcon name="calendar" /></span><div><h3>{{ tab === 'Upcoming Meetings' ? 'Upcoming Meetings' : tab }} <small class="cx-muted" v-if="tab === 'Upcoming Meetings'">(Next 7 Days)</small></h3></div>
           <div class="cx-head-right" v-if="tab === 'Upcoming Meetings'">
             <span class="vm-range"><HhIcon name="calendar" /> {{ rangeLabel }}</span>
-            <button class="cx-btn gold sm" @click="zoomOn ? openZoomForm() : go('/calendar?new=meeting')"><HhIcon name="plus" /> Schedule Meeting</button>
+            <button class="cx-btn gold sm" @click="form = {}"><HhIcon name="plus" /> Schedule Meeting</button>
           </div>
         </div>
         <template v-if="tab === 'Upcoming Meetings'">
@@ -77,11 +78,12 @@
         <div class="cx-panel light">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="video" /></span><div><h3>Selected Meeting Details</h3></div></div>
           <template v-if="selected">
-            <div class="vm-detail-head"><div><b>{{ selected.title }}</b><small>{{ selected.address || 'Company meeting' }}</small></div><span class="cx-chip green">Confirmed</span></div>
+            <div class="vm-detail-head"><div><b>{{ selected.title }}</b><small>{{ selected.address || 'Company meeting' }}</small></div><span v-if="sentLine(selected)" class="cx-chip" :class="sentLine(selected).ok ? 'green' : 'red'">{{ sentLine(selected).ok ? 'Sent' : 'Not sent' }}</span><span v-else class="cx-chip gray">Client not told</span></div>
             <ul class="vm-detail">
               <li><span><HhIcon name="calendar" /> Date &amp; Time:</span><b>{{ selected.dayLabel }} • {{ selected.time }}</b></li>
               <li><span><HhIcon name="user" /> Host:</span><b>{{ selected.rep || '—' }}</b></li>
               <li><span><HhIcon name="users" /> Attendees:</span><b>{{ selected.contactName || '—' }}</b></li>
+              <li v-if="sentLine(selected)"><span><HhIcon name="send" /> Client:</span><b :class="sentLine(selected).ok ? '' : 'cx-down'">{{ sentLine(selected).text }}</b></li>
               <li><span><HhIcon name="edit" /> Agenda:</span><b>{{ selected.notes || '—' }}</b></li>
             </ul>
             <div class="vm-devs"><span><HhIcon name="video" /> Camera: <b :class="dev.cam === 'Ready' ? 'cx-up' : dev.cam === 'Not checked' ? '' : 'cx-down'">{{ dev.cam }}</b></span><span><HhIcon name="mic" /> Mic: <b :class="dev.mic === 'Ready' ? 'cx-up' : dev.mic === 'Not checked' ? '' : 'cx-down'">{{ dev.mic }}</b></span><button class="cx-btn sm" @click="checkDevices">Test camera &amp; mic</button></div>
@@ -89,7 +91,8 @@
               <button class="cx-btn green" :disabled="!selected.link" @click="open(selected.link)"><HhIcon name="play" /> Open Meeting Link</button>
               <button class="cx-btn" :disabled="zbusy" title="Creates a follow-up task for this meeting" @click="followUpTask(selected)"><HhIcon name="checkSquare" /> Create Tasks</button>
               <button class="cx-btn" title="Downloads an invite file for Google, Outlook or Apple Calendar" @click="downloadIcs(selected)"><HhIcon name="calendar" /> Add to Calendar</button>
-              <a class="cx-btn" :href="inviteHref(selected)"><HhIcon name="send" /> Send Invite</a>
+              <button class="cx-btn" title="Change the meeting or send the link by email or text" @click="form = { event: selected }"><HhIcon name="send" /> Edit / Send Link</button>
+              <button class="cx-btn" :disabled="zbusy" @click="cancelMeeting(selected)"><HhIcon name="x" /> Cancel Meeting</button>
             </div>
           </template>
           <div v-else class="cx-empty">Select a meeting to see its details.</div>
@@ -122,16 +125,7 @@
         <p v-if="znote" class="vm-note">{{ znote }}</p>
       </div>
     </div>
-    <div v-if="zf" class="vm-modal" @click.self="zf = null">
-      <form class="cx-panel vm-form" @submit.prevent="createZoom">
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="video" /></span><div><h3>Schedule Zoom Meeting</h3></div><div class="cx-head-right"><button type="button" class="cx-btn sm" @click="zf = null"><HhIcon name="x" /></button></div></div>
-        <label class="cx-field">Topic<input v-model="zf.topic" required placeholder="Seller call – 9102 San Jose Blvd" /></label>
-        <div class="vm-two"><label class="cx-field">Date<input v-model="zf.date" type="date" required /></label><label class="cx-field">Time<input v-model="zf.time" type="time" required /></label></div>
-        <div class="vm-two"><label class="cx-field">Length (minutes)<input v-model.number="zf.durationMinutes" type="number" min="15" step="15" /></label><label class="cx-field">Contact<input v-model="zf.contactName" /></label></div>
-        <label class="cx-field">Agenda<input v-model="zf.agenda" /></label>
-        <button class="cx-btn gold" :disabled="zbusy"><HhIcon name="save" /> {{ zbusy ? 'Creating…' : 'Create Meeting' }}</button>
-      </form>
-    </div>
+    <EventForm v-if="form" meeting :event="form.event" :zoom="zoomOn" @close="form = null" @saved="onSaved" />
     <div v-if="transcript" class="vm-modal" @click.self="transcript = null">
       <div class="cx-panel vm-form wide"><div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>{{ transcript.topic }}</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="transcript = null"><HhIcon name="x" /></button></div></div><pre class="vm-transcript">{{ transcript.text }}</pre></div>
     </div>
@@ -140,12 +134,16 @@
 
 <script>
 import { loadCaps } from './integrationCaps.js';
+import { apiSend } from '@/_front/helpers/apiSend.js';
+import EventForm from './EventForm.vue';
+import { sentLine } from './appointments.js';
 export default {
   name: 'VideoMeetingsView',
+  components: { EventForm },
   data() {
     return {
       loaded: false, events: [], selected: null, dev: { cam: 'Not checked', mic: 'Not checked' }, tab: 'Upcoming Meetings', htab: 'All Meetings',
-      caps: {}, recs: [], recsLoaded: false, zf: null, zbusy: false, znote: '', transcript: null, summary: null, actions: [],
+      caps: {}, recs: [], recsLoaded: false, form: null, note: '', zbusy: false, znote: '', transcript: null, summary: null, actions: [],
       tabs: ['Upcoming Meetings', 'Meeting History', 'Recordings & Notes', 'Settings'],
       platforms: [
         { name: 'Zoom', icon: 'video', primary: true, badge: 'Primary', badgeClass: 'gold', note: 'Not connected yet', url: 'https://zoom.us/start' },
@@ -162,7 +160,7 @@ export default {
   },
   computed: {
     normalized() {
-      const linkIn = e => { const m = String(`${e.notes || ''} ${e.address || ''}`).match(/https?:\/\/\S+/); return m ? m[0] : ''; };
+      const linkIn = e => { if (e.meetingUrl) return e.meetingUrl; const m = String(`${e.notes || ''} ${e.address || ''}`).match(/https?:\/\/\S+/); return m ? m[0] : ''; };
       const platformOf = link => /zoom/i.test(link) ? 'Zoom' : /meet\.google/i.test(link) ? 'Google Meet' : /teams/i.test(link) ? 'Teams' : /webex/i.test(link) ? 'Webex' : /jit\.si/i.test(link) ? 'Jitsi Meet' : /goto/i.test(link) ? 'GoTo Meeting' : 'In person';
       return this.events.map(e => {
         const link = linkIn(e);
@@ -187,10 +185,6 @@ export default {
   },
   methods: {
     people(m) { const n = String(m.contactName || '').split(/,|;| and /).map(x => x.trim()).filter(Boolean).length; return n + (m.rep ? 1 : 0) || '—'; },
-    inviteHref(m) {
-      const body = [m.title, (m.dayLabel || '') + ' ' + (m.time || ''), m.link ? 'Join: ' + m.link : '', m.address ? 'Property: ' + m.address : '', m.notes ? 'Agenda: ' + m.notes : ''].filter(Boolean).join('\n');
-      return 'mailto:' + encodeURIComponent(m.contactEmail || '') + '?subject=' + encodeURIComponent('Meeting invite: ' + m.title) + '&body=' + encodeURIComponent(body);
-    },
     async checkDevices() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { this.dev = { cam: 'Not supported', mic: 'Not supported' }; return; }
       const test = async c => { try { const st = await navigator.mediaDevices.getUserMedia(c); st.getTracks().forEach(t => t.stop()); return 'Ready'; } catch (e) { return /NotFound/.test(e.name) ? 'Not found' : 'Blocked'; } };
@@ -219,11 +213,19 @@ export default {
       try { const j = await this.api('/api/v1/meetings/zoom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic: 'HushHawk meeting' }) }); if (w) w.location.href = j.meeting.startUrl; else this.open(j.meeting.startUrl); this.znote = 'Zoom meeting started. Join link: ' + j.meeting.joinUrl; } catch (e) { if (w) w.close(); this.znote = 'Zoom: ' + e.message; }
       this.zbusy = false;
     },
-    openZoomForm() { const d = new Date(Date.now() + 864e5); this.zf = { topic: '', date: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), time: '10:00', durationMinutes: 30, contactName: '', agenda: '' }; },
-    async createZoom() {
-      const f = this.zf, [h, m] = f.time.split(':').map(Number), time = (h % 12 || 12) + ':' + String(m).padStart(2, '0') + ' ' + (h < 12 ? 'AM' : 'PM');
-      this.zbusy = true; this.znote = '';
-      try { await this.api('/api/v1/meetings/zoom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...f, time, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) }); this.zf = null; this.znote = 'Zoom meeting created and added to the calendar.'; const r = await fetch('/api/v1/calendar'); if (r.ok) this.events = (await r.json()).events || []; } catch (e) { this.znote = 'Zoom: ' + e.message; }
+    sentLine,
+    async loadEvents() { const r = await fetch('/api/v1/calendar').catch(() => null); if (r && r.ok) this.events = (await r.json()).events || []; },
+    async onSaved(ev, note) { this.form = null; this.note = note; await this.loadEvents(); this.selected = this.normalized.find(m => ev && m.id === ev.id) || this.selected; },
+    async cancelMeeting(m) {
+      if (!window.confirm('Cancel "' + m.title + '"? It comes off the calendar.')) return;
+      const told = [...new Set((m.sends || []).filter(x => x.status === 'SENT' && x.kind !== 'cancelled').map(x => x.channel))];
+      const tell = told.length && m.when >= this.startOfToday && window.confirm((m.contactName || 'The client') + ' was sent this meeting. Send them a cancellation by ' + told.join(' and ') + '?\n\nOK sends it. Cancel removes the meeting without telling them.');
+      this.zbusy = true;
+      try {
+        let said = '';
+        if (tell) { const r = await apiSend('/api/v1/calendar/events/' + m.id + '/send', 'POST', { kind: 'cancelled', channels: told }), bad = r.results.filter(x => x.status !== 'SENT'); if (bad.length) throw new Error('the cancellation was not sent (' + bad[0].error + '). The meeting is still here'); said = ' Cancellation sent to ' + r.results.map(x => x.to).join(' and ') + '.'; }
+        await apiSend('/api/v1/calendar/events/' + m.id, 'DELETE'); this.selected = null; this.note = 'Meeting cancelled.' + said; await this.loadEvents();
+      } catch (e) { this.note = 'Not cancelled: ' + e.message; }
       this.zbusy = false;
     },
     async viewTranscript(r) { this.zbusy = true; try { this.transcript = await this.api('/api/v1/meetings/zoom/transcript?uuid=' + encodeURIComponent(r.uuid)); } catch (e) { this.znote = 'Transcript: ' + e.message; } this.zbusy = false; },
@@ -275,6 +277,8 @@ export default {
 </script>
 
 <style scoped>
+.vm-detail-head .cx-chip { flex: none; white-space: nowrap; border-radius: 99px; height: auto; align-self: flex-start; }
+.vm-said { margin: 0; padding: 9px 13px; border-radius: 10px; border: 1px solid rgba(233, 196, 106, .45); background: rgba(233, 196, 106, .1); color: #f6dc95; font-size: 13.5px; overflow-wrap: anywhere; }
 .vm-title { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 18px; }
 .vm-cam { font-size: 44px; line-height: 1; }
 .vm-title-text h1 { margin: 0; font-size: 32px; font-weight: 800; color: #fff; } .vm-title-text p { margin: 0; font-size: 16px; font-weight: 700; color: #dbe5f5; }

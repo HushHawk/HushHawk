@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { pool } from '../store/pgClient.js';
+import { nextOwner } from './teamDirectory.js';
 
 export const automationTriggers = {
     manual: 'Manual only',
@@ -180,9 +181,9 @@ async function execute(rule, event) {
                 } else {
                     await client.query(
                         `INSERT INTO core.tasks (task_id, title, status, category, priority, is_completed, due_date,
-                             linked_entity_type, linked_entity_id)
-                         VALUES ($1, $2, 'PENDING', 'Follow-Up', 'Medium', false, now() + make_interval(days => $5), $3, $4)`,
-                        [id, text, event.leadId ? 'LEAD' : null, event.leadId ?? null, step.days ?? 1]
+                             linked_entity_type, linked_entity_id, owner_id)
+                         VALUES ($1, $2, 'PENDING', 'Follow-Up', 'Medium', false, now() + make_interval(days => $5), $3, $4, $6)`,
+                        [id, text, event.leadId ? 'LEAD' : null, event.leadId ?? null, step.days ?? 1, await nextOwner(client)]
                     );
                 }
                 resultId = resultId || id;

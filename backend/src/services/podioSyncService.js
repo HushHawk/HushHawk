@@ -5,7 +5,8 @@ import { PodioService } from './podioService.js';
 import { ParcelLookupService } from './parcelLookupService.js';
 import { ComplianceService, isOptOutMessage } from './complianceService.js';
 import { db } from '../store/database.js';
-import { extractEmail } from './emailContent.js';
+import { extractEmail, readable, isInternalAlert, alertDetails } from './emailContent.js';
+import { isAutomatedSender } from './leadClassifierService.js';
 
 function toDeterministicUuid(str) {
     const hash = crypto.createHash('md5').update(str).digest('hex');
@@ -249,6 +250,12 @@ export class PodioSyncService {
         // A name that is really an email address is shown as the readable local part, never padded with a made-up surname.
         const name = rawName.includes('@') ? rawName.split('@')[0].split('.').map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(' ') : rawName;
 
+        // DocuSign, no-reply and other system senders are not people: they never become a new lead.
+        if (isAutomatedSender(email)) {
+            const { rows: [known] } = await pool.query('SELECT 1 FROM core.leads WHERE lead_id = $1', [ownUuid]);
+            if (!known) return 'skipped';
+        }
+
         try {
             await withTransaction(async client => {
                 // A lead that was added in HushHawk and sent to Podio comes back here; it is the same lead, not a new one.
@@ -468,6 +475,9 @@ export class PodioSyncService {
         }
     }
 
+    /** One conversation per email address or phone number (digits only). */
+    static threadIdFor(key) { return 'th-' + toDeterministicUuid(`thread-${key}`); }
+
     static feedInteractionId(itemId) { return toDeterministicUuid(`podio-int-${itemId}`); }
 
     static async ensureMessagePlatforms() {
@@ -541,7 +551,7 @@ export class PodioSyncService {
         } else {
             method = 'TEXT';
             platformId = 'podio';
-            content = textMessage ? textMessage.replace(/<[^>]+>/g, '').trim() : (it.title || 'SMS follow up');
+            content = textMessage ? readable(textMessage) : (it.title || 'SMS follow up');
         }
 
         // Resolve property address
@@ -557,7 +567,13 @@ export class PodioSyncService {
             ? email?.toLowerCase()
             : phone?.replace(/\D/g, '');
 
-        const threadId = 'th-' + toDeterministicUuid(`thread-${contactKey || `podio-item-${it.item_id}`}`);
+        const threadId = this.threadIdFor(contactKey || `podio-item-${it.item_id}`);
+        // An alert to our own team is not a message to the seller. Only what it says about the lead is kept, on a conversation that lacks it.
+        if (!isInbound && isInternalAlert(content)) {
+            const told = alertDetails(content);
+            if (told.phone || told.address) await pool.query(`UPDATE core.conversation_desk_threads SET contact_phone = coalesce(nullif(contact_phone, ''), $2), property_address = coalesce(nullif(property_address, ''), $3, '') WHERE id = $1`, [threadId, told.phone, told.address]);
+            return { threadId, method, isInbound, created: false, matched: false, skipped: 'internal alert' };
+        }
         const msgId = 'msg-podio-' + it.item_id;
         const itemDate = it.created_on ? new Date(it.created_on) : new Date();
 

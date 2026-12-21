@@ -75,3 +75,27 @@ export function floatWindow(el, handle, storageKey) {
         el.__floating = false;
     };
 }
+
+/**
+ * A launcher docked on the right edge, in the strip every page leaves free for it, so it never covers a button or a card.
+ * Drag it up or down; the place is remembered. A drag never counts as a click.
+ */
+export function dockLauncher(el, storageKey) {
+    if (!el || el.__docked) return;
+    el.__docked = true;
+    const place = y => { el.style.top = clamp(y, 70, window.innerHeight - el.offsetHeight - 8) + 'px'; el.style.bottom = 'auto'; };
+    try { const y = Number(localStorage.getItem(storageKey)); if (y > 0) requestAnimationFrame(() => place(y)); } catch (e) { /* private mode */ }
+    el.addEventListener('pointerdown', e => {
+        if (e.button !== 0) return;
+        const from = e.clientY, top = el.getBoundingClientRect().top; let moved = false;
+        const move = m => { if (!moved && Math.abs(m.clientY - from) < 5) return; moved = true; el.classList.add('hh-dragging'); place(top + m.clientY - from); };
+        const up = () => {
+            document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up); el.classList.remove('hh-dragging');
+            if (!moved) return;
+            try { localStorage.setItem(storageKey, String(Math.round(el.getBoundingClientRect().top))); } catch (x) { /* ignore */ }
+            el.addEventListener('click', c => { c.stopPropagation(); c.preventDefault(); }, { capture: true, once: true });
+            setTimeout(() => el.dispatchEvent(new Event('hh-drag-end')), 0);
+        };
+        document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    });
+}

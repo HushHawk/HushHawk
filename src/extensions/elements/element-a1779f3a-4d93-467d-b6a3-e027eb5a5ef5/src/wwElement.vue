@@ -42,16 +42,7 @@
       <button class="mobile-menu" aria-label="Open navigation" @click="navOpen = !navOpen" :aria-expanded="navOpen">
         <span v-html="icons.sliders"></span>
       </button>
-      <label class="global-search">
-      <span class="icon" v-html="icons.search"></span>
-      <input
-        v-model="query"
-        :disabled="isEditing"
-        type="text"
-        placeholder="Search parcels, contracts, sellers, buyers, or addresses..."
-        aria-label="Global search"
-      />
-    </label>
+      <GlobalSearch />
 
     <div class="topbar-right">
       <div class="live-clock">
@@ -752,6 +743,7 @@
 </template>
 <script>
 import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
+import GlobalSearch from '@/_front/components/GlobalSearch.vue';
 import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
 import ClientDashboard from './components/ClientDashboard.vue';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
@@ -766,7 +758,7 @@ import HushHawkNotificationDropdown from '@/_front/components/HushHawkNotificati
 import { useNotifications } from '@/_common/use/useNotifications.js';
 import { icons } from '../../element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/icons.js';
 import { navigation } from '../../element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/navigation.js';
-export default {components:{ClientDashboard,HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,CountyMap,LeadConversationDesk,ExecutiveOutreachActions,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
+export default {components:{ GlobalSearch, ClientDashboard,HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,CountyMap,LeadConversationDesk,ExecutiveOutreachActions,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
 const uid=computed(()=>props.uid||'dashboard');
 const isEditing=computed(()=>{return false;});
 const navOpen=ref(false);

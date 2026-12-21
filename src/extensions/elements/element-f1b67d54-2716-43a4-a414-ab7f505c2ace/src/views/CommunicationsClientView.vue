@@ -400,7 +400,7 @@ export default {
       this.busy = true; this.sendErr = false; this.sendOk = false;
       try {
         const due = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
-        const r = await fetch('/api/v1/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, category: dept || (followUp ? 'Follow-Up' : 'General'), priority: 'High', dueDate: due, deal: (this.sel && this.sel.address) || '', ...(assignee ? { assignee } : {}) }) });
+        const r = await fetch('/api/v1/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, category: dept || (followUp ? 'Follow-Up' : 'General'), priority: 'High', dueDate: due, deal: (this.sel && this.sel.address) || '', contactEmail: (this.sel && this.sel.email) || '', contactPhone: (this.sel && this.sel.phone) || '', ...(assignee ? { assignee } : {}) }) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || 'Could not create the task.');
         this.tasks.push(j); this.feedback = 'Task created: "' + j.title + '" (due tomorrow' + (assignee ? ', for ' + assignee : '') + ').'; this.sendOk = true;

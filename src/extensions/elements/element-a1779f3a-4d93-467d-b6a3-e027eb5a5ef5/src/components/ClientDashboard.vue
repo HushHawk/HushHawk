@@ -10,8 +10,8 @@
     </div>
     <!-- KPI strip -->
     <div class="cx-panel cx-kpis cd-kpis">
-      <a v-for="k in kpis" :key="k.label" class="cx-kpi cd-kpi" :href="k.path" @click="go(k.path, $event)">
-        <span class="cx-kpi-ico"><HhIcon :name="k.icon" /></span><div><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div>
+      <a v-for="k in kpis" :key="k.label" class="cx-kpi cd-kpi" :href="k.path" :title="k.help" @click="go(k.path, $event)">
+        <span class="cx-kpi-ico"><HhIcon :name="k.icon" /></span><div><strong>{{ k.value }}</strong><span>{{ k.label }}</span><small v-if="k.note" class="cd-note">{{ k.note }}</small></div>
       </a>
     </div>
 
@@ -25,12 +25,12 @@
           <button class="cx-btn" @click="go('/follow-ups')"><HhIcon name="refresh" /> Follow-Ups ({{ d.work.counts.followUps }})</button>
           <button class="cx-btn" :class="{ sel: workTab === 'offer' }" @click="workTab = 'offer'"><HhIcon name="tag" /> Offer Ready ({{ d.work.counts.offerReady }})</button>
         </div>
-        <div v-if="workRows.length" class="cx-table-wrap cd-scroll">
+        <div v-if="workRows.length" class="cx-table-wrap">
           <table class="cx-table cd-fixed">
             <colgroup><col style="width:10%"><col style="width:15%"><col style="width:21%"><col style="width:15%"><col style="width:16%"><col style="width:15%"><col style="width:8%"></colgroup>
             <thead><tr><th title="Priority">Pri.</th><th>Source</th><th>Lead / Property</th><th>Owner</th><th title="Signal / Reason">Signal</th><th>Action</th><th title="Assigned to">Who</th></tr></thead>
             <tbody>
-              <tr v-for="w in workRows" :key="w.id">
+              <tr v-for="w in workShown" :key="w.id">
                 <td><span class="cx-chip" :class="prioClass(w.priority)">{{ w.priority }}</span></td>
                 <td><span class="cd-src"><HhIcon :name="srcIcon(w.source)" class="cd-src-ico" /> {{ shortSrc(w.source) }}</span></td>
                 <td class="cd-ellip" :title="w.lead">{{ w.lead }}</td>
@@ -43,6 +43,7 @@
           </table>
         </div>
         <div v-else class="cx-empty">{{ loaded ? 'Nothing waiting here right now.' : 'Loading…' }}</div>
+        <div v-if="workRows.length > 6" class="cd-more"><button class="cx-link" @click="workAll = !workAll">{{ workAll ? 'Show fewer' : `View All (${workRows.length})` }}</button><button class="cx-link" @click="go('/seller-leads')">Open Seller Leads</button></div>
       </div>
 
       <!-- Deals in progress -->
@@ -185,7 +186,7 @@ const EMPTY = { kpis: {}, work: { counts: {}, rows: [] }, deals: { counts: {}, r
 export default {
   name: 'ClientDashboard',
   emits: ['navigate'],
-  data() { return { d: EMPTY, loaded: false, error: '', workTab: 'act', liveFilter: '', msgTab: '', leads: {}, rSort: 'score', rSignal: '', rCounty: '', live: null, refreshing: false, refreshNote: '', changedAt: 0, now: Date.now() }; },
+  data() { return { d: EMPTY, loaded: false, error: '', workTab: 'act', liveFilter: '', msgTab: '', leads: {}, rSort: 'score', rSignal: '', rCounty: '', workAll: false, live: null, refreshing: false, refreshNote: '', changedAt: 0, now: Date.now() }; },
   computed: {
     recentMsgs() { return ((this.d.messages || {}).recent || []).slice(0, 8); },
     newestLeads() { return (this.d.work.rows || []).slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 8); },
@@ -204,9 +205,9 @@ export default {
         { label: 'Under Contract', value: v(k.underContract), icon: 'handshake', path: '/contracts' },
         { label: 'In Escrow', value: v(k.inEscrow), icon: 'edit', path: '/contracts' },
         { label: 'Dispositions', value: v(k.inTitle), icon: 'folderOpen', path: '/dispositions' },
-        { label: 'Closing (30 Days)', value: v(k.closing30), icon: 'checkCircle', path: '/contracts' },
+        { label: 'Closing (30 Days)', value: v(k.closing30), icon: 'checkCircle', path: '/contracts', note: (k.closing30By || []).map(x => `${x.count} in ${x.name}`).join(', '), help: 'Open deals with a closing date in the next 30 days. Each one is also counted in the stage named here.' },
         { label: 'Total Value', value: k.totalValue != null ? this.money(k.totalValue) : '—', icon: 'barChart', path: '/properties' },
-        { label: 'Total Equity', value: k.totalEquity != null ? this.money(k.totalEquity) : '—', icon: 'wallet', path: '/analytics' }
+        { label: 'Total Equity', value: k.totalEquity != null ? this.money(k.totalEquity) : 'Not set', icon: 'wallet', path: '/properties', note: k.totalProperties == null ? '' : k.equityKnown ? (k.equityKnown < k.totalProperties ? `${k.equityKnown} of ${k.totalProperties} have a loan balance` : 'Value minus loans') : 'Add loan balances', help: 'County value minus the loan balance. Only properties with a loan balance count: open a property, choose Edit Details and enter Loan Balance.' }
       ];
     },
     workRows() {
@@ -215,6 +216,7 @@ export default {
       if (this.workTab === 'offer') return rows.filter(r => /OFFER/i.test(r.status));
       return rows.filter(r => r.priority !== 'Medium').concat(rows.filter(r => r.priority === 'Medium')).slice(0, 25);
     },
+    workShown() { return this.workAll ? this.workRows : this.workRows.slice(0, 6); },
     liveCats() {
       const by = this.d.liveData.byPillar || [], find = re => by.filter(p => re.test(p.name)), sum = a => a.reduce((t, p) => t + (p.count || 0), 0);
       const base = [{ key: 'fore', name: 'Foreclosure', icon: 'gavel', re: /foreclos|lis pendens/i }, { key: 'prob', name: 'Probate', icon: 'users', re: /probate|estate|inherit/i }, { key: 'tax', name: 'Tax', icon: 'receipt', re: /tax/i },
@@ -318,6 +320,7 @@ export default {
 .cd-tabs4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
 .cd-tabs4 .cx-btn { padding: 10px 8px; font-size: 13.5px; }
 .cd-tabs4 .cx-btn.sel:not(.red) { border-color: #f1c75b; }
+.cd-note { display: block; font-size: 11px; line-height: 1.25; color: #f6dc95; } .cd-more { display: flex; justify-content: space-between; margin-top: 8px; }
 .cd-scroll { max-height: 230px; }
 .cd-scroll.short { max-height: 190px; }
 .cdash .cx-table { font-size: 12px; }

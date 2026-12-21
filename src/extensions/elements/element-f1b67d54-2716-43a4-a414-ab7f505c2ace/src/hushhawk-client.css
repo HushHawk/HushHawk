@@ -181,3 +181,5 @@
 .cx-field:has(> .hh-icon:first-child) { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; row-gap: 4px; align-items: center; }
 .cx-field:has(> .hh-icon:first-child) > :not(.hh-icon) { grid-column: 1 / -1; }
 .cx-field > .hh-icon:first-child { color: var(--cx-gold); }
+
+.cx-link { display: inline-flex; align-items: center; gap: 5px; padding: 4px 2px; border: 0; background: none; color: #f1c75b; font: 600 13px 'Inter', Arial, sans-serif; text-decoration: none; cursor: pointer; } .cx-link:hover { text-decoration: underline; }

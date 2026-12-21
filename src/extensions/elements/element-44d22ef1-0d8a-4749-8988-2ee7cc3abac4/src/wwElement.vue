@@ -33,16 +33,7 @@
       <span v-html="icons.sliders"></span>
     </button>
 
-    <label class="global-search">
-      <span class="icon" v-html="icons.search"></span>
-      <input
-        v-model="query"
-        :disabled="isEditing"
-        type="text"
-        placeholder="Search parcels, contracts, sellers, buyers, or addresses..."
-        aria-label="Global search"
-      />
-    </label>
+    <GlobalSearch />
 
     <div class="topbar-right">
       <div class="live-clock">
@@ -270,6 +261,7 @@
 </template>
 <script>
 import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
+import GlobalSearch from '@/_front/components/GlobalSearch.vue';
 import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
 import SellerLeadsClient from './components/SellerLeadsClient.vue';
 import '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/hushhawk-client.css';
@@ -281,7 +273,7 @@ import HushHawkNotificationDropdown from '@/_front/components/HushHawkNotificati
 import { useNotifications } from '@/_common/use/useNotifications.js';
 import {sampleLeads,navigation,iconDefaults} from './data.js';
 import { icons as masterIcons } from '../../element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/icons.js';
-export default {components:{SellerLeadsClient,HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,CountyMap,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
+export default {components:{ GlobalSearch, SellerLeadsClient,HushHawkGroupedNav,HushHawkBrandBar,HushHawkThemeToggle,CountyMap,HushHawkNotificationDropdown},props:{uid:{type:String,required:true},content:{type:Object,required:true},},setup(props){
 const uid=computed(()=>props.uid||'seller-leads');
 const isEditing=computed(()=>{return false;});
 const {getIcon}=wwLib.useIcons();const icons=ref({ ...masterIcons });let iconVersion=0;
