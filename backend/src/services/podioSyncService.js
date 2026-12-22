@@ -253,7 +253,9 @@ export class PodioSyncService {
         const createdAt = it.created_on || null;
         const updatedAt = it.last_event_on || null;
         // A name that is really an email address is shown as the readable local part, never padded with a made-up surname.
-        const name = rawName.includes('@') ? rawName.split('@')[0].split('.').map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(' ') : rawName;
+        // When the name is a different address than the lead's own (the team member who forwarded the email, such as title@...), the lead's address is used.
+        const nameSource = rawName.includes('@') && email && rawName.trim().toLowerCase() !== String(email).trim().toLowerCase() ? String(email) : rawName;
+        const name = nameSource.includes('@') ? nameSource.split('@')[0].split('.').map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(' ') : nameSource;
 
         // DocuSign, no-reply and other system senders are not people: they never become a new lead.
         if (isAutomatedSender(email)) {
@@ -557,6 +559,12 @@ export class PodioSyncService {
             method = 'TEXT';
             platformId = 'podio';
             content = textMessage ? readable(textMessage) : (it.title || 'SMS follow up');
+        }
+
+        // An outgoing text or email that Podio could not send is kept, but never shown as sent.
+        if (!isInbound && method !== 'CALL' && /^error$/i.test(String(statusText).trim())) {
+            const why = readable(String((typeof fMap['Error Message'] === 'object' ? fMap['Error Message']?.text : fMap['Error Message']) || '')).replace(/^Error:\s*/i, '').replace(/\s+on step \d+\.?$/i, '').trim();
+            content = `Not sent – ${why || 'Podio reported an error'}. ${content}`;
         }
 
         // Resolve property address

@@ -111,7 +111,8 @@
           <div class="cx-head"><span class="cx-ico"><HhIcon name="target" /></span><div><h3>Sensitivity Analysis <small class="cx-muted">({{ strategy }})</small></h3></div></div>
           <table class="cx-table light"><thead><tr><th>Sale Price (ARV)</th><th>Projected Profit</th></tr></thead>
             <tbody><tr v-for="s in sensitivity" :key="s.arv" :class="{ base: s.base }"><td>{{ m(s.arv) }}{{ s.base ? ' (Base)' : '' }}</td><td :class="s.profit > 0 ? 'cx-up' : 'cx-down'"><b>{{ m(s.profit) }}</b></td></tr></tbody></table>
-          <p class="cx-muted"><HhIcon name="info" :size="12" /> Assumes total fixed costs of {{ m(totalCost) }}.</p>
+          <p v-if="!sensitivity.length" class="cx-muted"><HhIcon name="info" :size="12" /> Enter the ARV and the purchase price to see profit at different sale prices.</p>
+          <p v-else class="cx-muted"><HhIcon name="info" :size="12" /> Assumes total fixed costs of {{ m(totalCost) }}.</p>
         </div>
       </div>
     </div>
@@ -181,7 +182,7 @@ export default {
       if (['Rental', 'BRRRR', 'DSCR'].includes(this.strategy)) return [{ label: 'Monthly Rent', value: this.m(n.rent) }, { label: 'Less: Expenses', value: mm(n.expenses) }, { label: 'Less: Mortgage (P&I)', value: n.purchase ? '– ' + this.m(Math.round(pmt(this.strategy === 'BRRRR' ? n.arv * 0.75 : n.purchase * 0.8))) : '—' }, { label: this.strategy === 'DSCR' ? 'Debt Service Coverage' : 'Cash Required', value: this.strategy === 'DSCR' ? (this.dscr || '—') : this.m(this.strategy === 'BRRRR' ? this.brrrr.cash : this.hold.cash) }];
       return [{ label: 'Estimated Sale Price (ARV)', value: this.m(n.arv) }, { label: 'Less: Purchase Price', value: mm(n.purchase) }, { label: 'Less: Repairs (Rehab)', value: mm(n.repairs) }, { label: 'Less: Closing & Selling Costs', value: mm(n.closing) }, { label: 'Less: Financing & Holding Costs', value: mm(n.holding) }];
     },
-    sensitivity() { const a = this.n.arv; if (!a) return []; const t = this.totalCost || 0; return [-20000, 0, 20000].map(d => ({ arv: a + d, profit: a + d - t, base: d === 0 })); },
+    sensitivity() { const a = this.n.arv; if (!a || !this.n.purchase) return []; /* without a purchase price the whole sale price would look like profit */ const t = this.totalCost || 0; return [-20000, 0, 20000].map(d => ({ arv: a + d, profit: a + d - t, base: d === 0 })); },
     review() {
       const n = this.n;
       return [
