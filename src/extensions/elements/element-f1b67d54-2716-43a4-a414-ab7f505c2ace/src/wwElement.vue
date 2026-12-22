@@ -193,7 +193,13 @@
       <!-- Active Section View Component with Smooth Transitions -->
       <div class="workspace-content">
         <!-- Restricted Section Alert if user lacks clearance -->
-        <div v-if="!isCurrentSectionAuthorized" class="access-restricted-card">
+        <div v-if="pausedForTesting" class="access-restricted-card">
+          <h2>Paused while we test</h2>
+          <p class="restricted-message">Right now only <strong>Contacts</strong>, <strong>Communications</strong> and <strong>Video Meetings</strong> are open while the team tests them. This section will be back soon.</p>
+          <div class="restricted-actions"><button class="btn-gold" @click="handleNav('/communications', $event)">Go to Communications</button></div>
+        </div>
+
+        <div v-else-if="!isCurrentSectionAuthorized" class="access-restricted-card">
           <div class="restricted-shield" v-html="icons.shield"></div>
           <h2>Workspace Access Restricted</h2>
           <span class="restricted-badge">ROLE AUTHORIZATION REQUIRED</span>
@@ -254,6 +260,7 @@
 
 <script>
 import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
+import { isPathOpen, TESTING_HOME } from '@/_front/components/hushhawkNav.js';
 import GlobalSearch from '@/_front/components/GlobalSearch.vue';
 import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
@@ -525,6 +532,7 @@ export default {
     activePath() {
       return '/' + this.activeSectionKey;
     },
+    pausedForTesting() { return !isPathOpen(this.activePath); },
     currentViewComponent() {
       const classic = typeof window !== 'undefined' && /[?&]classic=1/.test(window.location.search);
       const map = {
@@ -804,6 +812,14 @@ export default {
       if (label) setTimeout(press, 150);
     },
     handleNav(path, e) {
+      if (!isPathOpen(path)) { // paused while the team tests one area at a time; the logo still goes somewhere useful
+        if (e) e.preventDefault();
+        if (String(path).replace(/\/$/, '') !== '/home') {
+          if (typeof window !== 'undefined' && window.showHushHawkToast) window.showHushHawkToast('Paused while we test', 'Only Contacts, Communications and Video Meetings are open right now.', 'info');
+          return;
+        }
+        path = TESTING_HOME;
+      }
       this.isQuickAddOpen = false;
       this.navOpen = false;
       const section = path.replace(/^\//, '');
