@@ -6180,23 +6180,25 @@ async function loadStoredSettings() {
     return Object.fromEntries(rows.map(r => [r.key, r.value]));
 }
 
-function extraIntegrationStatuses(mk) {
+function extraIntegrationStatuses(mk, cal = {}) {
     const c = integrationCapabilities();
     const need = list => `Set ${list.join(', ')}`;
+    // Calendars: say Connected (and to which account) once someone has signed in, not just that the app keys are set.
+    const calText = p => (cal[p]?.connected ? `Connected${cal[p].account ? ` (${cal[p].account})` : ''}` : 'Ready, not connected yet');
     return [
         mk('AI Assistant (HawkAI)', 'sparkles', c.ai.configured, c.ai.provider || 'Configured', need(c.ai.missing), 'HawkAI answers and meeting summaries.', null),
         mk(`${c.esign.configured ? c.esign.provider : 'SignNow'} (E-signature)`, 'pen', c.esign.configured, c.esign.testMode ? 'Configured (test mode)' : 'Configured (live)', need(c.esign.missing), 'Send for Signature on Contracts.', null),
         mk('AWS Textract (Scan & OCR)', 'scan', c.ocr.configured, 'Enabled', need(c.ocr.missing), 'Reads text from scanned documents.', null),
-        mk('Google Calendar', 'calendar', c.google.configured, 'App credentials set', need(c.google.missing), 'Two-way calendar sync.', c.google.configured ? CalendarSync.redirectUri('google') : null),
-        mk('Outlook (Microsoft 365)', 'calendar', c.microsoft.configured, 'App credentials set', need(c.microsoft.missing), 'Two-way calendar sync.', c.microsoft.configured ? CalendarSync.redirectUri('microsoft') : null),
-        mk('Zoho Calendar', 'calendar', c.zoho.configured, 'App credentials set', need(c.zoho.missing), 'Two-way calendar sync.', c.zoho.configured ? CalendarSync.redirectUri('zoho') : null),
+        mk('Google Calendar', 'calendar', c.google.configured, calText('google'), need(c.google.missing), 'Two-way calendar sync.', c.google.configured ? CalendarSync.redirectUri('google') : null),
+        mk('Outlook (Microsoft 365)', 'calendar', c.microsoft.configured, calText('microsoft'), need(c.microsoft.missing), 'Two-way calendar sync.', c.microsoft.configured ? CalendarSync.redirectUri('microsoft') : null),
+        mk('Zoho Calendar', 'calendar', c.zoho.configured, calText('zoho'), need(c.zoho.missing), 'Two-way calendar sync.', c.zoho.configured ? CalendarSync.redirectUri('zoho') : null),
         mk('Zoom Meetings', 'video', c.zoom.configured, 'Configured', need(c.zoom.missing), 'Create meetings, recordings and transcripts.', null)
     ];
 }
 
 /** Podio Feeds can deliver texts and emails when no direct carrier is set (see deliveryService.js). */
 
-function integrationStatuses(pgOnline, s3Config) {
+function integrationStatuses(pgOnline, s3Config, cal) {
     const carrier = CarrierDispatchService.getCarrierStatus();
     const viaPodio = podioDelivers();
     const mk = (name, icon, ok, okText, offText, description, endpoint) => ({
@@ -6218,7 +6220,7 @@ function integrationStatuses(pgOnline, s3Config) {
             'Inbound call and SMS events.', publicWebhookUrl('/api/v1/webhooks/smrtphone')),
         mk('BatchLeads Webhook', 'zap', configured('PUBLIC_API_URL', 'WEBHOOK_SECRET'), 'Webhook endpoint ready', 'Set PUBLIC_API_URL and WEBHOOK_SECRET',
             'Tag-push lead ingestion.', publicWebhookUrl('/api/v1/integrations/batchleads/webhook')),
-        ...extraIntegrationStatuses(mk)
+        ...extraIntegrationStatuses(mk, cal)
     ];
 }
 
@@ -6245,7 +6247,7 @@ apiRouter.get('/settings', async (req, res) => {
             },
             podio: { appId: process.env.PODIO_APP_ID || null, configured: configured('PODIO_CLIENT_ID', 'PODIO_APP_TOKEN') },
             storage: { ...s3Config, ...(await storageUsed()) },
-            integrations: integrationStatuses(pg.status === 'ONLINE', s3Config)
+            integrations: integrationStatuses(pg.status === 'ONLINE', s3Config, await CalendarSync.status().catch(() => ({})))
         });
     } catch (err) {
         res.status(500).json({ error: err.message });
