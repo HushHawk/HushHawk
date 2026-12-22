@@ -50,8 +50,8 @@
           <div v-else class="cx-empty">{{ loaded ? 'No meetings in the next 7 days. Use Schedule Meeting to add one.' : 'Loading…' }}</div>
         </template>
         <div v-else-if="tab === 'Settings'" class="vm-settings">
-          <dl><dt>Zoom</dt><dd><span class="cx-chip" :class="zoomOn ? 'green' : 'yellow'">{{ zoomOn ? 'Connected' : 'Not connected' }}</span> <small v-if="!zoomOn && caps.zoom" class="cx-muted">{{ caps.zoom.offline ? 'Available after the latest server update is deployed.' : 'Set ' + caps.zoom.missing.join(', ') + ' on the server.' }}</small></dd>
-            <dt>AI summaries</dt><dd><span class="cx-chip" :class="aiOn ? 'green' : 'yellow'">{{ aiOn ? caps.ai.provider : 'Not connected' }}</span> <small v-if="!aiOn" class="cx-muted">{{ caps.ai && caps.ai.offline ? 'Available after the latest server update is deployed.' : 'Set GEMINI_API_KEY or OPENAI_API_KEY on the server.' }}</small></dd>
+          <dl><dt>Zoom</dt><dd><span class="cx-chip" :class="zoomOn ? 'green' : ''">{{ zoomOn ? 'Connected' : 'Optional' }}</span> <small v-if="!zoomOn" class="cx-muted">Meetings run on Jitsi now. Zoom can be added later for recordings.</small></dd>
+            <dt>AI summaries</dt><dd><span class="cx-chip" :class="aiOn ? 'green' : ''">{{ aiOn ? caps.ai.provider : 'Optional' }}</span> <small v-if="!aiOn" class="cx-muted">Meeting summaries turn on when an AI service is added.</small></dd>
             <dt>Jitsi Meet</dt><dd><span class="cx-chip green">Works now</span> <small class="cx-muted">No account needed.</small></dd></dl>
           <p class="cx-muted">With Zoom connected, Start Meeting Now and Schedule Meeting create real Zoom meetings, cloud recordings are turned on, and recordings and transcripts show below.</p></div>
         <template v-else-if="tab === 'Meeting History'">
@@ -115,7 +115,7 @@
       <div class="cx-panel light">
         <div class="cx-head"><img class="vm-hawk" src="/images/brand/hushhawk-mark.png" alt=""><div><h3>HawkAI™ Meeting Intelligence</h3></div><div class="cx-head-right"><span class="cx-chip gray">Auto Summary &amp; Action Items</span></div></div>
         <div v-if="summary" class="vm-summary"><b>{{ summary.topic }}</b><small class="cx-muted">{{ fmtDay(summary.start) }}</small><pre>{{ summary.summary }}</pre></div>
-        <div v-else class="cx-empty">{{ zoomOn && aiOn ? 'Pick a recording with a transcript and press Summarize.' : 'Summaries, key decisions and action items are created from meeting recordings. Needs ' + [zoomOn ? '' : 'Zoom', aiOn ? '' : 'an AI key'].filter(Boolean).join(' and ') + ' on the server.' }}</div>
+        <div v-else class="cx-empty">{{ zoomOn && aiOn ? 'Pick a recording with a transcript and press Summarize.' : 'Summaries, key decisions and action items are created from recorded meetings once Zoom recordings and an AI service are added.' }}</div>
       </div>
       <div class="cx-panel light">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="star" /></span><div><h3>Action Items</h3></div></div>
@@ -147,7 +147,7 @@ export default {
       caps: {}, recs: [], recsLoaded: false, form: null, note: '', zbusy: false, znote: '', transcript: null, summary: null, actions: [],
       tabs: ['Upcoming Meetings', 'Meeting History', 'Recordings & Notes', 'Settings'],
       platforms: [
-        { name: 'Zoom', icon: 'video', primary: true, badge: 'Primary', badgeClass: 'gold', note: 'Not connected yet', url: 'https://zoom.us/start' },
+        { name: 'Zoom', icon: 'video', primary: true, badge: 'Primary', badgeClass: 'gold', note: 'Opens zoom.us', url: 'https://zoom.us/start' },
         { name: 'Google Meet', icon: 'video', note: 'Opens Google Meet', url: 'https://meet.google.com/new' },
         { name: 'GoTo Meeting', icon: 'globe', note: 'Opens GoTo Meeting', url: 'https://meet.goto.com/' },
         { name: 'Microsoft Teams', icon: 'users', note: 'Opens Microsoft Teams', url: 'https://teams.microsoft.com/' },
@@ -210,7 +210,7 @@ export default {
     async loadCaps() {
       this.caps = await loadCaps();
       const z = this.platforms.find(p => p.name === 'Zoom');
-      if (this.zoomOn) { z.badge = 'Connected'; z.badgeClass = 'green'; z.note = 'Starts a Zoom meeting on the company account'; this.loadRecs(); } else { z.note = 'Not connected yet – opens zoom.us'; }
+      if (this.zoomOn) { z.badge = 'Connected'; z.badgeClass = 'green'; z.note = 'Starts a Zoom meeting on the company account'; this.loadRecs(); } else { z.note = 'Opens zoom.us'; }
     },
     async loadRecs() { try { this.recs = (await this.api('/api/v1/meetings/zoom/recordings')).recordings || []; } catch (e) { this.znote = 'Zoom recordings: ' + e.message; } this.recsLoaded = true; },
     async zoomNow() {
