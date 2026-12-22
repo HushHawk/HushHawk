@@ -58,7 +58,7 @@
           <h4><HhIcon name="pen" /> Signature Status</h4>
           <ul v-if="sel.signature && sel.signature.requestId" class="cn-sig">
             <li v-for="g in sel.signature.signers || []" :key="g.email"><HhIcon :name="g.status === 'signed' ? 'checkCircle' : g.status === 'declined' ? 'x' : 'clock'" :class="g.status === 'signed' ? 'cx-up' : 'cx-gold'" /> {{ g.name }} <small class="cx-muted">{{ g.email }}</small><em>{{ sigLabel(g) }}</em></li>
-            <li class="cn-sigmeta"><span>Sent {{ day(sel.signature.sentAt) }} via Dropbox Sign{{ sel.signature.testMode ? ' (test mode)' : '' }}</span><button class="cx-btn sm" :disabled="busy" @click="refreshSig"><HhIcon name="refresh" /> Refresh</button></li>
+            <li class="cn-sigmeta"><span>Sent {{ day(sel.signature.sentAt) }} via {{ sel.signature.provider === 'signnow' ? 'SignNow' : 'Dropbox Sign' }}{{ sel.signature.testMode ? ' (test mode)' : '' }}</span><button class="cx-btn sm" :disabled="busy" @click="refreshSig"><HhIcon name="refresh" /> Refresh</button></li>
             <li v-if="sel.signature.signedFileId" class="cn-sigmeta"><span class="cx-up"><HhIcon name="checkCircle" /> Signed copy saved in Document Center</span><button class="cx-btn sm" @click="go('/document-center?file=' + sel.signature.signedFileId)"><HhIcon name="file" /> Open</button></li>
             <li v-else-if="sel.signature.complete" class="cn-sigmeta"><span>All signed. {{ sel.signature.signedFileError ? 'The signed copy could not be saved yet: ' + sel.signature.signedFileError : 'Press Refresh to save the signed copy.' }}</span></li></ul>
           <ul v-else class="cn-sig"><li><HhIcon :name="sel.milestoneIndex >= 4 ? 'checkCircle' : 'clock'" :class="sel.milestoneIndex >= 4 ? 'cx-up' : 'cx-gold'" /> Seller Signature <em>{{ sel.milestoneIndex >= 4 ? 'Signed' : 'Pending' }}</em></li>
@@ -78,7 +78,7 @@
 
     <p v-if="notice" class="cn-notice">{{ notice }}</p>
     <div class="cx-panel cn-actions">
-      <button class="cx-btn gold" :disabled="!sel || busy" :title="capTitle(caps.esign, 'Send this contract through Dropbox Sign', 'Needs a Dropbox Sign account.')" @click="openSig()"><HhIcon name="pen" /> Send for Signature</button>
+      <button class="cx-btn gold" :disabled="!sel || busy" :title="capTitle(caps.esign, 'Send this contract through ' + esignName, 'Needs the SignNow API key on the server.')" @click="openSig()"><HhIcon name="pen" /> Send for Signature</button>
       <button class="cx-btn" :disabled="!sel" @click="openTemplate('Addendum', sel)"><HhIcon name="plus" /> Add Addendum</button>
       <button class="cx-btn" :disabled="!sel" @click="go(sel && sel.milestoneIndex >= 8 ? '/dispositions?deal=' + encodeURIComponent(sel.id) : '/acquisitions?deal=' + encodeURIComponent(sel.id))"><HhIcon name="handshake" /> Open Deal</button>
       <button class="cx-btn" :disabled="!sel || busy" @click="deadline"><HhIcon name="calendar" /> Set Deadline / Reminder</button>
@@ -95,7 +95,7 @@
         <label class="cx-field">Subject<input v-model="sig.subject" /></label>
         <label class="cx-field">Message<textarea v-model="sig.message" rows="3" /></label>
         <p v-if="caps.esign && caps.esign.testMode" class="cx-muted">Test mode is on: signers get a real email, but the signature is not legally binding until test mode is turned off on the server.</p>
-        <p v-if="!esignReady" class="cn-warn">Dropbox Sign is not connected on the server yet, so this can't be sent. Add the DROPBOX_SIGN_API_KEY setting on the server (from the Dropbox Sign account, API page), then this button works. Until then you can download the PDF from the template and sign it another way.</p>
+        <p v-if="!esignReady" class="cn-warn">SignNow is not connected on the server yet, so this can't be sent. Add the SIGNNOW_API_KEY setting on the server (from the SignNow account: API dashboard, Apps and Keys, API Keys), then this button works. Until then you can download the PDF from the template and sign it another way.</p>
         <button class="cx-btn gold" :disabled="busy || !esignReady"><HhIcon name="send" /> {{ busy ? 'Sending…' : 'Send' }}</button>
       </form>
     </div>
@@ -144,6 +144,7 @@ export default {
     types() { return [...new Set(this.contracts.map(c => c.type).filter(Boolean))]; },
     contractTypes: () => CONTRACT_TYPES,
     esignReady() { return Boolean(this.caps.esign && this.caps.esign.configured); },
+    esignName() { return (this.caps.esign && this.caps.esign.configured && this.caps.esign.provider) || 'SignNow'; },
     formDeal() { const f = this.nf; return { id: f.dealId || null, code: f.dealCode, address: f.address, city: f.city, seller: f.seller, buyPrice: f.buyPrice, closingDate: f.closingDate }; },
     selReminders() {
       const s = this.sel; if (!s) return [];
@@ -249,7 +250,7 @@ export default {
     readFile(f) { return new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => bad(new Error('Could not read the file.')); r.readAsDataURL(f); }); },
     sendSig() {
       const g = this.sig, f = g.file;
-      if (!this.esignReady) { this.notice = 'Dropbox Sign is not connected on the server yet, so nothing was sent.'; return; }
+      if (!this.esignReady) { this.notice = 'SignNow is not connected on the server yet, so nothing was sent.'; return; }
       if (!f) { this.notice = 'Choose the document to send.'; return; }
       if (f.size > 7 * 1024 * 1024) { this.notice = 'The document is larger than 7 MB.'; return; }
       this.run(async () => {

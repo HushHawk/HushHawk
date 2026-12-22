@@ -116,6 +116,9 @@ import { people, sentLine, minutesText } from './appointments.js';
 const D = 864e5;
 const sod = t => { const x = new Date(t); x.setHours(0, 0, 0, 0); return x.getTime(); };
 const KINDS = [{ k: 'appt', l: 'Property Appointments', i: 'users' }, { k: 'meeting', l: 'Team Meetings', i: 'messages' }, { k: 'inspection', l: 'Inspections', i: 'search' }, { k: 'deadline', l: 'Contract Deadlines', i: 'alert' }, { k: 'closing', l: 'Closings', i: 'flag' }, { k: 'task', l: 'Follow-Ups & Tasks', i: 'checkSquare' }, { k: 'company', l: 'Company Events', i: 'building' }];
+// Two-way calendar connections. Zoho first: it is the calendar the team uses.
+const SYNC_PROVIDERS = [{ k: 'zoho', l: 'Zoho Calendar', short: 'Zoho', icon: 'calendar', vars: 'ZOHO_CLIENT_ID and ZOHO_CLIENT_SECRET' }, { k: 'google', l: 'Google Calendar', short: 'Google', icon: 'globe', vars: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET' }, { k: 'microsoft', l: 'Outlook', short: 'Outlook', icon: 'mail', vars: 'MS_CLIENT_ID and MS_CLIENT_SECRET' }];
+const syncLabel = k => (SYNC_PROVIDERS.find(p => p.k === k) || { l: 'The calendar' }).l;
 const kindOf = t => { t = String(t || '').toLowerCase(); return /company|holiday|office|all.hands/.test(t) ? 'company' : /inspect|walk/.test(t) ? 'inspection' : /deadline|emd|expire/.test(t) ? 'deadline' : /clos/.test(t) ? 'closing' : /team|meeting|standup|review/.test(t) ? 'meeting' : KINDS.some(k => k.k === t) ? t : 'appt'; };
 const parseTime = s => { const m = String(s || '').trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i); if (!m) return null; let h = +m[1]; const mm = +(m[2] || 0), ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; return h * 60 + mm; };
 export default {
@@ -126,8 +129,7 @@ export default {
   computed: {
     kinds() { return KINDS; },
     syncButtons() {
-      const P = [{ k: 'google', l: 'Google Calendar', short: 'Google', icon: 'globe', vars: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET' }, { k: 'microsoft', l: 'Outlook', short: 'Outlook', icon: 'mail', vars: 'MS_CLIENT_ID and MS_CLIENT_SECRET' }];
-      return P.map(p => { const st = this.sync[p.k] || {}; return { ...p, ...st, title: !this.sync[p.k] ? 'Checking the connection…' : st.offline ? 'Available after the latest server update is deployed' : st.connected ? 'Connected' + (st.account ? ' as ' + st.account : '') + '. Its events show on this calendar. Click to disconnect.' : st.configured ? 'Connect the company ' + p.l + ' (administrator)' : 'Needs the ' + p.l + ' app keys. Set ' + p.vars + ' on the server.' }; });
+      return SYNC_PROVIDERS.map(p => { const st = this.sync[p.k] || {}; return { ...p, ...st, title: !this.sync[p.k] ? 'Checking the connection…' : st.offline ? 'Available after the latest server update is deployed' : st.connected ? 'Connected' + (st.account ? ' as ' + st.account : '') + '. Its events show on this calendar. Click to disconnect.' : st.configured ? 'Connect the company ' + p.l + ' (administrator)' : 'Needs the ' + p.l + ' app keys. Set ' + p.vars + ' on the server.' }; });
     },
     scopes() { return [{ k: 'mine', l: 'My Calendar', i: 'user' }, { k: 'company', l: 'Company Calendar', i: 'users' }, { k: 'closing', l: 'Closing Calendar', i: 'handshake' }, { k: 'property', l: 'Property Calendar', i: 'home' }, { k: 'deadline', l: 'Deadline Calendar', i: 'calendar' }]; },
     modes() { return [{ k: 'day', l: 'Day' }, { k: 'week', l: 'Week' }, { k: 'month', l: 'Month' }, { k: 'agenda', l: 'Agenda' }, { k: 'timeline', l: 'Timeline', i: 'list' }]; },
@@ -135,7 +137,7 @@ export default {
     all() {
       const ev = this.events.flatMap(e => { const t0 = sod(e.date + 'T00:00:00'), min = parseTime(e.time), base = { rid: e.id, src: 'event', min, dur: 60, time: e.time, title: e.title, kind: kindOf(e.type || e.title), where: e.address, who: e.rep, notes: e.notes, synced: e.synced || {}, link: e.meetingUrl || null, repeat: e.repeat || null, raw: e };
         return this.occurrences(t0, e.repeat).map((t, i) => ({ ...base, id: 'e' + e.id + (i ? '-' + i : ''), t })); });
-      const ex = this.ext.map(x => { const d = x.allDay ? new Date(x.date + 'T00:00:00') : new Date(x.start), min = x.allDay ? null : d.getHours() * 60 + d.getMinutes(); return { id: 'x' + x.id, src: x.provider, t: sod(d.getTime()), min, dur: x.end && !x.allDay ? Math.max(15, (new Date(x.end) - d) / 6e4) : 60, time: x.allDay ? '' : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), title: x.title, kind: x.meetingUrl ? 'meeting' : 'appt', where: x.address, who: x.provider === 'link' ? x.source : x.provider === 'google' ? 'Google Calendar' : 'Outlook', notes: '', link: x.meetingUrl || x.link }; });
+      const ex = this.ext.map(x => { const d = x.allDay ? new Date(x.date + 'T00:00:00') : new Date(x.start), min = x.allDay ? null : d.getHours() * 60 + d.getMinutes(); return { id: 'x' + x.id, src: x.provider, t: sod(d.getTime()), min, dur: x.end && !x.allDay ? Math.max(15, (new Date(x.end) - d) / 6e4) : 60, time: x.allDay ? '' : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), title: x.title, kind: x.meetingUrl ? 'meeting' : 'appt', where: x.address, who: x.provider === 'link' ? x.source : syncLabel(x.provider), notes: '', link: x.meetingUrl || x.link }; });
       const tk = this.tasks.filter(x => !x.done).map(x => ({ x, t: taskDueDay(x) })).filter(o => o.t != null).map(({ x, t }) => ({ id: 't' + x.id, src: 'task', t, min: null, time: '', title: x.title, kind: /contract|deadline/i.test(x.category) ? 'deadline' : 'task', where: x.deal, who: x.assignee, notes: x.description }));
       const cl = this.contracts.filter(c => c.closingDate).map(c => ({ id: 'c' + c.id, src: 'contract', t: sod(c.closingDate), min: null, time: '', title: 'Closing – ' + c.address, kind: 'closing', where: c.address, who: c.titleAgency || '', notes: c.code }));
       return [...ev, ...ex, ...tk, ...cl];
@@ -202,7 +204,7 @@ export default {
     await this.load();
     const qs = new URLSearchParams(window.location.search), q = qs.get('new');
     if (q) { this.openNew(qs.get('date') || undefined); const s = { type: KINDS.some(k => k.k === q) ? q : 'appt', date: qs.get('date') || '' }; ['title', 'address', 'notes'].forEach(k => { if (qs.get(k)) s[k] = qs.get(k).slice(0, 300); }); this.form = { start: s }; }
-    if (qs.get('synced')) this.notice = (qs.get('synced') === 'google' ? 'Google Calendar' : 'Outlook') + ' is connected. Its events now show on this calendar.';
+    if (qs.get('synced')) this.notice = syncLabel(qs.get('synced')) + ' is connected. Its events now show on this calendar.';
     if (qs.get('sync_error')) this.notice = 'Calendar not connected: ' + qs.get('sync_error');
     this.loadSync();
   },
@@ -231,11 +233,11 @@ export default {
     },
     async loadSync() {
       const r = await fetch('/api/v1/calendar-sync/status').then(x => (x.ok ? x.json() : null)).catch(() => null);
-      this.sync = (r && r.providers) || { google: { configured: false, offline: true }, microsoft: { configured: false, offline: true } };
+      this.sync = (r && r.providers) || Object.fromEntries(SYNC_PROVIDERS.map(p => [p.k, { configured: false, offline: true }]));
       const from = new Date(Date.now() - 45 * D).toISOString(), to = new Date(Date.now() + 120 * D).toISOString(), out = [];
       for (const p of Object.keys(this.sync).filter(k => this.sync[k].connected)) {
         const j = await fetch('/api/v1/calendar-sync/' + p + '/events?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to)).then(x => x.json()).catch(() => null);
-        if (j && j.ok) out.push(...j.events); else this.notice = 'Could not read ' + (p === 'google' ? 'Google Calendar' : 'Outlook') + ': ' + ((j && j.error) || 'no answer');
+        if (j && j.ok) out.push(...j.events); else this.notice = 'Could not read ' + syncLabel(p) + ': ' + ((j && j.error) || 'no answer');
       }
       // Calendar links (iCal): Facebook, Google, Outlook, Apple, Calendly.
       const [l, le] = await Promise.all([fetch('/api/v1/calendar-links').then(x => (x.ok ? x.json() : null)).catch(() => null), fetch('/api/v1/calendar-links/events?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to)).then(x => (x.ok ? x.json() : null)).catch(() => null)]);

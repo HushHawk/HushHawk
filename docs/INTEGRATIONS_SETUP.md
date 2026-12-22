@@ -56,7 +56,23 @@ Use **one** of these:
 
 Verify the sending domain (SPF and DKIM) so emails do not land in spam.
 
-## E-signature: Dropbox Sign (Contracts → Send for Signature)
+## E-signature: SignNow (Contracts → Send for Signature)
+
+The client uses SignNow. When `SIGNNOW_API_KEY` is set, SignNow is used even if a Dropbox Sign key is also set.
+Contracts already sent through Dropbox Sign keep checking their status with Dropbox Sign.
+
+| Setting | Value |
+|---|---|
+| `SIGNNOW_API_KEY` | SignNow → API dashboard (app.signnow.com/webapp/api-dashboard) → Apps and Keys → the app → **API Keys** tab. No username or password is needed. |
+| `SIGNNOW_SENDER_EMAIL` | Optional. The SignNow account's login email; HushHawk reads it from the account when unset. Invites must come from this address. |
+
+What happens: the PDF is uploaded to SignNow, and each signer gets a SignNow email to sign it (a free-form
+invite: they place their signature anywhere, so no fields have to be set up). **Refresh** on the contract shows
+who has signed. Once everyone has signed, the signed PDF is saved to the Document Center (Contracts folder).
+SignNow signs one document per request, and on a free trial the subject is cut to 100 characters and the
+message to 200. A SignNow app starts in development mode; switch it to live in the API dashboard (Go Live).
+
+## E-signature: Dropbox Sign (older option)
 
 | Setting | Value |
 |---|---|
@@ -107,6 +123,26 @@ calendar. Its events show on the HushHawk calendar, and each HushHawk event gets
 | `MS_CLIENT_ID` | Application (client) ID |
 | `MS_CLIENT_SECRET` | The secret **value** |
 | `MS_TENANT_ID` | Optional. The client's tenant ID (default `common`) |
+
+## Zoho Calendar (Calendar → Zoho Calendar)
+
+1. Someone on the client's team signs in at **api-console.zoho.com** with the company Zoho account.
+2. Add a client of type **Server-based Applications**:
+   - Homepage URL: `https://<app domain>`
+   - Authorized redirect URI: `https://<app domain>/api/v1/calendar-sync/zoho/callback`
+3. Copy the Client ID and Client Secret.
+
+| Setting | Value |
+|---|---|
+| `ZOHO_CLIENT_ID` | From the Zoho API Console client |
+| `ZOHO_CLIENT_SECRET` | From the Zoho API Console client |
+| `ZOHO_CALENDAR_API` | Optional. Leave unset: the calendar address follows the account's Zoho region (zoho.com, zoho.eu, zoho.in...). |
+
+Then an administrator clicks **Zoho Calendar** on the Calendar page and allows access in Zoho (nobody shares
+a password). HushHawk asks for `ZohoCalendar.calendar.READ` and `ZohoCalendar.event.ALL`. Events from the
+account's default calendar show on the HushHawk calendar, and each HushHawk event gets an **Add to Zoho**
+button. Clicking the Zoho Calendar button again disconnects it. Also needs `PUBLIC_APP_ORIGIN` and
+`INTEGRATION_SECRET`, like the other calendars.
 
 ## Zoom (Video Meetings)
 
