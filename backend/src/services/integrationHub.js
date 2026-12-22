@@ -27,7 +27,7 @@ async function readJson(res, label) {
     let body = null;
     try { body = text ? JSON.parse(text) : null; } catch { body = { raw: text.slice(0, 300) }; }
     if (!res.ok) {
-        const msg = body?.error?.error_msg || body?.error?.message || body?.error_description || body?.message || body?.error || body?.raw || res.statusText;
+        const msg = body?.error?.error_msg || body?.error?.message || body?.errors?.[0]?.message || body?.error_description || body?.message || body?.error || body?.raw || res.statusText;
         throw new HttpError(res.status === 401 || res.status === 403 ? 502 : (res.status >= 500 ? 502 : 400), `${label}: ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`);
     }
     return body;
@@ -179,7 +179,7 @@ const SignNow = {
             const body = { to: s.email.trim(), from, subject: String(subject || title || 'Please sign').slice(0, 100) };
             if (message) body.message = String(message).slice(0, 200);
             try {
-                await readJson(await fetch(`${SN_BASE}/document/${encodeURIComponent(doc.id)}/invite`, { method: 'POST', headers: snHead({ 'Content-Type': 'application/json' }), body: JSON.stringify(body), signal: AbortSignal.timeout(30000) }), 'SignNow');
+                await SignNow.invite(doc.id, body);
                 sent.push(s);
             } catch (e) {
                 if (!sent.length) throw e; // nothing went out: report the real reason
@@ -187,6 +187,17 @@ const SignNow = {
             }
         }
         return SignNow.shape({ id: doc.id, document_name: name }, people, new Date().toISOString());
+    },
+
+    /** Lower SignNow plans refuse a custom subject or message (error 65582); then the standard SignNow invite is sent. */
+    async invite(documentId, body) {
+        const post = b => fetch(`${SN_BASE}/document/${encodeURIComponent(documentId)}/invite`, { method: 'POST', headers: snHead({ 'Content-Type': 'application/json' }), body: JSON.stringify(b), signal: AbortSignal.timeout(30000) });
+        let res = await post(body);
+        if (res.status === 400 && (body.subject || body.message)) {
+            const text = await res.clone().text();
+            if (/65582|subscription plan to personali[sz]e/i.test(text)) res = await post({ to: body.to, from: body.from });
+        }
+        return readJson(res, 'SignNow');
     },
 
     /** Who has signed: free-form signers show up in the document's signatures (and as the fulfiller of signed fields). */
