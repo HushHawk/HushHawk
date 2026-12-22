@@ -1938,3 +1938,97 @@ test('a task made from an automatic sender is marked, so it is not listed as a p
     const tasks = (await asJson(await json('GET', '/tasks'))).body.tasks;
     assert.deepEqual(ids.map(id => tasks.find(t => t.id === id).automated), [true, false]);
 });
+
+test('SignNow sends a contract with the API key, tracks who signed, and older Dropbox Sign requests stay with Dropbox Sign', async () => {
+    const hub = await import('../backend/src/services/integrationHub.js');
+    const realFetch = globalThis.fetch, calls = [];
+    const reply = (body, status = 200, type = 'application/json') => new Response(typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body), { status, headers: { 'Content-Type': type } });
+    let signatures = [];
+    process.env.SIGNNOW_API_KEY = 'sn-test-key';
+    try {
+        globalThis.fetch = async (url, init = {}) => {
+            const u = String(url); calls.push({ u, method: init.method || 'GET', auth: init.headers?.Authorization, body: init.body });
+            if (u === 'https://api.signnow.com/user') return reply({ primary_email: 'title@oakberry1.example' });
+            if (u === 'https://api.signnow.com/document' && init.method === 'POST') return reply({ id: 'doc123' });
+            if (u === 'https://api.signnow.com/document/doc123/invite') return reply({ result: 'success', id: 'inv1' });
+            if (u === 'https://api.signnow.com/document/doc123') return reply({ id: 'doc123', document_name: 'Contract', signatures, fields: [], field_invites: [] });
+            if (u === 'https://api.signnow.com/document/doc123/download?type=collapsed') return reply(new Uint8Array([37, 80, 68, 70]), 200, 'application/pdf');
+            if (u.startsWith('https://api.hellosign.com/v3/signature_request/ds9')) return reply({ signature_request: { signature_request_id: 'ds9', is_complete: false, signatures: [] } });
+            return reply({ error: 'unexpected ' + u }, 500);
+        };
+        assert.equal(hub.ESign.configured(), true);
+        assert.equal(hub.ESign.provider, 'SignNow');
+        const signers = [{ name: 'Seller One', email: 'seller1@example.test' }, { name: 'Buyer Two', email: 'buyer2@example.test' }];
+        const sent = await hub.ESign.send({ title: 'Contract – 1 Main St', subject: 'Please sign', message: 'Thanks', signers, files: [{ name: 'c.pdf', contentType: 'application/pdf', base64: Buffer.from('%PDF').toString('base64') }] });
+        assert.deepEqual([sent.provider, sent.requestId, sent.complete, sent.signers.map(s => s.status)], ['signnow', 'doc123', false, ['awaiting_signature', 'awaiting_signature']]);
+        const invites = calls.filter(c => c.u.endsWith('/invite'));
+        assert.deepEqual(invites.map(c => JSON.parse(c.body)).map(b => [b.to, b.from]), [['seller1@example.test', 'title@oakberry1.example'], ['buyer2@example.test', 'title@oakberry1.example']], 'one free-form invite per signer, from the account email');
+        assert.ok(calls.every(c => !c.u.includes('signnow') || c.auth === 'Bearer sn-test-key'), 'the API key is the Bearer token; no password anywhere');
+        await assert.rejects(hub.ESign.send({ signers, files: [{ base64: 'AA==' }, { base64: 'AA==' }] }), /one document/);
+
+        signatures = [{ email: 'Seller1@example.test', created: '1766400000' }];
+        const half = await hub.ESign.status('doc123', { provider: 'signnow', signers, sentAt: sent.sentAt });
+        assert.deepEqual([half.complete, half.signers.map(s => s.status)], [false, ['signed', 'awaiting_signature']]);
+        signatures.push({ email: 'buyer2@example.test', created: '1766400100' });
+        const done = await hub.ESign.status('doc123', { provider: 'signnow', signers });
+        assert.equal(done.complete, true);
+        assert.equal((await hub.ESign.files('doc123', 'signnow')).toString(), '%PDF');
+
+        process.env.DROPBOX_SIGN_API_KEY = 'ds-key';
+        const old = await hub.ESign.status('ds9', { provider: 'dropbox_sign' });
+        assert.equal(old.provider, 'dropbox_sign', 'a request sent with Dropbox Sign is checked with Dropbox Sign');
+        assert.equal(hub.integrationCapabilities().esign.provider, 'SignNow', 'SignNow wins when both keys are set');
+    } finally { globalThis.fetch = realFetch; delete process.env.SIGNNOW_API_KEY; delete process.env.DROPBOX_SIGN_API_KEY; }
+});
+
+test('Zoho Calendar connects in the account\'s own region, reads events in 31-day pieces, and adds appointments at the right time', async () => {
+    const hub = await import('../backend/src/services/integrationHub.js');
+    // Only a real Zoho accounts server may get the client secret.
+    assert.equal(hub.zohoAccountsServer('https://accounts.zoho.eu'), 'https://accounts.zoho.eu');
+    assert.equal(hub.zohoAccountsServer('https://accounts.zoho.com.au'), 'https://accounts.zoho.com.au');
+    assert.equal(hub.zohoAccountsServer(''), 'https://accounts.zoho.com');
+    for (const bad of ['https://evil.example', 'https://accounts.zoho.com.evil.example', 'http://accounts.zoho.eu', 'https://accounts.zoho.eu/steal', 'https://accounts.zoho.eu:8443']) assert.throws(() => hub.zohoAccountsServer(bad), /unknown sign-in region/, bad);
+    assert.equal(hub.zohoCalendarBase('https://accounts.zoho.eu'), 'https://calendar.zoho.eu/api/v1');
+    assert.equal(hub.parseZohoTime('20261210T143000+0530'), '2026-12-10T09:00:00.000Z');
+    assert.equal(hub.parseZohoTime('20261210T143000Z'), '2026-12-10T14:30:00.000Z');
+    assert.equal(hub.parseZohoTime('20261210'), '2026-12-10');
+    assert.equal(hub.zonedToUtc('2026-12-10T14:30:00', 'America/New_York').toISOString(), '2026-12-10T19:30:00.000Z', 'winter: ET is UTC-5');
+    assert.equal(hub.zonedToUtc('2026-07-10T14:30:00', 'America/New_York').toISOString(), '2026-07-10T18:30:00.000Z', 'summer: ET is UTC-4');
+
+    const realFetch = globalThis.fetch, calls = [];
+    const reply = body => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    process.env.ZOHO_CLIENT_ID = 'zoho-id'; process.env.ZOHO_CLIENT_SECRET = 'zoho-secret';
+    try {
+        globalThis.fetch = async (url, init = {}) => {
+            const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? String(init.body) : '', auth: init.headers?.Authorization });
+            if (u === 'https://accounts.zoho.eu/oauth/v2/token') return reply(String(init.body).includes('authorization_code') ? { access_token: 'a1', refresh_token: 'r1', expires_in: 3600 } : { access_token: 'a2', expires_in: 3600 });
+            if (u === 'https://calendar.zoho.eu/api/v1/calendars') return reply({ calendars: [{ uid: 'other', name: 'Other' }, { uid: 'cal1', name: 'Team', isdefault: true }] });
+            if (u.startsWith('https://calendar.zoho.eu/api/v1/calendars/cal1/events?range=')) return reply({ events: [{ uid: 'e1@zoho.com', title: 'Walkthrough', isallday: false, dateandtime: { timezone: 'America/New_York', start: '20261210T100000-0500', end: '20261210T110000-0500' }, viewEventURL: 'https://calendar.zoho.eu/zc/viewevent/x' }] });
+            if (u.startsWith('https://calendar.zoho.eu/api/v1/calendars/cal1/events?eventdata=')) return reply({ events: [{ uid: 'new1@zoho.com', viewEventURL: 'https://calendar.zoho.eu/zc/viewevent/new1', estatus: 'added' }] });
+            return new Response(JSON.stringify({ error: 'unexpected ' + u }), { status: 500 });
+        };
+        const url = new URL(await hub.CalendarSync.startUrl('zoho', 'Admin'));
+        assert.equal(url.origin + url.pathname, 'https://accounts.zoho.com/oauth/v2/auth');
+        assert.deepEqual([url.searchParams.get('access_type'), url.searchParams.get('scope'), url.searchParams.get('redirect_uri')], ['offline', 'ZohoCalendar.calendar.READ,ZohoCalendar.event.ALL', 'https://api.example.test/api/v1/calendar-sync/zoho/callback']);
+        await assert.rejects(hub.CalendarSync.finish('zoho', { code: 'c', state: url.searchParams.get('state'), accountsServer: 'https://evil.example' }), /unknown sign-in region/);
+        assert.ok(!calls.some(c => c.u.includes('evil')), 'nothing was sent to the wrong server');
+        const state2 = new URL(await hub.CalendarSync.startUrl('zoho', 'Admin')).searchParams.get('state');
+        const out = await hub.CalendarSync.finish('zoho', { code: 'c', state: state2, accountsServer: 'https://accounts.zoho.eu' });
+        assert.equal(out.account, 'Team calendar');
+        assert.equal((await hub.CalendarSync.status()).zoho.connected, true);
+
+        const events = await hub.CalendarSync.events('zoho', { from: '2026-12-01T00:00:00Z', to: '2027-02-15T00:00:00Z' });
+        assert.equal(calls.filter(c => c.u.includes('/events?range=')).length, 3, '76 days is read in three pieces');
+        assert.deepEqual([events.length, events[0].title, events[0].start, events[0].provider], [1, 'Walkthrough', '2026-12-10T15:00:00.000Z', 'zoho'], 'the same event in two pieces shows once');
+        const pushed = await hub.CalendarSync.push('zoho', { title: 'Seller visit', date: '2026-12-10', time: '2:30 PM', address: '1 Main St' }, 'America/New_York');
+        assert.deepEqual(pushed, { provider: 'zoho', externalId: 'new1@zoho.com', link: 'https://calendar.zoho.eu/zc/viewevent/new1' });
+        const sentEvent = JSON.parse(new URL(calls.find(c => c.u.includes('eventdata=')).u).searchParams.get('eventdata'));
+        assert.deepEqual([sentEvent.dateandtime.start, sentEvent.dateandtime.end, sentEvent.location], ['20261210T193000Z', '20261210T203000Z', '1 Main St']);
+        assert.equal(calls.filter(c => c.u.endsWith('/oauth/v2/token') && c.body.includes('refresh_token')).length, 1, 'one access token is reused (Zoho limits new tokens)');
+        assert.ok(calls.filter(c => c.u.includes('calendar.zoho.eu/api/v1/calendars/')).every(c => c.auth === 'Bearer a2'));
+    } finally {
+        globalThis.fetch = realFetch;
+        await hub.CalendarSync.disconnect('zoho').catch(() => {});
+        delete process.env.ZOHO_CLIENT_ID; delete process.env.ZOHO_CLIENT_SECRET;
+    }
+});

@@ -4,9 +4,9 @@
  * environment variables alone (see docs/INTEGRATIONS_SETUP.md); until they are set, every call
  * fails with a 503 that names exactly which variables are missing. Nothing here is simulated.
  *
- *  - E-signature ........ Dropbox Sign (DROPBOX_SIGN_API_KEY)
+ *  - E-signature ........ SignNow (SIGNNOW_API_KEY), or Dropbox Sign (DROPBOX_SIGN_API_KEY). SignNow wins when both are set.
  *  - OCR ................. AWS Textract (TEXTRACT_ENABLED=true + the AWS keys already used for S3)
- *  - Calendar sync ....... Google Calendar (GOOGLE_CLIENT_ID/SECRET) and Microsoft 365 (MS_CLIENT_ID/SECRET)
+ *  - Calendar sync ....... Google Calendar (GOOGLE_CLIENT_ID/SECRET), Microsoft 365 (MS_CLIENT_ID/SECRET) and Zoho Calendar (ZOHO_CLIENT_ID/SECRET)
  *  - Video meetings ...... Zoom Server-to-Server OAuth (ZOOM_ACCOUNT_ID/CLIENT_ID/CLIENT_SECRET)
  */
 import crypto from 'crypto';
@@ -72,7 +72,7 @@ export { seal as sealSecret, unseal as unsealSecret, kvGet, kvSet };
 const DS_BASE = 'https://api.hellosign.com/v3';
 const dsAuth = () => 'Basic ' + Buffer.from(env('DROPBOX_SIGN_API_KEY') + ':').toString('base64');
 
-export const ESign = {
+const DropboxSign = {
     configured: () => !missing('DROPBOX_SIGN_API_KEY').length,
     provider: 'Dropbox Sign',
 
@@ -100,13 +100,13 @@ export const ESign = {
         });
         files.forEach((f, i) => form.append(`file[${i}]`, new Blob([Buffer.from(f.base64, 'base64')], { type: f.contentType || 'application/pdf' }), f.name || `document-${i + 1}.pdf`));
         const body = await readJson(await fetch(`${DS_BASE}/signature_request/send`, { method: 'POST', headers: { Authorization: dsAuth() }, body: form, signal: AbortSignal.timeout(60000) }), 'Dropbox Sign');
-        return ESign.shape(body.signature_request);
+        return DropboxSign.shape(body.signature_request);
     },
 
     async status(requestId) {
         requireEnv('E-signature (Dropbox Sign)', 'DROPBOX_SIGN_API_KEY');
         const body = await readJson(await fetch(`${DS_BASE}/signature_request/${encodeURIComponent(requestId)}`, { headers: { Authorization: dsAuth() }, signal: AbortSignal.timeout(15000) }), 'Dropbox Sign');
-        return ESign.shape(body.signature_request);
+        return DropboxSign.shape(body.signature_request);
     },
 
     /** The signed document as one PDF (only once every signer has signed). */
@@ -127,6 +127,113 @@ export const ESign = {
         };
     }
 };
+
+// --------------------------------------------------------------------------
+// E-signature: SignNow (API key from the SignNow API dashboard > Apps and Keys > API Keys; used as a Bearer token)
+// One host for development and live apps; an app in development mode adds SignNow's own limits, not a test flag here.
+// --------------------------------------------------------------------------
+const SN_BASE = 'https://api.signnow.com';
+const snHead = (extra = {}) => ({ Authorization: `Bearer ${env('SIGNNOW_API_KEY')}`, Accept: 'application/json', ...extra });
+const SN_LABEL = 'E-signature (SignNow)';
+let snSender = null;
+
+const SignNow = {
+    configured: () => !missing('SIGNNOW_API_KEY').length,
+    provider: 'SignNow',
+
+    async me() {
+        requireEnv(SN_LABEL, 'SIGNNOW_API_KEY');
+        return readJson(await fetch(`${SN_BASE}/user`, { headers: snHead(), signal: AbortSignal.timeout(15000) }), 'SignNow');
+    },
+
+    async test() {
+        const u = await SignNow.me();
+        return `Signed in as ${u?.primary_email || (u?.emails || [])[0] || 'the API account'}.`;
+    },
+
+    /** Invites must come "from" the SignNow account's own email. */
+    async sender() {
+        if (env('SIGNNOW_SENDER_EMAIL')) return env('SIGNNOW_SENDER_EMAIL');
+        if (!snSender) { const u = await SignNow.me(); snSender = u?.primary_email || (u?.emails || [])[0] || null; }
+        if (!snSender) throw new HttpError(502, 'SignNow did not say which email the account uses. Set SIGNNOW_SENDER_EMAIL on the server.');
+        return snSender;
+    },
+
+    /** Uploads the document, then sends each signer a free-form invite (they sign anywhere on it; no fields needed). */
+    async send({ title, subject, message, signers, files }) {
+        requireEnv(SN_LABEL, 'SIGNNOW_API_KEY');
+        const people = (signers || []).filter(s => s?.email && /.+@.+\..+/.test(s.email));
+        if (!people.length) throw new HttpError(400, 'Add at least one signer with a valid email.');
+        if (!files?.length) throw new HttpError(400, 'Attach the document to be signed.');
+        if (files.length > 1) throw new HttpError(400, 'SignNow signs one document at a time. Attach a single PDF.');
+        const from = await SignNow.sender();
+        const f = files[0];
+        const name = String(title || f.name || 'Contract').slice(0, 255);
+        const form = new FormData();
+        form.append('file', new Blob([Buffer.from(f.base64, 'base64')], { type: f.contentType || 'application/pdf' }), f.name || 'contract.pdf');
+        form.append('name', name);
+        const doc = await readJson(await fetch(`${SN_BASE}/document`, { method: 'POST', headers: snHead(), body: form, signal: AbortSignal.timeout(60000) }), 'SignNow');
+        if (!doc?.id) throw new HttpError(502, 'SignNow did not return the uploaded document.');
+        const sent = [];
+        for (const s of people) {
+            const body = { to: s.email.trim(), from, subject: String(subject || title || 'Please sign').slice(0, 100) };
+            if (message) body.message = String(message).slice(0, 200);
+            try {
+                await readJson(await fetch(`${SN_BASE}/document/${encodeURIComponent(doc.id)}/invite`, { method: 'POST', headers: snHead({ 'Content-Type': 'application/json' }), body: JSON.stringify(body), signal: AbortSignal.timeout(30000) }), 'SignNow');
+                sent.push(s);
+            } catch (e) {
+                if (!sent.length) throw e; // nothing went out: report the real reason
+                throw new HttpError(502, `Sent to ${sent.map(x => x.email).join(', ')}, but not to ${s.email}: ${e.message}`);
+            }
+        }
+        return SignNow.shape({ id: doc.id, document_name: name }, people, new Date().toISOString());
+    },
+
+    /** Who has signed: free-form signers show up in the document's signatures (and as the fulfiller of signed fields). */
+    async status(documentId, known = {}) {
+        requireEnv(SN_LABEL, 'SIGNNOW_API_KEY');
+        const d = await readJson(await fetch(`${SN_BASE}/document/${encodeURIComponent(documentId)}`, { headers: snHead(), signal: AbortSignal.timeout(15000) }), 'SignNow');
+        return SignNow.shape(d, known.signers || [], known.sentAt);
+    },
+
+    /** The signed document, with every signature in place, as one PDF. */
+    async files(documentId) {
+        requireEnv(SN_LABEL, 'SIGNNOW_API_KEY');
+        const res = await fetch(`${SN_BASE}/document/${encodeURIComponent(documentId)}/download?type=collapsed`, { headers: snHead({ Accept: 'application/pdf' }), signal: AbortSignal.timeout(60000) });
+        if (!res.ok) throw new HttpError(502, `SignNow did not return the signed file (HTTP ${res.status}).`);
+        return Buffer.from(await res.arrayBuffer());
+    },
+
+    shape(d, signers, sentAt) {
+        if (!d) return null;
+        const signedBy = new Map();
+        for (const s of d.signatures || []) if (s?.email) signedBy.set(String(s.email).toLowerCase(), s.created ? new Date(Number(s.created) * 1000).toISOString() : null);
+        for (const f of d.fields || []) if (f?.fulfiller && /signature|initials/i.test(f.type || '')) { const k = String(f.fulfiller).toLowerCase(); if (!signedBy.has(k)) signedBy.set(k, null); }
+        const declined = new Set((d.field_invites || []).filter(i => /declin/i.test(i.status || '') || i.is_full_declined).map(i => String(i.email || '').toLowerCase()));
+        const list = (signers.length ? signers : (d.field_invites || []).map(i => ({ name: i.email, email: i.email }))).map(s => {
+            const k = String(s.email || '').toLowerCase();
+            return { name: s.name || s.email, email: s.email, status: signedBy.has(k) ? 'signed' : declined.has(k) ? 'declined' : 'awaiting_signature', signedAt: signedBy.get(k) || null };
+        });
+        return {
+            provider: 'signnow', requestId: d.id, title: d.document_name || null, testMode: false,
+            complete: list.length > 0 && list.every(s => s.status === 'signed'), declined: list.some(s => s.status === 'declined'),
+            detailsUrl: null, sentAt: sentAt || (d.created ? new Date(Number(d.created) * 1000).toISOString() : new Date().toISOString()), signers: list
+        };
+    }
+};
+
+/** The e-signature service in use: SignNow when its key is set, otherwise Dropbox Sign. Status and files follow the service a request was sent with. */
+const esignFor = provider => (provider === 'signnow' ? SignNow : provider === 'dropbox_sign' ? DropboxSign : (SignNow.configured() ? SignNow : DropboxSign));
+export const ESign = {
+    configured: () => SignNow.configured() || DropboxSign.configured(),
+    get provider() { return esignFor().provider; },
+    test: () => esignFor().test(),
+    send: args => esignFor().send(args),
+    status: (requestId, known = {}) => esignFor(known.provider).status(requestId, known),
+    files: (requestId, provider) => esignFor(provider).files(requestId),
+    shape: r => DropboxSign.shape(r)
+};
+export { SignNow as _SignNowForTests };
 
 // --------------------------------------------------------------------------
 // OCR: AWS Textract (synchronous text detection: PNG, JPEG, single-page PDF/TIFF up to 10 MB)
@@ -183,8 +290,33 @@ const CAL = {
         scope: 'offline_access openid email Calendars.ReadWrite User.Read',
         extra: { prompt: 'select_account' },
         id: () => env('MS_CLIENT_ID'), secret: () => env('MS_CLIENT_SECRET')
+    },
+    // Zoho keeps each account in one region (US, EU, India...). The sign-in returns that region's accounts server,
+    // which is kept with the connection and used for every token after; the calendar API host follows it.
+    zoho: {
+        label: 'Zoho Calendar', vars: ['ZOHO_CLIENT_ID', 'ZOHO_CLIENT_SECRET'],
+        authUrl: 'https://accounts.zoho.com/oauth/v2/auth', tokenUrl: 'https://accounts.zoho.com/oauth/v2/token',
+        scope: 'ZohoCalendar.calendar.READ,ZohoCalendar.event.ALL',
+        extra: { access_type: 'offline', prompt: 'consent' },
+        id: () => env('ZOHO_CLIENT_ID'), secret: () => env('ZOHO_CLIENT_SECRET')
     }
 };
+
+/** Only a real Zoho accounts server may receive the client secret and the sign-in code. */
+export function zohoAccountsServer(raw) {
+    if (!raw) return 'https://accounts.zoho.com';
+    let u;
+    try { u = new URL(String(raw)); } catch { throw new HttpError(400, 'Zoho returned an unknown sign-in region.'); }
+    if (u.protocol !== 'https:' || u.port || u.pathname.replace(/\/+$/, '') || u.search || !/^accounts\.(zoho|zohocloud)\.[a-z]{2,4}(\.[a-z]{2})?$/.test(u.hostname)) throw new HttpError(400, 'Zoho returned an unknown sign-in region.');
+    return `https://${u.hostname}`;
+}
+/** accounts.zoho.eu -> https://calendar.zoho.eu/api/v1 (ZOHO_CALENDAR_API overrides it). */
+export function zohoCalendarBase(accountsServer) {
+    if (env('ZOHO_CALENDAR_API')) return env('ZOHO_CALENDAR_API').replace(/\/+$/, '');
+    const host = new URL(accountsServer || 'https://accounts.zoho.com').hostname.replace(/^accounts\./, 'calendar.');
+    return `https://${host}/api/v1`;
+}
+const tokenCache = new Map(); // provider -> { token, until }: Zoho allows only 10 new access tokens per 10 minutes
 const calKey = p => `integration:calendar:${p}`;
 function calProvider(p) {
     const c = CAL[p];
@@ -221,22 +353,25 @@ export const CalendarSync = {
         return `${c.authUrl}?${q}`;
     },
 
-    async finish(p, { code, state }) {
+    async finish(p, { code, state, accountsServer }) {
         const c = calProvider(p);
         const saved = state ? await kvGet(`integration:oauth_state:${state}`) : null;
         if (state) await kvDel(`integration:oauth_state:${state}`);
         if (!saved || saved.p !== p || Date.now() - saved.at > 15 * 60 * 1000) throw new HttpError(400, 'This sign-in link expired. Start the connection again from the Calendar page.');
-        const tok = await CalendarSync.tokenRequest(c, { grant_type: 'authorization_code', code, redirect_uri: redirectUri(p) });
+        const region = p === 'zoho' ? { accountsServer: zohoAccountsServer(accountsServer) } : {};
+        const tok = await CalendarSync.tokenRequest(c, { grant_type: 'authorization_code', code, redirect_uri: redirectUri(p) }, region);
         if (!tok.refresh_token) throw new HttpError(400, `${c.label} did not return offline access. Remove HushHawk from the account's connected apps and connect again.`);
-        const account = await CalendarSync.whoAmI(p, tok.access_token).catch(() => null);
-        await kvSet(calKey(p), { token: seal({ refresh: tok.refresh_token }), account, connectedAt: new Date().toISOString(), connectedBy: saved.actor });
+        tokenCache.delete(p);
+        const account = await CalendarSync.whoAmI(p, tok.access_token, region).catch(() => null);
+        await kvSet(calKey(p), { token: seal({ refresh: tok.refresh_token }), account, connectedAt: new Date().toISOString(), connectedBy: saved.actor, ...region });
         return { provider: p, account, actor: saved.actor };
     },
 
-    async disconnect(p) { calProvider(p); await kvDel(calKey(p)); return { provider: p, connected: false }; },
+    async disconnect(p) { calProvider(p); tokenCache.delete(p); await kvDel(calKey(p)); return { provider: p, connected: false }; },
 
-    async tokenRequest(c, params) {
-        const res = await fetch(c.tokenUrl, {
+    async tokenRequest(c, params, region = {}) {
+        const url = c === CAL.zoho ? `${zohoAccountsServer(region.accountsServer)}/oauth/v2/token` : c.tokenUrl;
+        const res = await fetch(url, {
             method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: new URLSearchParams({ client_id: c.id(), client_secret: c.secret(), ...(c === CAL.microsoft ? { scope: c.scope } : {}), ...params }),
             signal: AbortSignal.timeout(15000)
@@ -247,15 +382,41 @@ export const CalendarSync = {
     async accessToken(p) {
         const c = calProvider(p);
         requireEnv(c.label, ...c.vars);
+        const hit = tokenCache.get(p);
+        if (hit && hit.until > Date.now()) return hit.token;
         const stored = await kvGet(calKey(p));
         const secret = unseal(stored?.token);
         if (!secret?.refresh) throw new HttpError(409, `${c.label} is not connected. Use Connect on the Calendar page.`);
-        const tok = await CalendarSync.tokenRequest(c, { grant_type: 'refresh_token', refresh_token: secret.refresh });
+        const tok = await CalendarSync.tokenRequest(c, { grant_type: 'refresh_token', refresh_token: secret.refresh }, stored);
         if (tok.refresh_token && tok.refresh_token !== secret.refresh) await kvSet(calKey(p), { ...stored, token: seal({ refresh: tok.refresh_token }) });
+        const life = Number(tok.expires_in) > 0 ? Number(tok.expires_in) : 3600;
+        tokenCache.set(p, { token: tok.access_token, until: Date.now() + Math.max(60, life - 120) * 1000 });
         return tok.access_token;
     },
 
-    async whoAmI(p, token) {
+    /** Zoho calls go to the region the account signed in from, to its default calendar (found once, then kept). */
+    async zoho(path, { method = 'GET', query } = {}) {
+        const token = await CalendarSync.accessToken('zoho');
+        const stored = await kvGet(calKey('zoho'));
+        const base = zohoCalendarBase(stored?.accountsServer);
+        let uid = stored?.calendarUid;
+        if (!uid) {
+            const b = await readJson(await fetch(`${base}/calendars`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20000) }), 'Zoho Calendar');
+            const cal = (b?.calendars || []).find(x => x.isdefault) || (b?.calendars || [])[0];
+            if (!cal?.uid) throw new HttpError(502, 'Zoho Calendar has no calendar on this account.');
+            uid = cal.uid;
+            await kvSet(calKey('zoho'), { ...stored, calendarUid: uid, calendarName: cal.name || null });
+        }
+        const q = query ? `?${new URLSearchParams(query)}` : '';
+        return readJson(await fetch(`${base}/calendars/${encodeURIComponent(uid)}${path}${q}`, { method, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) }), 'Zoho Calendar');
+    },
+
+    async whoAmI(p, token, region = {}) {
+        if (p === 'zoho') {
+            const b = await readJson(await fetch(`${zohoCalendarBase(region.accountsServer)}/calendars`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20000) }), 'Zoho Calendar');
+            const cal = (b?.calendars || []).find(x => x.isdefault) || (b?.calendars || [])[0];
+            return cal?.name ? `${cal.name} calendar` : null;
+        }
         if (p === 'google') {
             const b = await readJson(await fetch('https://www.googleapis.com/calendar/v3/calendars/primary', { headers: { Authorization: `Bearer ${token}` } }), 'Google Calendar');
             return b?.id || null;
@@ -266,6 +427,7 @@ export const CalendarSync = {
 
     /** Events between two ISO dates, shaped like the HushHawk calendar. */
     async events(p, { from, to }) {
+        if (p === 'zoho') return CalendarSync.zohoEvents(new Date(from || Date.now() - 7 * 864e5), new Date(to || Date.now() + 60 * 864e5));
         const token = await CalendarSync.accessToken(p);
         const start = new Date(from || Date.now() - 7 * 864e5).toISOString();
         const end = new Date(to || Date.now() + 60 * 864e5).toISOString();
@@ -279,8 +441,35 @@ export const CalendarSync = {
         return (b.value || []).filter(e => !e.isCancelled).map(e => shapeExternal('microsoft', e.id, e.subject, e.start?.dateTime && e.start.dateTime + 'Z', e.end?.dateTime && e.end.dateTime + 'Z', e.isAllDay, e.location?.displayName, e.webLink, e.onlineMeeting?.joinUrl));
     },
 
+    /** Zoho lists at most 31 days per request, so longer ranges are read in pieces. */
+    async zohoEvents(from, to) {
+        const out = [], seen = new Set();
+        for (let s = new Date(from); s < to; s = new Date(s.getTime() + 30 * 864e5)) {
+            const e = new Date(Math.min(to.getTime(), s.getTime() + 30 * 864e5));
+            const b = await CalendarSync.zoho('/events', { query: { range: JSON.stringify({ start: zohoDay(s), end: zohoDay(e) }) } });
+            for (const x of b?.events || []) {
+                const key = `${x.uid}|${x.dateandtime?.start || x.start || ''}`;
+                if (seen.has(key) || /cancel|delet/i.test(x.estatus || '')) continue;
+                seen.add(key);
+                const st = parseZohoTime(x.dateandtime?.start || x.start), en = parseZohoTime(x.dateandtime?.end || x.end);
+                out.push(shapeExternal('zoho', x.uid, x.title, st, en, Boolean(x.isallday), x.location, x.viewEventURL, x.app_data?.meetingdata?.meetinglink));
+            }
+        }
+        return out;
+    },
+
     /** Pushes a HushHawk appointment ({title,date,time,address,notes}) to the connected calendar. */
     async push(p, ev, timeZone) {
+        if (p === 'zoho') {
+            const tz = timeZone || env('OUTREACH_TIMEZONE') || 'America/New_York';
+            const desc = [ev.notes, ev.contactName && `Contact: ${ev.contactName}`, ev.phone && `Phone: ${ev.phone}`, 'Added from HushHawk'].filter(Boolean).join('\n');
+            const eventdata = { title: String(ev.title || 'Appointment').slice(0, 255), dateandtime: { timezone: tz, start: zohoUtc(zonedToUtc(toLocalIso(ev.date, ev.time), tz)), end: zohoUtc(zonedToUtc(toLocalIso(ev.date, ev.time, 60), tz)) }, description: desc.slice(0, 10000) };
+            if (ev.address) eventdata.location = String(ev.address).slice(0, 255);
+            const b = await CalendarSync.zoho('/events', { method: 'POST', query: { eventdata: JSON.stringify(eventdata) } });
+            const made = (b?.events || [])[0];
+            if (!made?.uid) throw new HttpError(502, 'Zoho Calendar did not confirm the new event.');
+            return { provider: p, externalId: made.uid, link: made.viewEventURL || null };
+        }
         const token = await CalendarSync.accessToken(p);
         const startLocal = toLocalIso(ev.date, ev.time);
         const endLocal = toLocalIso(ev.date, ev.time, 60);
@@ -300,6 +489,29 @@ export const CalendarSync = {
 function shapeExternal(provider, id, title, start, end, allDay, location, link, meetingUrl) {
     const s = start ? new Date(start) : null;
     return { id: `${provider}:${id}`, provider, external: true, title: title || '(no title)', start: s ? s.toISOString() : null, end: end ? new Date(end).toISOString() : null, allDay: Boolean(allDay), date: allDay ? String(start).slice(0, 10) : null, address: location || '', link: link || null, meetingUrl: meetingUrl || null };
+}
+
+/** Zoho day for a range: 20261210. */
+export function zohoDay(d) { return new Date(d).toISOString().slice(0, 10).replace(/-/g, ''); }
+/** Zoho UTC time: 20261210T193000Z. */
+export function zohoUtc(d) { return new Date(d).toISOString().slice(0, 19).replace(/[-:]/g, '') + 'Z'; }
+/** "20261210" (all day), "20261210T143000Z" or "20261210T143000+0530" -> ISO string (or "2026-12-10" for a day). */
+export function parseZohoTime(s) {
+    const m = String(s || '').match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z|[+-]\d{4})?)?$/);
+    if (!m) return s || null;
+    if (!m[4]) return `${m[1]}-${m[2]}-${m[3]}`;
+    const off = !m[7] || m[7] === 'Z' ? 'Z' : `${m[7].slice(0, 3)}:${m[7].slice(3)}`;
+    return new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${off}`).toISOString();
+}
+/** "2026-12-10T14:30:00" read as wall-clock time in timeZone -> the real moment (Date). */
+export function zonedToUtc(localIso, timeZone) {
+    const guess = new Date(localIso + 'Z');
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(guess).map(x => [x.type, x.value]));
+    const seen = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+    const first = new Date(guess.getTime() - (seen - guess.getTime()));
+    const p2 = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(first).map(x => [x.type, x.value]));
+    const seen2 = Date.UTC(+p2.year, +p2.month - 1, +p2.day, +p2.hour, +p2.minute, +p2.second);
+    return new Date(first.getTime() - (seen2 - guess.getTime()));
 }
 
 /** "2026-12-10" + "2:30 PM" (or "14:30") -> "2026-12-10T14:30:00" (+minutes). */
@@ -383,11 +595,12 @@ export const Zoom = {
 export function integrationCapabilities() {
     const ai = Boolean(env('GEMINI_API_KEY') || env('OPENAI_API_KEY'));
     return {
-        esign: { configured: ESign.configured(), provider: ESign.provider, testMode: env('DROPBOX_SIGN_TEST_MODE') !== 'false', missing: missing('DROPBOX_SIGN_API_KEY') },
+        esign: { configured: ESign.configured(), provider: ESign.provider, testMode: !SignNow.configured() && env('DROPBOX_SIGN_TEST_MODE') !== 'false', missing: ESign.configured() ? [] : ['SIGNNOW_API_KEY'] },
         ocr: { configured: Ocr.configured(), provider: Ocr.provider, missing: env('TEXTRACT_ENABLED') === 'true' ? (env('AWS_USE_INSTANCE_ROLE') === 'true' ? [] : missing('AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY')) : ['TEXTRACT_ENABLED'] },
         zoom: { configured: Zoom.configured(), provider: Zoom.provider, missing: missing(...ZOOM_VARS) },
         ai: { configured: ai, provider: env('GEMINI_API_KEY') ? 'Google Gemini' : (env('OPENAI_API_KEY') ? 'OpenAI' : null), missing: ai ? [] : ['GEMINI_API_KEY or OPENAI_API_KEY'] },
         google: { configured: CalendarSync.configured('google'), missing: missing(...CAL.google.vars) },
-        microsoft: { configured: CalendarSync.configured('microsoft'), missing: missing(...CAL.microsoft.vars) }
+        microsoft: { configured: CalendarSync.configured('microsoft'), missing: missing(...CAL.microsoft.vars) },
+        zoho: { configured: CalendarSync.configured('zoho'), missing: missing(...CAL.zoho.vars) }
     };
 }

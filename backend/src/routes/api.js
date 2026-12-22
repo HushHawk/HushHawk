@@ -5840,12 +5840,14 @@ apiRouter.post('/esign/send', async (req, res) => {
 
 apiRouter.get('/esign/:requestId/status', async (req, res) => {
     try {
-        const result = await ESign.status(req.params.requestId);
         const { rows: [contract] } = await pool.query("SELECT id, code, address, property_id, to_jsonb(d) -> 'signature' AS signature FROM crm.deal_funnel d WHERE to_jsonb(d) -> 'signature' ->> 'requestId' = $1", [req.params.requestId]);
-        let saved = { ...((contract && contract.signature) || {}), ...result };
+        const known = (contract && contract.signature) || {};
+        // Ask the service the request was sent with (SignNow or Dropbox Sign), not whichever is switched on now.
+        const result = await ESign.status(req.params.requestId, { provider: known.provider, signers: known.signers, sentAt: known.sentAt });
+        let saved = { ...known, ...result };
         if (contract && result && result.complete && !saved.signedFileId) {
             try {
-                const pdf = await ESign.files(req.params.requestId);
+                const pdf = await ESign.files(req.params.requestId, known.provider || result.provider);
                 const fileId = await saveSignedCopy({ deal: contract, pdf, actor: actorName(req) });
                 saved = { ...saved, signedFileId: fileId, signedSavedAt: new Date().toISOString() };
             } catch (e) { saved = { ...saved, signedFileError: e.message }; }
@@ -5902,7 +5904,8 @@ apiRouter.get('/calendar-sync/:provider/connect-url', async (req, res) => {
 apiRouter.get('/calendar-sync/:provider/callback', async (req, res) => {
     try {
         if (req.query.error) throw new HttpError(400, String(req.query.error_description || req.query.error).slice(0, 200));
-        const out = await CalendarSync.finish(req.params.provider, { code: String(req.query.code || ''), state: String(req.query.state || '') });
+        // Zoho adds the account's region (accounts-server); it is checked before anything is sent there.
+        const out = await CalendarSync.finish(req.params.provider, { code: String(req.query.code || ''), state: String(req.query.state || ''), accountsServer: req.query['accounts-server'] ? String(req.query['accounts-server']) : '' });
         db.logAudit({ actor: out.actor || 'Calendar sign-in', action: 'CALENDAR_CONNECTED', entityType: 'INTEGRATION', entityId: req.params.provider, redactedDiff: { provider: req.params.provider } });
         res.redirect(302, `/calendar?synced=${encodeURIComponent(out.provider)}`);
     } catch (err) {
@@ -6182,10 +6185,11 @@ function extraIntegrationStatuses(mk) {
     const need = list => `Set ${list.join(', ')}`;
     return [
         mk('AI Assistant (HawkAI)', 'sparkles', c.ai.configured, c.ai.provider || 'Configured', need(c.ai.missing), 'HawkAI answers and meeting summaries.', null),
-        mk('Dropbox Sign (E-signature)', 'pen', c.esign.configured, c.esign.testMode ? 'Configured (test mode)' : 'Configured (live)', need(c.esign.missing), 'Send for Signature on Contracts.', null),
+        mk(`${c.esign.configured ? c.esign.provider : 'SignNow'} (E-signature)`, 'pen', c.esign.configured, c.esign.testMode ? 'Configured (test mode)' : 'Configured (live)', need(c.esign.missing), 'Send for Signature on Contracts.', null),
         mk('AWS Textract (Scan & OCR)', 'scan', c.ocr.configured, 'Enabled', need(c.ocr.missing), 'Reads text from scanned documents.', null),
         mk('Google Calendar', 'calendar', c.google.configured, 'App credentials set', need(c.google.missing), 'Two-way calendar sync.', c.google.configured ? CalendarSync.redirectUri('google') : null),
         mk('Outlook (Microsoft 365)', 'calendar', c.microsoft.configured, 'App credentials set', need(c.microsoft.missing), 'Two-way calendar sync.', c.microsoft.configured ? CalendarSync.redirectUri('microsoft') : null),
+        mk('Zoho Calendar', 'calendar', c.zoho.configured, 'App credentials set', need(c.zoho.missing), 'Two-way calendar sync.', c.zoho.configured ? CalendarSync.redirectUri('zoho') : null),
         mk('Zoom Meetings', 'video', c.zoom.configured, 'Configured', need(c.zoom.missing), 'Create meetings, recordings and transcripts.', null)
     ];
 }
@@ -6322,7 +6326,7 @@ const INTEGRATION_TESTS = {
             return 'The AI service answered.';
         }
     },
-    esign: { name: 'Dropbox Sign', run: () => ESign.test() },
+    esign: { name: 'E-signature', run: () => ESign.test() },
     ocr: { name: 'AWS Textract', run: () => Ocr.test() },
     zoom: { name: 'Zoom', run: () => Zoom.test() },
     calendar: {
@@ -6330,7 +6334,7 @@ const INTEGRATION_TESTS = {
         run: async () => {
             const st = await CalendarSync.status();
             const on = Object.values(st).filter(p => p.connected);
-            if (!on.length) throw new Error(Object.values(st).some(p => p.configured) ? 'App credentials are set but no calendar is connected yet. Use Connect on the Calendar page.' : 'Set GOOGLE_CLIENT_ID/SECRET or MS_CLIENT_ID/SECRET.');
+            if (!on.length) throw new Error(Object.values(st).some(p => p.configured) ? 'App credentials are set but no calendar is connected yet. Use Connect on the Calendar page.' : 'Set ZOHO_CLIENT_ID/SECRET, GOOGLE_CLIENT_ID/SECRET or MS_CLIENT_ID/SECRET.');
             for (const p of Object.keys(st).filter(k => st[k].connected)) await CalendarSync.accessToken(p);
             return `Connected: ${on.map(p => `${p.label}${p.account ? ` (${p.account})` : ''}`).join(', ')}.`;
         }
