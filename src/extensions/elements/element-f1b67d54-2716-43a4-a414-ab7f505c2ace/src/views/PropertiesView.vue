@@ -2040,6 +2040,12 @@ export default {
         canvas.width = Math.round(video.videoWidth * scale);
         canvas.height = Math.round(video.videoHeight * scale);
         canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+        // A frame taken before the camera is ready, or with the lens covered, is all black. It is not kept.
+        const probe = document.createElement('canvas'); probe.width = probe.height = 16;
+        probe.getContext('2d').drawImage(canvas, 0, 0, 16, 16);
+        const px = probe.getContext('2d').getImageData(0, 0, 16, 16).data;
+        let light = 0; for (let i = 0; i < px.length; i += 4) light += px[i] + px[i + 1] + px[i + 2];
+        if (light / (px.length / 4) / 3 < 6) throw new Error('That photo came out black. Make sure the camera is not covered, wait a second and try again.');
         const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
         if (!blob) throw new Error('Could not capture the photo.');
         const file = new File([blob], `site-photo-${Date.now()}.jpg`, { type: blob.type });
