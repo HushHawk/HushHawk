@@ -90,7 +90,7 @@
         </div>
         <div class="cm-pager">
           <span>Showing {{ filtered.length ? (page - 1) * per + 1 : 0 }}–{{ Math.min(page * per, filtered.length) }} of {{ filtered.length }}</span>
-          <label>Rows <select v-model.number="per" class="cx-input"><option :value="8">8</option><option :value="12">12</option><option :value="20">20</option></select></label>
+          <label>Rows <select v-model.number="rowsPick" class="cx-input" title="Auto fills the space beside the conversation on big screens"><option :value="0">Auto</option><option :value="8">8</option><option :value="12">12</option><option :value="20">20</option></select></label>
           <div class="cm-pages"><button class="cx-btn sm" :disabled="page <= 1" @click="page--"><HhIcon name="arrowLeft" /></button><b>{{ page }} / {{ pages }}</b><button class="cx-btn sm" :disabled="page >= pages" @click="page++"><HhIcon name="arrowRight" /></button></div>
         </div>
       </div>
@@ -201,7 +201,7 @@ export default {
   data: () => ({
     shared: false, conn: false, testing: '', tests: {}, allAudit: false,
     threads: [], tasks: [], activeCall: null, phoneStatus: {}, leads: [], settings: null, loaded: false, classic: false, syncing: false, busy: false,
-    only: '', q: '', f: { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }, local: {}, me: '', ai: null, aiBusy: false, aiErr: '', audits: [], page: 1, per: 8,
+    only: '', q: '', f: { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }, local: {}, me: '', ai: null, aiBusy: false, aiErr: '', audits: [], page: 1, per: 8, rowsPick: 0,
     sel: null, tl: 'all', msgKey: '', draft: '', sending: false, feedback: '', sendErr: false, sendOk: false,
     quickReplies: [{ label: 'Ask for a call', text: 'Hi {name} — thanks for reaching out. When is a good time for a quick call today?' }, { label: 'Check in', text: 'Hi {name} — following up on our last conversation. Are you still considering selling?' }, { label: 'Offer by email', text: 'Hi {name} — I can send over a written offer. What is the best email for it?' }]
   }),
@@ -284,18 +284,38 @@ export default {
       return st === 'Awaiting reply' ? 'They wrote last — reply to keep the conversation moving.' : st === 'Unread' ? 'Read the new message and respond.' : 'Waiting on them. Set a follow-up so it does not go cold.';
     }
   },
-  watch: { q() { this.page = 1; }, per() { this.page = 1; }, f: { deep: true, handler() { this.page = 1; } } },
+  watch: {
+    rowsPick() { this.fitRows(); },
+    sel() { this.queueFit(); },
+    loaded() { this.queueFit(); }, q() { this.page = 1; }, f: { deep: true, handler() { this.page = 1; } } },
   async mounted() {
     try { this.local = JSON.parse(localStorage.getItem('hh-comm-state') || '{}') || {}; } catch (e) { this.local = {}; }
     try { const s = JSON.parse(sessionStorage.getItem('hushhawk_session') || localStorage.getItem('hushhawk_session') || 'null'); const u = s && (s.user || s); this.me = (u && u.name) || ''; } catch (e) { /* ignore */ }
     fetch('/api/v1/audit/logs?limit=200').then(r => (r.ok ? r.json() : null)).then(j => { this.audits = (j && (j.logs || j.items || j.rows)) || []; }).catch(() => {});
     await Promise.all([this.load(), this.loadShared(), this.loadCalls()]);
     this.stopLive = onLive(() => Promise.all([this.load(), this.loadShared(), this.loadCalls()]));
+    // Rows on Auto: on big screens the list sits beside the conversation, so it shows as many rows as fit
+    // next to it instead of leaving empty space underneath.
+    window.addEventListener('resize', this.queueFit);
+    if (window.ResizeObserver) { this.fitObs = new ResizeObserver(() => this.queueFit()); this.$nextTick(() => { const d = this.$el.querySelector && this.$el.querySelector('.cm-detail'); if (d) this.fitObs.observe(d); }); }
+    this.$nextTick(() => this.queueFit());
   },
-  beforeUnmount() { if (this.stopLive) this.stopLive(); },
+  beforeUnmount() { if (this.stopLive) this.stopLive(); if (this.fitObs) this.fitObs.disconnect(); window.removeEventListener('resize', this.queueFit); },
   methods: {
     dialPhone(phone) { if (phone) dial(phone); },
     go(p) { this.$emit('navigate', p); },
+    queueFit() { clearTimeout(this.fitT); this.fitT = setTimeout(() => this.fitRows(), 150); },
+    setPer(n) { if (n === this.per) return; const first = (this.page - 1) * this.per; this.per = n; this.page = Math.min(Math.floor(first / n) + 1, this.pages); },
+    fitRows() {
+      if (this.rowsPick) return this.setPer(this.rowsPick);
+      const list = this.$el.querySelector && this.$el.querySelector('.cm-list'), det = this.$el.querySelector && this.$el.querySelector('.cm-detail');
+      // Stacked layout (1600px wide or less): the list is above the conversation, so the usual 8 rows.
+      if (!list || !det || window.innerWidth <= 1600 || getComputedStyle(this.$el.querySelector('.cm-main')).gridTemplateColumns.split(' ').length < 2) return this.setPer(8);
+      const row = list.querySelector('tbody tr'); if (!row) return;
+      if (this.pageRows.length < this.per && this.page >= this.pages) return; // the last page is short; leave it
+      const rh = row.offsetHeight || 48, gap = det.offsetHeight - list.offsetHeight;
+      this.setPer(Math.max(8, Math.min(40, this.per + Math.floor(gap / rh))));
+    },
     paused(p) { return !isPathOpen(p); },
     toggleConn() { this.conn = !this.conn; if (this.conn) this.load(); },
     testKey(i) { return /Podio/i.test(i.name) ? 'podio' : /smrtPhone|Webhook/i.test(i.name) ? 'webhooks' : 'carriers'; },
