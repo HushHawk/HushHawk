@@ -7,8 +7,10 @@ import { PodioSyncService } from './podioSyncService.js';
  * builds an automation in Podio that sends them and a real message has arrived.
  */
 export const podioDelivers = () => process.env.PODIO_DELIVERS_MESSAGES === 'true' && podioReady();
-/** Emails go out through Podio's own SEND EMAIL on the person's Lead, unless turned off with PODIO_EMAIL_VIA_LEADS=false. Texts are not sent this way yet. */
+/** Emails go out through Podio's own SEND EMAIL on the person's Lead, unless turned off with PODIO_EMAIL_VIA_LEADS=false. */
 export const podioEmails = () => process.env.PODIO_EMAIL_VIA_LEADS !== 'false' && podioReady();
+/** Texts go out through Podio's own SEND TEXT on the person's Lead (Podio sends them with smrtPhone), unless PODIO_TEXT_VIA_LEADS=false. */
+export const podioTexts = () => process.env.PODIO_TEXT_VIA_LEADS !== 'false' && podioReady();
 const podioReady = () => ['PODIO_CLIENT_ID', 'PODIO_APP_TOKEN', 'PODIO_APP_ID', 'PODIO_FEEDS_APP_ID'].every(name => Boolean(process.env[name]));
 
 /**
@@ -38,7 +40,12 @@ export class DeliveryService {
         const carrier = await CarrierDispatchService.dispatchSms({ to, message });
         if (carrier.success) return carrier;
         const podio = await viaPodio('TEXT', { to, body: message, leadName, propertyAddress });
-        return podio || plain(carrier, 'text message');
+        if (podio) return podio;
+        if (podioTexts()) {
+            try { return await PodioSyncService.textThroughLead({ to, body: message }); }
+            catch (error) { return { success: false, liveCarrier: false, provider: 'podio', status: 'PODIO_REFUSED', error: `Not sent. Podio could not be reached: ${error.message}` }; }
+        }
+        return plain(carrier, 'text message');
     }
 
     static async email({ to, subject, text, leadName = null, propertyAddress = null }) {

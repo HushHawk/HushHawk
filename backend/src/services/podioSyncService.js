@@ -69,9 +69,9 @@ const isInboundMode = fMap => {
 };
 
 /** Podio field ids used to send email from a Lead (Leads app 30087410, Feeds app 30087421). */
-const LEAD_FIELDS = { email: 269571347, contact: 269571376, subject: 278561995, message: 269571372, fromEmail: 277710413, messageActions: 269571373 };
-const LEAD_SEND_EMAIL = 1; // MESSAGE ACTIONS option "SEND EMAIL"
-const FEED_FIELDS = { toEmail: 269571555, subject: 269571556, status: 269571535 };
+const LEAD_FIELDS = { email: 269571347, phone: 269571346, contact: 269571376, subject: 278561995, message: 269571372, fromEmail: 277710413, fromPhone: 277710414, messageActions: 269571373 };
+const LEAD_SEND_EMAIL = 1, LEAD_SEND_TEXT = 2; // MESSAGE ACTIONS options "SEND EMAIL" and "SEND TEXT"
+const FEED_FIELDS = { toEmail: 269571555, subject: 269571556, status: 269571535, toPhone: 269571545, textMessage: 269571546, error: 269571536 };
 
 export class PodioSyncService {
     static LEADS_APP_ID = process.env.PODIO_APP_ID;
@@ -763,13 +763,28 @@ export class PodioSyncService {
      * created with a real phone number gets one), and only with a subject. Called sent only once Podio records the email as Success.
      * Proven by a real test on Dec 22, 2026: it arrived in 13 seconds from "Elite Homes USA" <reply@automation.podio.com>.
      */
-    static async emailThroughLead({ to, subject, body, waitMs = 30000, pollMs = 3000 }) {
-        const email = String(to || '').trim().toLowerCase();
+    static emailThroughLead({ to, subject, body, waitMs, pollMs }) {
+        return this.sendThroughLead({ channel: 'EMAIL', to, subject, body, waitMs, pollMs });
+    }
+
+    /**
+     * Texts go the same way: the message goes on the Lead and SEND TEXT is picked. Podio's "Outbound Text" workflow then posts it to
+     * smrtPhone (the team's phone system) from the team's number and marks the Feed Success when smrtPhone accepted it.
+     */
+    static textThroughLead({ to, body, waitMs, pollMs }) {
+        return this.sendThroughLead({ channel: 'TEXT', to, body, waitMs, pollMs });
+    }
+
+    static async sendThroughLead({ channel, to, subject, body, waitMs = 30000, pollMs = 3000 }) {
+        const isEmail = channel === 'EMAIL', what = isEmail ? 'email' : 'text';
+        const phone10 = v => String(v ?? '').replace(/\D/g, '').slice(-10);
+        const key = isEmail ? String(to || '').trim().toLowerCase() : phone10(to);
+        const same = v => (isEmail ? String(v ?? '').trim().toLowerCase() === key : phone10(v) === key);
         const refuse = (status, error) => ({ success: false, liveCarrier: false, provider: 'podio', status, error });
-        if (!email) return refuse('NO_ADDRESS', 'Not sent. There is no email address.');
+        if (isEmail ? !key : key.length !== 10) return refuse('NO_ADDRESS', `Not sent. There is no ${isEmail ? 'email address' : 'valid phone number'}.`);
         const token = (await PodioService.authenticateApp(this.LEADS_APP_ID, this.APP_TOKEN)).access_token;
-        const podio = async (path, body, method) => {
-            const res = await fetch(`${PodioService.BASE_URL}${path}`, { method: method || (body ? 'POST' : 'GET'), headers: { Authorization: `OAuth2 ${token}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+        const podio = async (path, payload, method) => {
+            const res = await fetch(`${PodioService.BASE_URL}${path}`, { method: method || (payload ? 'POST' : 'GET'), headers: { Authorization: `OAuth2 ${token}`, 'Content-Type': 'application/json' }, body: payload && JSON.stringify(payload) });
             if (!res.ok) throw new Error(`Podio answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
             return res.json();
         };
@@ -783,31 +798,48 @@ export class PodioSyncService {
             }
             this._leadIndex = { items, until: Date.now() + 2 * 60000 };
         }
-        const lead = this._leadIndex.items.find(i => values(i, LEAD_FIELDS.email).some(v => String(v.value).trim().toLowerCase() === email));
-        if (!lead) return refuse('NOT_A_PODIO_LEAD', `Not sent. ${to} is not a Lead in Podio, and Podio sends email only to Leads.`);
+        const lead = this._leadIndex.items.find(i => values(i, isEmail ? LEAD_FIELDS.email : LEAD_FIELDS.phone).some(v => same(v.value)));
+        if (!lead) return refuse('NOT_A_PODIO_LEAD', `Not sent. ${to} is not a Lead in Podio, and Podio sends ${what}s only to Leads.`);
         // One message at a time per Lead, since each one is written into the same Lead fields.
         const previous = this._leadQueue.get(lead.item_id) || Promise.resolve();
         const run = previous.catch(() => {}).then(async () => {
             const fresh = await podio(`/item/${lead.item_id}`);
             if (!values(fresh, LEAD_FIELDS.contact).length) return refuse('NO_PODIO_CONTACT', `Not sent. The Podio Lead for ${to} has no linked Contact. Podio links one when the Lead is created with a real phone number.`);
             const app = await podio(`/app/${this.LEADS_APP_ID}`);
-            const fromOptions = app.fields.find(f => Number(f.field_id) === LEAD_FIELDS.fromEmail)?.config?.settings?.options || [];
-            const from = fromOptions.find(o => o.status !== 'deleted' && o.text.toLowerCase() === String(this.OUTBOUND_EMAIL).toLowerCase()) || fromOptions.find(o => o.status !== 'deleted');
+            const options = id => (app.fields.find(f => Number(f.field_id) === id)?.config?.settings?.options || []).filter(o => o.status !== 'deleted');
+            // Texts must go from the smrtPhone number in Podio's Settings (the Lead's own default number is not a smrtPhone line).
+            let wanted = String(isEmail ? this.OUTBOUND_EMAIL : this.OUTBOUND_PHONE).toLowerCase();
+            if (!isEmail) {
+                const settings = await podio(`/item/app/${this.APPS.SETTINGS.id}/filter/`, { limit: 10 }).catch(() => ({ items: [] }));
+                const smrt = (settings.items || []).flatMap(i => i.fields || []).find(f => f.label === 'smrtPhone Phone #')?.values?.[0]?.value;
+                if (smrt) wanted = String(smrt);
+            }
+            const fromList = options(isEmail ? LEAD_FIELDS.fromEmail : LEAD_FIELDS.fromPhone);
+            const from = fromList.find(o => (isEmail ? o.text.toLowerCase() === wanted : wanted && phone10(o.text) === phone10(wanted))) || fromList[0];
             const title = String(subject || '').trim() || 'Message from Elite Homes USA';
-            const html = String(body || '').split(/\n{2,}/).map(p => `<p>${p.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(/\n/g, '<br>')}</p>`).join('');
+            const text = String(body || '').trim();
+            if (!text) return refuse('NO_MESSAGE', 'Not sent. The message is empty.');
+            const message = isEmail
+                ? text.split(/\n{2,}/).map(p => `<p>${p.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(/\n/g, '<br>')}</p>`).join('')
+                : text;
             const since = Date.now() - 5000;
-            await podio(`/item/${lead.item_id}`, { fields: { [LEAD_FIELDS.subject]: title, [LEAD_FIELDS.message]: html, ...(from ? { [LEAD_FIELDS.fromEmail]: from.id } : {}), [LEAD_FIELDS.messageActions]: LEAD_SEND_EMAIL } }, 'PUT');
+            const fields = isEmail
+                ? { [LEAD_FIELDS.subject]: title, [LEAD_FIELDS.message]: message, ...(from ? { [LEAD_FIELDS.fromEmail]: from.id } : {}), [LEAD_FIELDS.messageActions]: LEAD_SEND_EMAIL }
+                : { [LEAD_FIELDS.message]: message, ...(from ? { [LEAD_FIELDS.fromPhone]: from.id } : {}), [LEAD_FIELDS.messageActions]: LEAD_SEND_TEXT };
+            await podio(`/item/${lead.item_id}`, { fields }, 'PUT');
+            const plainText = v => String(v ?? '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
             for (let waited = 0; waited < waitMs; waited += pollMs) {
                 await new Promise(resolve => setTimeout(resolve, pollMs));
                 const page = await podio(`/item/app/${this.FEEDS_APP_ID}/filter/`, { limit: 10, sort_by: 'created_on', sort_desc: true });
                 const feed = (page.items || []).find(f => new Date(String(f.created_on).replace(' ', 'T') + 'Z').getTime() >= since
-                    && values(f, FEED_FIELDS.toEmail).some(v => String(v.value).trim().toLowerCase() === email)
-                    && values(f, FEED_FIELDS.subject).some(v => String(v.value).replace(/<[^>]+>/g, '').trim() === title));
+                    && values(f, isEmail ? FEED_FIELDS.toEmail : FEED_FIELDS.toPhone).some(v => same(v.value))
+                    && (isEmail ? values(f, FEED_FIELDS.subject).some(v => plainText(v.value) === title)
+                        : values(f, FEED_FIELDS.textMessage).some(v => plainText(v.value) === plainText(text))));
                 const status = feed && values(feed, FEED_FIELDS.status)[0]?.value?.text;
-                if (status === 'Success') return { success: true, liveCarrier: true, provider: 'podio', status: 'SENT_BY_PODIO', itemId: feed.item_id, leadItemId: lead.item_id, notice: 'Sent by Podio from the Lead.' };
-                if (status === 'Error') return refuse('PODIO_ERROR', 'Not sent. Podio tried and reported an error. See the Feed item in Podio.');
+                if (status === 'Success') return { success: true, liveCarrier: true, provider: 'podio', status: 'SENT_BY_PODIO', itemId: feed.item_id, leadItemId: lead.item_id, notice: isEmail ? 'Sent by Podio from the Lead.' : 'Sent by Podio through smrtPhone from the Lead.' };
+                if (status === 'Error') return refuse('PODIO_ERROR', `Not sent. Podio tried and reported an error${values(feed, FEED_FIELDS.error)[0]?.value ? ': ' + plainText(values(feed, FEED_FIELDS.error)[0].value) : ''}.`);
             }
-            return refuse('PODIO_NOT_CONFIRMED', 'Not confirmed. Podio did not record the email as sent within 30 seconds. Check Podio Feeds before sending again.');
+            return refuse('PODIO_NOT_CONFIRMED', `Not confirmed. Podio did not record the ${what} as sent within ${Math.round(waitMs / 1000)} seconds. Check Podio Feeds before sending again.`);
         });
         this._leadQueue.set(lead.item_id, run);
         try { return await run; } finally { if (this._leadQueue.get(lead.item_id) === run) this._leadQueue.delete(lead.item_id); }

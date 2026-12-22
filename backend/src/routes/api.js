@@ -24,7 +24,7 @@ import { DealFunnelService } from '../services/dealFunnelService.js';
 import { LeadDeskService } from '../services/leadDeskService.js';
 import { OutreachActionsService } from '../services/outreachActionsService.js';
 import { PodioSyncService, fetchPodioFile } from '../services/podioSyncService.js';
-import { DeliveryService, podioDelivers, podioEmails } from '../services/deliveryService.js';
+import { DeliveryService, podioDelivers, podioEmails, podioTexts } from '../services/deliveryService.js';
 import { MetaService, META_PLATFORMS } from '../services/metaService.js';
 import { LeadClassifierService } from '../services/leadClassifierService.js';
 import { CountyRollService } from '../services/countyRollService.js';
@@ -6206,8 +6206,8 @@ function integrationStatuses(pgOnline, s3Config) {
             'Private bucket for photos, deeds and documents.', s3Config.bucket ? `s3://${s3Config.bucket}` : null),
         mk('Podio CRM Sync', 'refresh', configured('PODIO_CLIENT_ID', 'PODIO_APP_TOKEN'), 'Credentials configured', 'Credentials missing',
             'Two-way sync plus webhook listener.', publicWebhookUrl('/api/v1/webhooks/podio')),
-        mk('SMS & Voice', 'phone', Boolean(carrier?.sms?.configured) || viaPodio, carrier?.sms?.configured ? 'Twilio (direct)' : 'Via Podio Feeds', 'Not configured',
-            'Outbound texts (Twilio, or Podio Feeds when Twilio is not set). Calls go through smrtPhone.', null),
+        mk('SMS & Voice', 'phone', Boolean(carrier?.sms?.configured) || viaPodio || podioTexts(), carrier?.sms?.configured ? 'Twilio (direct)' : viaPodio ? 'Via Podio Feeds' : 'Via Podio + smrtPhone (Leads only)', 'Not configured',
+            'Outbound texts (Twilio, or Podio\'s own SEND TEXT on the person\'s Lead, sent with smrtPhone). Calls go through smrtPhone.', null),
         mk('Email Delivery', 'mail', Boolean(carrier?.email?.configured) || viaPodio || podioEmails(), carrier?.email?.configured ? (carrier.email.provider || 'Configured') : viaPodio ? 'Via Podio Feeds' : 'Via Podio (Leads only)', 'Not configured',
             'Outbound email (SendGrid or SMTP, or Podio\'s own SEND EMAIL on the person\'s Lead when neither is set).', null),
         mk('smrtPhone Webhook', 'phone', configured('PUBLIC_API_URL', 'WEBHOOK_SECRET'), 'Webhook endpoint ready', 'Set PUBLIC_API_URL and WEBHOOK_SECRET',
@@ -6305,11 +6305,12 @@ const INTEGRATION_TESTS = {
     carriers: {
         name: 'SMS / Email carriers',
         run: async () => {
-            const c = CarrierDispatchService.getCarrierStatus(), podio = podioDelivers(), podioMail = podioEmails();
-            if (!c.sms.configured && !c.email.configured && !podio && !podioMail) throw new Error('No SMS or email carrier is configured, and Podio Feeds is not set up.');
+            const c = CarrierDispatchService.getCarrierStatus(), podio = podioDelivers(), podioMail = podioEmails(), podioText = podioTexts();
+            if (!c.sms.configured && !c.email.configured && !podio && !podioMail && !podioText) throw new Error('No SMS or email carrier is configured, and Podio Feeds is not set up.');
             const via = (direct, provider) => (direct ? provider : podio ? 'via Podio Feeds' : 'not configured');
             const mail = c.email.configured || podio ? via(c.email.configured, c.email.provider) : podioMail ? 'via Podio (Leads only)' : 'not configured';
-            return `SMS: ${via(c.sms.configured, c.sms.provider)}; Email: ${mail}.`;
+            const sms = c.sms.configured || podio ? via(c.sms.configured, c.sms.provider) : podioText ? 'via Podio + smrtPhone (Leads only)' : 'not configured';
+            return `SMS: ${sms}; Email: ${mail}.`;
         }
     },
     ai: {
