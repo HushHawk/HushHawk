@@ -5,9 +5,26 @@
       <div><h1>Communications</h1><p>Every call, email, and text connected to the right contact, property, and deal.</p></div>
       <div class="cm-ch"><span v-for="c in channels" :key="c.name" :class="{ off: !c.on }" :title="c.on ? c.name + ' is connected' : c.name + ' is not connected yet'"><HhIcon :name="c.on ? 'checkCircle' : 'alert'" /> {{ c.name }}</span></div>
       <div class="cx-title-actions">
-        <button class="cx-btn" @click="go('/settings')"><HhIcon name="link" /> Integrations ({{ activeIntegrations }})</button>
-        <button class="cx-btn gold" @click="go('/settings')"><HhIcon name="settings" /> Manage</button>
+        <button class="cx-btn" :class="{ green: conn }" @click="toggleConn"><HhIcon name="link" /> Integrations ({{ activeIntegrations }})</button>
+        <button class="cx-btn gold" @click="toggleConn"><HhIcon name="settings" /> Manage</button>
       </div>
+    </div>
+
+    <!-- Connections for this page, shown here so they work even while Settings is paused for testing. -->
+    <div v-if="conn" class="cx-panel cm-conn">
+      <div class="cx-head"><span class="cx-ico"><HhIcon name="link" /></span><div><h3>Communication Connections</h3><p>What calls, emails and texts go through. Test any of them here.</p></div>
+        <div class="cx-head-right"><button class="cx-btn sm" :disabled="!!testing" @click="testAll"><HhIcon name="refresh" /> Test All</button><button class="cx-btn sm" @click="conn = false"><HhIcon name="x" /></button></div></div>
+      <div class="cm-conn-list">
+        <div v-for="i in commIntegrations" :key="i.name" class="cm-conn-row">
+          <HhIcon :name="i.status === 'active' ? 'checkCircle' : 'alert'" :class="i.status === 'active' ? 'cx-up' : 'cx-gold'" />
+          <div><b>{{ i.name }}</b><small>{{ i.statusText }} · {{ i.description }}</small>
+            <small v-if="i.endpoint" class="cm-conn-url">{{ i.endpoint }} <button class="cx-btn xs" @click="copy(i.endpoint)">Copy</button></small>
+            <small v-if="tests[i.name]" :class="tests[i.name].ok ? 'cx-up' : 'cx-down'">{{ tests[i.name].ok ? '✓ ' : '✗ ' }}{{ tests[i.name].message }}</small></div>
+          <button class="cx-btn sm" :disabled="!!testing" @click="testOne(i)">{{ testing === i.name ? 'Testing…' : 'Test' }}</button>
+        </div>
+        <div v-if="!commIntegrations.length" class="cx-muted">Could not read the connections. Refresh the page and try again.</div>
+      </div>
+      <p class="cx-muted cm-conn-note">Keys and passwords are kept on the server, not in the browser. To change one, tell the HushHawk team.</p>
     </div>
 
     <div class="cm-kpis">
@@ -88,8 +105,8 @@
           <button class="cx-btn sm" :disabled="!sel" title="Hide from the inbox until a date" @click="snooze"><HhIcon name="clock" /> Snooze</button>
           <button class="cx-btn sm green" :disabled="!sel" @click="markComplete"><HhIcon name="check" /> Mark Complete</button>
           <button class="cx-btn sm" :disabled="!sel || busy" @click="createTask('Follow up with ' + (sel && sel.contact))"><HhIcon name="plus" /> Create Task</button>
-          <button class="cx-btn sm" title="Opens a new calendar event for this contact" @click="go(sel ? '/calendar?new=task&title=' + encodeURIComponent('Call ' + (sel.contact || '')) + '&address=' + encodeURIComponent(sel.address || '') : '/calendar')"><HhIcon name="calendar" /> Schedule Call</button>
-          <button class="cx-btn sm" :disabled="!sel" @click="go(sel && sel.address ? '/properties?q=' + encodeURIComponent(sel.address) : '/acquisitions')"><HhIcon name="link" /> Link to Deal</button>
+          <button class="cx-btn sm" :class="{ 'cx-paused': paused('/calendar') }" title="Opens a new calendar event for this contact" @click="go(sel ? '/calendar?new=task&title=' + encodeURIComponent('Call ' + (sel.contact || '')) + '&address=' + encodeURIComponent(sel.address || '') : '/calendar')"><HhIcon name="calendar" /> Schedule Call</button>
+          <button class="cx-btn sm" :class="{ 'cx-paused': paused('/properties') }" :disabled="!sel" @click="go(sel && sel.address ? '/properties?q=' + encodeURIComponent(sel.address) : '/acquisitions')"><HhIcon name="link" /> Link to Deal</button>
         </div>
 
         <div v-if="!sel" class="cx-panel cx-empty">Select a conversation to see the full history.</div>
@@ -106,7 +123,7 @@
             <div class="cm-who-stage">
               <b><HhIcon name="layers" /> Deal stage</b>
               <span v-if="lead(sel)" class="cx-chip green">{{ lead(sel).status || 'New' }}</span>
-              <button v-else class="cx-btn sm" @click="go('/seller-leads')">Not a lead yet</button>
+              <button v-else class="cx-btn sm" :class="{ 'cx-paused': paused('/seller-leads') }" @click="go('/seller-leads')">Not a lead yet</button>
             </div>
           </div>
 
@@ -161,7 +178,8 @@
           <div class="cx-panel cm-audit"><b><HhIcon name="shield" /> Audit History</b>
             <span v-for="(a, i) in convoAudit.slice(0, 3)" :key="i">{{ a.text }} · <em>{{ a.when }}</em></span>
             <span v-if="!convoAudit.length" class="cx-muted">No changes recorded for this conversation yet.</span>
-            <button class="cx-btn sm" @click="go('/settings')">View All <HhIcon name="arrowRight" /></button></div>
+            <template v-if="allAudit"><span v-for="(a, i) in convoAudit.slice(3)" :key="'m' + i">{{ a.text }} · <em>{{ a.when }}</em></span></template>
+            <button v-if="convoAudit.length > 3" class="cx-btn sm" @click="allAudit = !allAudit">{{ allAudit ? 'Show Less' : 'View All (' + convoAudit.length + ')' }} <HhIcon :name="allAudit ? 'chevronUp' : 'arrowRight'" /></button></div>
         </template>
       </div>
     </div>
@@ -173,6 +191,7 @@ import { when } from '@/_front/helpers/when.js';
 import { onLive } from '../live.js';
 import { dial } from '../dial.js';
 import { taskDueDay } from './taskDue.js';
+import { isPathOpen } from '@/_front/components/hushhawkNav.js';
 import CommunicationsView from './CommunicationsView.vue';
 const digits = v => String(v || '').replace(/\D/g, '').slice(-10);
 export default {
@@ -180,7 +199,7 @@ export default {
   components: { CommunicationsView },
   emits: ['navigate'],
   data: () => ({
-    shared: false,
+    shared: false, conn: false, testing: '', tests: {}, allAudit: false,
     threads: [], tasks: [], activeCall: null, phoneStatus: {}, leads: [], settings: null, loaded: false, classic: false, syncing: false, busy: false,
     only: '', q: '', f: { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }, local: {}, me: '', ai: null, aiBusy: false, aiErr: '', audits: [], page: 1, per: 8,
     sel: null, tl: 'all', msgKey: '', draft: '', sending: false, feedback: '', sendErr: false, sendOk: false,
@@ -188,6 +207,8 @@ export default {
   }),
   computed: {
     integrations() { return (this.settings && this.settings.integrations) || []; },
+    // The connections Communications depends on: Podio, email, texts and calls, and the smrtPhone webhook.
+    commIntegrations() { return this.integrations.filter(i => /Podio|SMS|Email|smrtPhone/i.test(i.name)); },
     activeIntegrations() { return this.integrations.filter(i => i.status === 'active').length; },
     channels() { const on = n => this.integrations.some(i => i.name.includes(n) && i.status === 'active'); return [{ name: 'Phone', on: on('smrtPhone') }, { name: 'Email', on: on('Email') }, { name: 'Text', on: on('SMS') }]; },
     // Phone, Email and Text are always offered. Texts that come in through Podio count as Text.
@@ -275,6 +296,19 @@ export default {
   methods: {
     dialPhone(phone) { if (phone) dial(phone); },
     go(p) { this.$emit('navigate', p); },
+    paused(p) { return !isPathOpen(p); },
+    toggleConn() { this.conn = !this.conn; if (this.conn) this.load(); },
+    testKey(i) { return /Podio/i.test(i.name) ? 'podio' : /smrtPhone|Webhook/i.test(i.name) ? 'webhooks' : 'carriers'; },
+    async testOne(i) {
+      this.testing = i.name;
+      try {
+        const r = await fetch('/api/v1/integrations/test/' + this.testKey(i), { method: 'POST' }), j = await r.json().catch(() => ({}));
+        this.tests = { ...this.tests, [i.name]: { ok: Boolean(r.ok && j.ok), message: j.message || j.error || ('HTTP ' + r.status) } };
+      } catch (e) { this.tests = { ...this.tests, [i.name]: { ok: false, message: e.message } }; }
+      this.testing = '';
+    },
+    async testAll() { for (const i of this.commIntegrations) await this.testOne(i); },
+    copy(t) { try { navigator.clipboard.writeText(t); this.feedback = 'Copied.'; } catch (e) { window.prompt('Copy this:', t); } },
     async load() {
       const J = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
       const [c, t, s, l] = await Promise.all([J('/api/v1/communications'), J('/api/v1/tasks'), J('/api/v1/settings'), J('/api/v1/seller-leads')]);
@@ -505,5 +539,10 @@ export default {
 @media (max-width: 1300px) { .cm-kpis { grid-template-columns: repeat(3, 1fr); } .cm-ch { display: none; } }
 @media (max-width: 900px) { .cm-who, .cm-tl-grid, .cm-foot { grid-template-columns: 1fr; } .cm-who-prop, .cm-who-stage { border: 0; padding: 0; } }
 .cm-ai { padding: 10px 12px; } .cm-ai-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .cm-ai-head b { margin-right: auto; color: #0c1a33; } .cm-ai-text { margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: #13213a; white-space: pre-wrap; }
+.cm-conn { margin-top: 10px; } .cm-conn-list { display: grid; gap: 8px; margin-top: 8px; }
+.cm-conn-row { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: start; padding: 10px 12px; border: 1px solid var(--cx-line); border-radius: 8px; }
+.cm-conn-row b { display: block; font-size: 13.5px; } .cm-conn-row small { display: block; color: #8fa3c2; font-size: 12px; margin-top: 2px; word-break: break-word; }
+.cm-conn-row small.cx-up { color: #2fbf71; } .cm-conn-row small.cx-down { color: #ef6a6a; } .cm-conn-url { font-family: ui-monospace, monospace; }
+.cx-btn.xs { padding: 1px 7px; font-size: 11px; min-height: 0; } .cm-conn-note { margin: 10px 2px 0; font-size: 12px; }
 .cm-audit { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; font-size: 12.5px; } .cm-audit em { color: #8fa3c2; font-style: normal; } .cm-audit .cx-btn { margin-left: auto; }
 </style>

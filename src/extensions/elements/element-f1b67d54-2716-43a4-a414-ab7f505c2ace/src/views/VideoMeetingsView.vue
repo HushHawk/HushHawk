@@ -22,7 +22,7 @@
 
     <div class="vm-tabs">
       <button v-for="t in tabs" :key="t" :class="{ on: tab === t }" @click="tab = t">{{ t }}</button>
-      <button class="vm-sync" title="Connect Google or Outlook on the Calendar page" @click="go('/calendar')"><HhIcon name="calendar" /> Calendar Sync (Optional) <HhIcon name="arrowRight" /></button>
+      <button class="vm-sync" :class="{ 'cx-paused': paused('/calendar') }" title="Connect Zoho, Google or Outlook on the Calendar page" @click="go('/calendar')"><HhIcon name="calendar" /> Calendar Sync (Optional) <HhIcon name="arrowRight" /></button>
     </div>
 
     <div class="cx-row vm-main">
@@ -121,7 +121,7 @@
         <div class="cx-head"><span class="cx-ico"><HhIcon name="star" /></span><div><h3>Action Items</h3></div></div>
         <ul v-if="actions.length" class="cx-list vm-history"><li v-for="(a, i) in actions" :key="'ai' + i"><HhIcon name="dot" class="cx-gold" /><span>{{ a }}</span></li></ul>
         <div v-else class="cx-empty">No action items yet.</div>
-        <button class="cx-btn gold block" style="margin-top:10px" :disabled="zbusy" @click="actions.length ? createTasks() : go('/tasks')"><HhIcon name="check" /> {{ actions.length ? 'Create ' + actions.length + ' Tasks from Meeting' : 'Open Tasks' }}</button>
+        <button class="cx-btn gold block" :class="{ 'cx-paused': !actions.length && paused('/tasks') }" style="margin-top:10px" :disabled="zbusy" @click="actions.length ? createTasks() : go('/tasks')"><HhIcon name="check" /> {{ actions.length ? 'Create ' + actions.length + ' Tasks from Meeting' : 'Open Tasks' }}</button>
         <p v-if="znote" class="vm-note">{{ znote }}</p>
       </div>
     </div>
@@ -137,6 +137,7 @@ import { loadCaps } from './integrationCaps.js';
 import { apiSend } from '@/_front/helpers/apiSend.js';
 import EventForm from './EventForm.vue';
 import { sentLine } from './appointments.js';
+import { isPathOpen } from '@/_front/components/hushhawkNav.js';
 export default {
   name: 'VideoMeetingsView',
   components: { EventForm },
@@ -191,7 +192,12 @@ export default {
       this.dev = { cam: 'Checking…', mic: 'Checking…' };
       this.dev = { cam: await test({ video: true }), mic: await test({ audio: true }) };
     },
-    go(path, e) { if (e) e.preventDefault(); if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
+    paused(p) { return !isPathOpen(p); },
+    go(path, e) {
+      if (e) e.preventDefault();
+      if (!isPathOpen(path)) { if (window.showHushHawkToast) window.showHushHawkToast('Paused while we test', 'Only Contacts, Communications and Video Meetings are open right now.', 'info'); return; }
+      if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path;
+    },
     open(url) { if (url && /^https?:\/\//.test(url)) window.open(url, '_blank', 'noopener'); },
     startNow() {
       const id = Array.from(crypto.getRandomValues(new Uint8Array(6))).map(b => b.toString(16).padStart(2, '0')).join('');

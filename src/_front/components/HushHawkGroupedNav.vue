@@ -77,6 +77,8 @@ export default {
   opacity: .35 !important; cursor: not-allowed !important; background: transparent !important; color: var(--hh-nav-text, #f4f6fb) !important;
 }
 .sidebar nav.hh-groups .hh-group.locked .hh-group-label { opacity: .45; }
+/* Buttons inside the open pages that lead to a paused page: they show the "Paused while we test" notice when clicked. */
+html .cx-paused, html .cx-btn.cx-paused, html li.cx-paused { opacity: .45 !important; cursor: not-allowed !important; filter: grayscale(.6); }
 </style>
 
 <style>
