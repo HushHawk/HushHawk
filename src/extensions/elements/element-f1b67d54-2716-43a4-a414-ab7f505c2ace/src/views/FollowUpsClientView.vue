@@ -184,7 +184,7 @@ export default {
     convo() { return this.history.filter(h => TALK.includes(h.label)); },
     timeline() {
       const out = [];
-      this.history.forEach(h => out.push({ title: h.label + (h.out ? (h.label === 'Call' ? ' made' : h.label === 'Note' ? '' : ' sent') : ' received'), text: h.text.slice(0, 160), at: h.at, icon: h.label === 'Email' ? 'mail' : h.label === 'Call' ? 'phone' : h.out ? 'send' : 'inbox', cls: h.out ? 'b' : 'g' }));
+      this.history.forEach(h => out.push({ title: h.label + (h.out ? (h.label === 'Call' ? ' made' : h.label === 'Note' ? '' : /^(Not sent|Error)\b/.test(h.text) ? ' failed' : ' sent') : ' received'), text: h.text.slice(0, 160), at: h.at, icon: h.label === 'Email' ? 'mail' : h.label === 'Call' ? 'phone' : h.out ? 'send' : 'inbox', cls: h.out ? 'b' : 'g' }));
       if (this.sel && this.sel.created) out.push({ title: this.sel.kindLabel + ' created', at: this.sel.created, icon: 'plus', cls: 'n' });
       return out.sort((a, b) => new Date(b.at) - new Date(a.at));
     },
