@@ -108,6 +108,9 @@ html .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold .sidebar.sidebar n
   html body .partner-messenger-container .partner-launcher-btn {
     width: 48px !important; height: 48px !important; padding: 0 !important; justify-content: center !important; gap: 0 !important; right: 72px !important; bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
   }
+  /* Fully rounded with a border on every side: the wide-screen edge-tab look (flat right side, no right border) looks cut off here. */
+  html body .hawk-copilot-container .hawk-launcher-btn { border-radius: 14px !important; border-right: 1.5px solid rgb(212, 175, 55) !important; }
+  html body .partner-messenger-container .partner-launcher-btn { border-radius: 14px !important; border-right: 1px solid rgba(212, 175, 55, .45) !important; }
   html body .partner-messenger-container .launcher-text-wrap { position: absolute; top: -6px; right: -4px; }
   html body .partner-messenger-container :is(.launcher-sub, .launcher-title > span:first-child) { display: none !important; }
   html body .partner-messenger-container .launcher-avatars-cluster { width: 26px !important; height: 26px !important; }
