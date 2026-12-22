@@ -1,22 +1,25 @@
 <template>
   <nav class="hh-groups" aria-label="HushHawk navigation">
-    <div v-for="group in visibleGroups" :key="group.label" class="hh-group">
+    <div v-for="group in visibleGroups" :key="group.label" class="hh-group" :class="{ locked: !group.items.some(isOpen) }">
       <div class="hh-group-label">{{ group.label }}</div>
       <a
         v-for="item in group.items"
         :key="item.path"
         :href="item.path"
         class="hh-item"
-        :class="{ active: isActive(item), small: item.small }"
+        :class="{ active: isActive(item), small: item.small, locked: !isOpen(item) }"
         :aria-current="isActive(item) ? 'page' : undefined"
-        @click="$emit('navigate', item.path, $event)"
+        :aria-disabled="isOpen(item) ? undefined : 'true'"
+        :tabindex="isOpen(item) ? undefined : -1"
+        :title="isOpen(item) ? undefined : 'Paused while the team tests Communications'"
+        @click="isOpen(item) ? $emit('navigate', item.path, $event) : $event.preventDefault()"
       >{{ item.name }}</a>
     </div>
   </nav>
 </template>
 
 <script>
-import { NAV_GROUPS, normalizePath } from './hushhawkNav.js';
+import { NAV_GROUPS, normalizePath, isPathOpen } from './hushhawkNav.js';
 
 export default {
   name: 'HushHawkGroupedNav',
@@ -38,6 +41,7 @@ export default {
     }
   },
   methods: {
+    isOpen(item) { return isPathOpen(item.path); },
     isActive(item) { return this.current === item.path || this.current.startsWith(item.path + '/'); }
   }
 };
@@ -67,6 +71,12 @@ export default {
   border: 0 !important; box-shadow: 0 0 12px rgba(241, 199, 91, .35) !important; padding: 4px 12px !important;
 }
 :root:not(.ww-app-theme-dark) .sidebar nav.hh-groups .hh-group-label { color: #2f78b6; }
+/* Pages paused while the team tests one area at a time (see OPEN_PATHS in hushhawkNav.js). */
+.sidebar nav.hh-groups a.hh-item.locked, .hushhawk-gold .sidebar nav.hh-groups a.hh-item.locked,
+.sidebar nav.hh-groups a.hh-item.locked:hover, .hushhawk-gold .sidebar nav.hh-groups a.hh-item.locked:hover {
+  opacity: .35 !important; cursor: not-allowed !important; background: transparent !important; color: var(--hh-nav-text, #f4f6fb) !important;
+}
+.sidebar nav.hh-groups .hh-group.locked .hh-group-label { opacity: .45; }
 </style>
 
 <style>

@@ -13,6 +13,7 @@ import { getRuntimeEnvironment } from '@/helpers/frontEnv.js';
 import { useBackAuthStore } from '@/pinia/backAuth.js';
 /* wwFront:start */
 import { isStaticRenderingActive } from '@/_front/rendering/staticRenderingContext';
+import { isPathOpen, TESTING_HOME } from '@/_front/components/hushhawkNav.js';
 /* wwFront:end */
 
 /**
@@ -297,6 +298,8 @@ export function createFrontRouter({ serverRendering = false } = {}) {
     let isFirstNavigation = true;
     frontRouter.beforeEach(async (to, from) => {
         if (to.name === from.name) return;
+        // Pages paused while the team tests one area at a time (OPEN_PATHS in hushhawkNav.js) go to Communications.
+        if (!serverRendering && !isStaticRenderingActive() && !isPathOpen(to.path)) return { path: TESTING_HOME, replace: true };
         if (!isFirstNavigation && !serverRendering) await onPageUnload();
         isFirstNavigation = false;
         wwLib.globalVariables._navigationId++;
