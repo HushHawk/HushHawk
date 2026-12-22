@@ -21,7 +21,7 @@
       <div class="cx-panel dc-library">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="folderOpen" /></span><div><h3>Document Library</h3></div></div>
         <ul class="dc-folders">
-          <li v-for="f in folders" :key="f.key" :class="{ on: folder === f.key }" @click="folder = f.key">
+          <li v-for="f in folders" :key="f.key" :class="{ on: folder === f.key }" @click="folder = f.key; if (f.key === 'contract') $el.querySelector?.('.dc-templates')?.scrollIntoView({ behavior: 'smooth', block: 'start' })">
             <span><HhIcon :name="f.icon" /></span><b>{{ f.name }}</b><em>{{ f.count }}</em>
           </li>
         </ul>
@@ -188,7 +188,8 @@ export default {
         { key: 'property', name: 'Property Files', icon: 'folder', count: this.files.filter(f => f.linked_property_id).length },
         { key: 'company', name: 'Company Files (LLC)', icon: 'folder', count: c(['company', 'llc']) },
         { key: 'signed', name: 'Signed Contracts', icon: 'pen', count: this.files.filter(f => /signed/i.test(f.tag || '')).length },
-        { key: 'contract', name: 'Contract Templates', icon: 'file', count: c(['contract']) },
+        // The built-in templates count too, so this matches the Templates number at the top.
+        { key: 'contract', name: 'Contract Templates', icon: 'file', count: this.templates.filter(t => t.ready).length + c(['contract']) },
         { key: 'disclosure', name: 'Disclosure Forms', icon: 'receipt', count: c(['disclosure']) },
         { key: 'lender', name: 'Lender Packages', icon: 'folder', count: c(['lender']) },
         { key: 'buyer', name: 'Buyer Packages', icon: 'folder', count: c(['buyer']) },
