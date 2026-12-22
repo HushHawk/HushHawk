@@ -54,6 +54,7 @@
                 <img v-if="photoUrls[photoIndex] && !badPhoto[photoIndex]" :src="photoUrls[photoIndex]" alt="Property photo" @error="photoFailed(photoIndex)" />
                 <div v-else class="pc-photo-empty"><span><HhIcon name="home" /></span><small>{{ photoMessage }}</small></div>
                 <span class="pc-photo-count">{{ photos.length ? photoIndex + 1 : 0 }} / {{ photos.length }}</span>
+                <button v-if="photos[photoIndex]" class="pc-photo-del" title="Delete this photo" aria-label="Delete this photo" @click.stop="deletePhoto(photoIndex)"><HhIcon name="trash" :size="14" /></button>
                 <button v-if="photos.length > 1" class="pc-photo-next" @click="nextPhoto"><HhIcon name="arrowRight" /></button>
               </div>
               <div class="pc-thumbs">
@@ -129,6 +130,7 @@
                 <img v-if="photoUrls[i] && !badPhoto[i]" :src="photoUrls[i]" alt="" @error="photoFailed(i)" />
                 <small v-else>{{ badPhoto[i] ? 'Could not load' : 'Loading…' }}</small>
                 <em>{{ ph.tag || ph.filename || 'Photo' }}</em>
+                <button class="pc-photo-del" title="Delete this photo" aria-label="Delete this photo" @click.stop="deletePhoto(i)"><HhIcon name="trash" :size="13" /></button>
               </span>
             </div>
             <div v-else class="cx-empty">No photos yet. Use Add Photos to upload them here.</div>
@@ -545,6 +547,15 @@ export default {
       if (failed.length) window.alert(`${failed.length} of ${files.length} photos were not uploaded.\n\n${failed.join('\n')}`);
       this.select(p);
     },
+    async deletePhoto(i) {
+      const p = this.sel, ph = this.photos[i]; if (!p || !ph) return;
+      if (!window.confirm(`Delete this photo${ph.tag ? ' (' + ph.tag + ')' : ''} from ${p.address_line1 || 'this property'}? This cannot be undone.`)) return;
+      try {
+        await apiSend(`/api/v1/properties/${p.property_id}/photos/${ph.id}`, 'DELETE');
+        if (window.showHushHawkToast) window.showHushHawkToast('Photo deleted', 'The photo was removed from this property.', 'success');
+        this.photoIndex = 0; this.select(p);
+      } catch (e) { window.alert('The photo was not deleted: ' + e.message); }
+    },
     goVault() { this.go('/vault'); },
     saveNote() { try { localStorage.setItem('hh_note_' + this.sel.property_id, this.noteDraft); if (window.showHushHawkToast) window.showHushHawkToast('Note saved', 'Saved on this device.', 'success'); } catch (e) { /* ignore */ } }
   }
@@ -584,6 +595,7 @@ export default {
 .pc-photo-main { position: relative; height: 200px; border-radius: 8px; overflow: hidden; background: #0d2342; }
 .pc-photo-main img { width: 100%; height: 100%; object-fit: cover; }
 .pc-photo-empty { height: 100%; display: grid; place-items: center; align-content: center; color: #9fb2cf; } .pc-photo-empty span { font-size: 40px; }
+.pc-photo-del { position: absolute; right: 8px; top: 8px; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: rgba(0, 0, 0, .6); color: #fff; cursor: pointer; } .pc-photo-del:hover { background: #b42318; }
 .pc-photo-count { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; border-radius: 6px; background: rgba(0, 0, 0, .6); color: #fff; font-size: 12px; }
 .pc-photo-next { position: absolute; right: 8px; bottom: 8px; width: 30px; height: 30px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .6); color: #fff; cursor: pointer; }
 .pc-thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
