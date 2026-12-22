@@ -53,8 +53,8 @@
             <a class="cx-btn gold" :class="{ dis: !sel.email }" :href="sel.email ? 'mailto:' + sel.email : undefined"><HhIcon name="mail" /> Email</a>
           </div>
           <ul class="ct-links">
-            <li @click="go('/properties')"><HhIcon name="home" /> Linked Properties <b>{{ sel.property ? 1 : 0 }}</b><HhIcon name="chevronRight" /></li>
-            <li @click="go('/contracts')"><HhIcon name="file" /> Transactions <b>{{ deals.length }}</b><HhIcon name="chevronRight" /></li>
+            <li :class="{ 'cx-paused': paused('/properties') }" @click="go('/properties')"><HhIcon name="home" /> Linked Properties <b>{{ sel.property ? 1 : 0 }}</b><HhIcon name="chevronRight" /></li>
+            <li :class="{ 'cx-paused': paused('/contracts') }" @click="go('/contracts')"><HhIcon name="file" /> Transactions <b>{{ deals.length }}</b><HhIcon name="chevronRight" /></li>
             <li @click="go('/communications')"><HhIcon name="calendar" /> Activity History <b>{{ threadCount }}</b><HhIcon name="chevronRight" /></li>
             <li><HhIcon name="tag" /> Tags / Lists <span class="ct-tags"><em v-for="t in (sel.tags || []).slice(0, 3)" :key="t">{{ t }}</em></span></li>
           </ul>
@@ -66,10 +66,10 @@
 
     <p v-if="notice" class="ct-notice">{{ notice }}</p>
     <div class="cx-panel ct-actions">
-      <button class="cx-btn gold" @click="go('/direct-mail')"><HhIcon name="mail" /> Send Letter</button>
-      <button class="cx-btn" @click="go('/marketing')"><HhIcon name="megaphone" /> Add to Marketing</button>
+      <button class="cx-btn gold" :class="{ 'cx-paused': paused('/direct-mail') }" @click="go('/direct-mail')"><HhIcon name="mail" /> Send Letter</button>
+      <button class="cx-btn" :class="{ 'cx-paused': paused('/marketing') }" @click="go('/marketing')"><HhIcon name="megaphone" /> Add to Marketing</button>
       <button class="cx-btn" :disabled="!sel || busy" @click="createTask"><HhIcon name="checkSquare" /> Create Task</button>
-      <button class="cx-btn" title="Opens a new calendar appointment with this contact" @click="go(sel ? '/calendar?new=appt&title=' + encodeURIComponent('Meet ' + (sel.name || '')) + '&address=' + encodeURIComponent(sel.property || '') + '&notes=' + encodeURIComponent(sel.phone ? 'Phone: ' + sel.phone : '') : '/calendar')"><HhIcon name="calendar" /> Schedule</button>
+      <button class="cx-btn" :class="{ 'cx-paused': paused('/calendar') }" title="Opens a new calendar appointment with this contact" @click="go(sel ? '/calendar?new=appt&title=' + encodeURIComponent('Meet ' + (sel.name || '')) + '&address=' + encodeURIComponent(sel.property || '') + '&notes=' + encodeURIComponent(sel.phone ? 'Phone: ' + sel.phone : '') : '/calendar')"><HhIcon name="calendar" /> Schedule</button>
     </div>
   </div>
 </template>
@@ -77,6 +77,7 @@
 <script>
 import { onLive } from '../live.js';
 import { dial } from '../dial.js';
+import { isPathOpen } from '@/_front/components/hushhawkNav.js';
 const CATS = [
   { key: 'all', label: 'All Contacts', short: 'All', icon: 'users', test: (c, q) => Boolean(q) || !c.automated },
   { key: 'owner', label: 'Owners / Sellers', short: 'Seller', icon: 'home', test: c => !c.automated && /seller|owner/i.test(c.type) },
@@ -119,6 +120,7 @@ export default {
     },
     syncDeals() { const n = (this.sel && this.sel.name || '').toLowerCase(); this.deals = n ? (this.allDeals || []).filter(x => [x.seller, x.buyer].some(v => (v || '').toLowerCase() === n)) : []; },
     go(p) { this.$emit('navigate', p); },
+    paused(p) { return !isPathOpen(p); },
     catOf(c) { return CATS.slice(1).find(x => x.test(c)) || { label: c.type || 'Contact', short: c.type || 'Contact', icon: 'user' }; },
     initials(n) { return String(n || '?').split(/[\s@._-]+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase(); },
     avClass(c) { return /buyer/i.test(c.type) ? 'navy' : 'gold'; },
