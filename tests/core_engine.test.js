@@ -1950,7 +1950,7 @@ test('SignNow sends a contract with the API key, tracks who signed, and older Dr
             const u = String(url); calls.push({ u, method: init.method || 'GET', auth: init.headers?.Authorization, body: init.body });
             if (u === 'https://api.signnow.com/user') return reply({ primary_email: 'title@oakberry1.example' });
             if (u === 'https://api.signnow.com/document' && init.method === 'POST') return reply({ id: 'doc123' });
-            if (u === 'https://api.signnow.com/document/doc123/invite') return reply({ result: 'success', id: 'inv1' });
+            if (u === 'https://api.signnow.com/document/doc123/invite') return JSON.parse(init.body).subject ? reply({ errors: [{ code: 65582, message: 'Upgrade your subscription plan to personalize invite subject and message.' }] }, 400) : reply({ result: 'success', id: 'inv1' });
             if (u === 'https://api.signnow.com/document/doc123') return reply({ id: 'doc123', document_name: 'Contract', signatures, fields: [], field_invites: [] });
             if (u === 'https://api.signnow.com/document/doc123/download?type=collapsed') return reply(new Uint8Array([37, 80, 68, 70]), 200, 'application/pdf');
             if (u.startsWith('https://api.hellosign.com/v3/signature_request/ds9')) return reply({ signature_request: { signature_request_id: 'ds9', is_complete: false, signatures: [] } });
@@ -1962,7 +1962,9 @@ test('SignNow sends a contract with the API key, tracks who signed, and older Dr
         const sent = await hub.ESign.send({ title: 'Contract – 1 Main St', subject: 'Please sign', message: 'Thanks', signers, files: [{ name: 'c.pdf', contentType: 'application/pdf', base64: Buffer.from('%PDF').toString('base64') }] });
         assert.deepEqual([sent.provider, sent.requestId, sent.complete, sent.signers.map(s => s.status)], ['signnow', 'doc123', false, ['awaiting_signature', 'awaiting_signature']]);
         const invites = calls.filter(c => c.u.endsWith('/invite'));
-        assert.deepEqual(invites.map(c => JSON.parse(c.body)).map(b => [b.to, b.from]), [['seller1@example.test', 'title@oakberry1.example'], ['buyer2@example.test', 'title@oakberry1.example']], 'one free-form invite per signer, from the account email');
+        const accepted = invites.map(c => JSON.parse(c.body)).filter(b => !b.subject);
+        assert.deepEqual(accepted.map(b => [b.to, b.from]), [['seller1@example.test', 'title@oakberry1.example'], ['buyer2@example.test', 'title@oakberry1.example']], 'one free-form invite per signer, from the account email; a plan without custom text gets the plain invite');
+        assert.equal(invites.length, 4, 'each signer: first with the subject, then without it');
         assert.ok(calls.every(c => !c.u.includes('signnow') || c.auth === 'Bearer sn-test-key'), 'the API key is the Bearer token; no password anywhere');
         await assert.rejects(hub.ESign.send({ signers, files: [{ base64: 'AA==' }, { base64: 'AA==' }] }), /one document/);
 
