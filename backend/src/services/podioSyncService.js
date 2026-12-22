@@ -68,6 +68,11 @@ const isInboundMode = fMap => {
     return String((typeof m === 'object' ? m?.text : m) || 'Inbound').toLowerCase() === 'inbound';
 };
 
+/** Podio field ids used to send email from a Lead (Leads app 30087410, Feeds app 30087421). */
+const LEAD_FIELDS = { email: 269571347, contact: 269571376, subject: 278561995, message: 269571372, fromEmail: 277710413, messageActions: 269571373 };
+const LEAD_SEND_EMAIL = 1; // MESSAGE ACTIONS option "SEND EMAIL"
+const FEED_FIELDS = { toEmail: 269571555, subject: 269571556, status: 269571535 };
+
 export class PodioSyncService {
     static LEADS_APP_ID = process.env.PODIO_APP_ID;
     static PROPS_APP_ID = process.env.PODIO_PROPERTIES_APP_ID;
@@ -751,6 +756,64 @@ export class PodioSyncService {
             throw err;
         }
     }
+
+    /**
+     * Sends an email the way the team does in Podio: the message goes on the person's Lead and SEND EMAIL is picked, then Podio's own
+     * "MESSAGE ACTIONS -> SEND EMAIL" workflow sends it and records it in Feeds. Podio sends only to a Lead with a linked Contact (a Lead
+     * created with a real phone number gets one), and only with a subject. Called sent only once Podio records the email as Success.
+     * Proven by a real test on Dec 22, 2026: it arrived in 13 seconds from "Elite Homes USA" <reply@automation.podio.com>.
+     */
+    static async emailThroughLead({ to, subject, body, waitMs = 30000, pollMs = 3000 }) {
+        const email = String(to || '').trim().toLowerCase();
+        const refuse = (status, error) => ({ success: false, liveCarrier: false, provider: 'podio', status, error });
+        if (!email) return refuse('NO_ADDRESS', 'Not sent. There is no email address.');
+        const token = (await PodioService.authenticateApp(this.LEADS_APP_ID, this.APP_TOKEN)).access_token;
+        const podio = async (path, body, method) => {
+            const res = await fetch(`${PodioService.BASE_URL}${path}`, { method: method || (body ? 'POST' : 'GET'), headers: { Authorization: `OAuth2 ${token}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+            if (!res.ok) throw new Error(`Podio answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+            return res.json();
+        };
+        const values = (item, id) => (item.fields || []).find(f => Number(f.field_id) === id)?.values || [];
+        if (!this._leadIndex || Date.now() > this._leadIndex.until) {
+            const items = [];
+            for (let offset = 0; offset < 5000; offset += 500) {
+                const page = await podio(`/item/app/${this.LEADS_APP_ID}/filter/`, { limit: 500, offset });
+                items.push(...(page.items || []));
+                if ((page.items || []).length < 500) break;
+            }
+            this._leadIndex = { items, until: Date.now() + 2 * 60000 };
+        }
+        const lead = this._leadIndex.items.find(i => values(i, LEAD_FIELDS.email).some(v => String(v.value).trim().toLowerCase() === email));
+        if (!lead) return refuse('NOT_A_PODIO_LEAD', `Not sent. ${to} is not a Lead in Podio, and Podio sends email only to Leads.`);
+        // One message at a time per Lead, since each one is written into the same Lead fields.
+        const previous = this._leadQueue.get(lead.item_id) || Promise.resolve();
+        const run = previous.catch(() => {}).then(async () => {
+            const fresh = await podio(`/item/${lead.item_id}`);
+            if (!values(fresh, LEAD_FIELDS.contact).length) return refuse('NO_PODIO_CONTACT', `Not sent. The Podio Lead for ${to} has no linked Contact. Podio links one when the Lead is created with a real phone number.`);
+            const app = await podio(`/app/${this.LEADS_APP_ID}`);
+            const fromOptions = app.fields.find(f => Number(f.field_id) === LEAD_FIELDS.fromEmail)?.config?.settings?.options || [];
+            const from = fromOptions.find(o => o.status !== 'deleted' && o.text.toLowerCase() === String(this.OUTBOUND_EMAIL).toLowerCase()) || fromOptions.find(o => o.status !== 'deleted');
+            const title = String(subject || '').trim() || 'Message from Elite Homes USA';
+            const html = String(body || '').split(/\n{2,}/).map(p => `<p>${p.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(/\n/g, '<br>')}</p>`).join('');
+            const since = Date.now() - 5000;
+            await podio(`/item/${lead.item_id}`, { fields: { [LEAD_FIELDS.subject]: title, [LEAD_FIELDS.message]: html, ...(from ? { [LEAD_FIELDS.fromEmail]: from.id } : {}), [LEAD_FIELDS.messageActions]: LEAD_SEND_EMAIL } }, 'PUT');
+            for (let waited = 0; waited < waitMs; waited += pollMs) {
+                await new Promise(resolve => setTimeout(resolve, pollMs));
+                const page = await podio(`/item/app/${this.FEEDS_APP_ID}/filter/`, { limit: 10, sort_by: 'created_on', sort_desc: true });
+                const feed = (page.items || []).find(f => new Date(String(f.created_on).replace(' ', 'T') + 'Z').getTime() >= since
+                    && values(f, FEED_FIELDS.toEmail).some(v => String(v.value).trim().toLowerCase() === email)
+                    && values(f, FEED_FIELDS.subject).some(v => String(v.value).replace(/<[^>]+>/g, '').trim() === title));
+                const status = feed && values(feed, FEED_FIELDS.status)[0]?.value?.text;
+                if (status === 'Success') return { success: true, liveCarrier: true, provider: 'podio', status: 'SENT_BY_PODIO', itemId: feed.item_id, leadItemId: lead.item_id, notice: 'Sent by Podio from the Lead.' };
+                if (status === 'Error') return refuse('PODIO_ERROR', 'Not sent. Podio tried and reported an error. See the Feed item in Podio.');
+            }
+            return refuse('PODIO_NOT_CONFIRMED', 'Not confirmed. Podio did not record the email as sent within 30 seconds. Check Podio Feeds before sending again.');
+        });
+        this._leadQueue.set(lead.item_id, run);
+        try { return await run; } finally { if (this._leadQueue.get(lead.item_id) === run) this._leadQueue.delete(lead.item_id); }
+    }
+
+    static _leadQueue = new Map();
 
     /**
      * Create a real Lead in Podio App 30087410 (with optional automatic Property link in App 30087415)

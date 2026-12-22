@@ -7,6 +7,8 @@ import { PodioSyncService } from './podioSyncService.js';
  * builds an automation in Podio that sends them and a real message has arrived.
  */
 export const podioDelivers = () => process.env.PODIO_DELIVERS_MESSAGES === 'true' && podioReady();
+/** Emails go out through Podio's own SEND EMAIL on the person's Lead, unless turned off with PODIO_EMAIL_VIA_LEADS=false. Texts are not sent this way yet. */
+export const podioEmails = () => process.env.PODIO_EMAIL_VIA_LEADS !== 'false' && podioReady();
 const podioReady = () => ['PODIO_CLIENT_ID', 'PODIO_APP_TOKEN', 'PODIO_APP_ID', 'PODIO_FEEDS_APP_ID'].every(name => Boolean(process.env[name]));
 
 /**
@@ -43,6 +45,11 @@ export class DeliveryService {
         const carrier = await CarrierDispatchService.dispatchEmail({ to, subject, text });
         if (carrier.success) return carrier;
         const podio = await viaPodio('EMAIL', { to, subject, body: text, leadName, propertyAddress });
-        return podio || plain(carrier, 'email');
+        if (podio) return podio;
+        if (podioEmails()) {
+            try { return await PodioSyncService.emailThroughLead({ to, subject, body: text }); }
+            catch (error) { return { success: false, liveCarrier: false, provider: 'podio', status: 'PODIO_REFUSED', error: `Not sent. Podio could not be reached: ${error.message}` }; }
+        }
+        return plain(carrier, 'email');
     }
 }

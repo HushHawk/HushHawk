@@ -238,13 +238,24 @@ test('texts and emails hand off to Podio Feeds when no carrier is configured, an
     const { DeliveryService } = await import('../backend/src/services/deliveryService.js');
     const { PodioSyncService } = await import('../backend/src/services/podioSyncService.js');
     const saved = {};
-    const keys = ['PODIO_CLIENT_ID', 'PODIO_APP_TOKEN', 'PODIO_APP_ID', 'PODIO_FEEDS_APP_ID', 'PODIO_DELIVERS_MESSAGES'];
+    const keys = ['PODIO_CLIENT_ID', 'PODIO_APP_TOKEN', 'PODIO_APP_ID', 'PODIO_FEEDS_APP_ID', 'PODIO_DELIVERS_MESSAGES', 'PODIO_EMAIL_VIA_LEADS'];
     keys.forEach(k => { saved[k] = process.env[k]; delete process.env[k]; });
-    const original = PodioSyncService.sendOutboundCommunication;
+    const original = PodioSyncService.sendOutboundCommunication, originalLead = PodioSyncService.emailThroughLead;
     try {
         const none = await DeliveryService.text({ to: '+15555550100', message: 'hi' });
         assert.equal(none.success, false);
         keys.forEach(k => { process.env[k] = 'x'; });
+        delete process.env.PODIO_DELIVERS_MESSAGES;
+        // By default an email goes out through Podio's SEND EMAIL on the person's Lead; a text is not sent that way.
+        const leadCalls = [];
+        PodioSyncService.emailThroughLead = async args => { leadCalls.push(args); return { success: true, provider: 'podio', status: 'SENT_BY_PODIO', itemId: 77 }; };
+        const viaLead = await DeliveryService.email({ to: 'a@example.com', subject: 's', text: 'b' });
+        assert.deepEqual([viaLead.success, viaLead.status, leadCalls[0]], [true, 'SENT_BY_PODIO', { to: 'a@example.com', subject: 's', body: 'b' }]);
+        assert.equal((await DeliveryService.text({ to: '+15555550100', message: 'hi' })).success, false);
+        PodioSyncService.emailThroughLead = async () => { throw new Error('down'); };
+        const down = await DeliveryService.email({ to: 'a@example.com', subject: 's', text: 'b' });
+        assert.deepEqual([down.success, down.status], [false, 'PODIO_REFUSED']);
+        process.env.PODIO_EMAIL_VIA_LEADS = 'false';
         const logOnly = await DeliveryService.email({ to: 'a@example.com', subject: 's', text: 'b' });
         assert.deepEqual([logOnly.success, logOnly.error], [false, 'Not sent. No email service is connected to HushHawk yet.'], 'Podio only records messages, so nothing is called sent');
         process.env.PODIO_DELIVERS_MESSAGES = 'true';
@@ -260,8 +271,47 @@ test('texts and emails hand off to Podio Feeds when no carrier is configured, an
         const refused = await DeliveryService.text({ to: '+15555550100', message: 'hi' });
         assert.deepEqual([refused.success, refused.status], [false, 'PODIO_REFUSED']);
     } finally {
-        PodioSyncService.sendOutboundCommunication = original;
+        PodioSyncService.sendOutboundCommunication = original; PodioSyncService.emailThroughLead = originalLead;
         keys.forEach(k => { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; });
+    }
+});
+
+test('email through a Podio Lead: picks SEND EMAIL on the Lead, waits for Podio to record Success, refuses people who are not Leads', async () => {
+    const { PodioSyncService } = await import('../backend/src/services/podioSyncService.js');
+    const { PodioService } = await import('../backend/src/services/podioService.js');
+    const realFetch = globalThis.fetch, realAuth = PodioService.authenticateApp, ids = [PodioSyncService.LEADS_APP_ID, PodioSyncService.FEEDS_APP_ID];
+    PodioService.authenticateApp = async () => ({ access_token: 't' });
+    PodioSyncService.LEADS_APP_ID = '30087410'; PodioSyncService.FEEDS_APP_ID = '30087421'; PodioSyncService._leadIndex = null;
+    const lead = (id, email, contact) => ({ item_id: id, fields: [{ field_id: 269571347, values: [{ value: email }] }, ...(contact ? [{ field_id: 269571376, values: [{ value: { item_id: 9 } }] }] : [])] });
+    const leads = [lead(1, 'Seller@Example.com', true), lead(2, 'nocontact@example.com', false)];
+    let put = null, feedStatus = 'Success';
+    const now = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
+    globalThis.fetch = async (url, opts = {}) => {
+        const u = String(url), ok = body => new Response(JSON.stringify(body));
+        if (!u.startsWith('https://api.podio.com')) return realFetch(url, opts);
+        if (u.endsWith('/item/app/30087410/filter/')) return ok({ items: leads });
+        if (u.endsWith('/app/30087410')) return ok({ fields: [{ field_id: 277710413, config: { settings: { options: [{ id: 1, text: 'ellis@elitehomes1.com', status: 'active' }] } } }] });
+        const m = u.match(/\/item\/(\d+)$/);
+        if (m && opts.method === 'PUT') { put = { id: Number(m[1]), ...JSON.parse(opts.body).fields }; return ok({}); }
+        if (m) return ok(leads.find(l => l.item_id === Number(m[1])));
+        if (u.endsWith('/item/app/30087421/filter/')) return ok({ items: put ? [{ item_id: 555, created_on: now(), fields: [
+            { field_id: 269571555, values: [{ value: 'seller@example.com' }] }, { field_id: 269571556, values: [{ value: put[278561995] }] }, { field_id: 269571535, values: [{ value: { text: feedStatus } }] }] }] : [] });
+        throw new Error('unexpected ' + u);
+    };
+    try {
+        const sent = await PodioSyncService.emailThroughLead({ to: 'seller@example.com', subject: 'Your offer', body: 'Hi <you>\n\nSee you', pollMs: 5 });
+        assert.deepEqual([sent.success, sent.status, sent.itemId, sent.leadItemId], [true, 'SENT_BY_PODIO', 555, 1]);
+        assert.deepEqual([put.id, put[278561995], put[269571372], put[277710413], put[269571373]], [1, 'Your offer', '<p>Hi &lt;you&gt;</p><p>See you</p>', 1, 1]);
+        const notLead = await PodioSyncService.emailThroughLead({ to: 'buyer@example.com', subject: 's', body: 'b' });
+        assert.deepEqual([notLead.success, notLead.status], [false, 'NOT_A_PODIO_LEAD']);
+        put = null;
+        const noContact = await PodioSyncService.emailThroughLead({ to: 'nocontact@example.com', subject: 's', body: 'b' });
+        assert.deepEqual([noContact.success, noContact.status, put], [false, 'NO_PODIO_CONTACT', null], 'nothing is written to a Lead Podio cannot send from');
+        feedStatus = 'Pending';
+        const slow = await PodioSyncService.emailThroughLead({ to: 'seller@example.com', subject: 'Later', body: 'b', waitMs: 20, pollMs: 5 });
+        assert.deepEqual([slow.success, slow.status], [false, 'PODIO_NOT_CONFIRMED'], 'never called sent until Podio records Success');
+    } finally {
+        globalThis.fetch = realFetch; PodioService.authenticateApp = realAuth; [PodioSyncService.LEADS_APP_ID, PodioSyncService.FEEDS_APP_ID] = ids; PodioSyncService._leadIndex = null;
     }
 });
 
