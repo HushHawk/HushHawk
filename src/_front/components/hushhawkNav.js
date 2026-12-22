@@ -63,7 +63,7 @@ export function findNavItem(path) {
 // TEMPORARY (Dec 22 2026): the team is testing HushHawk one area at a time, so only these pages are open.
 // Every other page is grayed out in the sidebar and sends people to Communications.
 // To open everything again, set OPEN_PATHS = null.
-export const OPEN_PATHS = ['/contacts', '/communications', '/video-meetings'];
+export const OPEN_PATHS = null; // testing mode off: every tab is open again (put the list back to pause tabs)
 export const TESTING_HOME = '/communications';
 const ALWAYS_OPEN = ['/login', '/forgot-password', '/signup', '/404'];
 
