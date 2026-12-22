@@ -8,8 +8,8 @@ import { RbacService } from '../services/rbacService.js';
 // /webhooks/meta is public because Meta cannot send our secret; the route itself checks Meta's verify token (GET) and HMAC signature (POST).
 const PUBLIC_EXACT = new Set(['/health', '/auth/login', '/auth/get-session', '/webhooks/meta']);
 const PUBLIC_PREFIXES = ['/track/']; // mailer QR landing pages visited by property owners
-// Calendar sign-in returns here from Google/Microsoft without a HushHawk token; the single-use OAuth state proves who started it.
-const PUBLIC_PATTERNS = [/^\/calendar-sync\/(google|microsoft)\/callback$/];
+// Calendar sign-in returns here from Google/Microsoft/Zoho without a HushHawk token; the single-use OAuth state proves who started it.
+const PUBLIC_PATTERNS = [/^\/calendar-sync\/(google|microsoft|zoho)\/callback$/];
 const WEBHOOK_PATTERNS = [
     /^\/webhooks\/(podio|smrtphone|batchleads)$/,
     /^\/integrations\/batchleads\/webhook$/
