@@ -2525,8 +2525,9 @@ export default {
    in the bottom-right corner, and each launcher moves aside so it is never hidden under the other window. */
 @media (min-width: 769px) {
   body.hawk-ai-open .partner-chat-window:not(.hh-moved) { right: max(12px, min(510px, calc(100vw - 604px))); }
-  /* Closed, both are small tabs in a strip on the right edge that every page keeps free (padding below), so they cover nothing. */
-  .partner-launcher-btn.partner-launcher-btn, .hawk-launcher-btn.hawk-launcher-btn { right: 0; width: 44px; height: 52px; padding: 0; gap: 0; justify-content: center; border-radius: 12px 0 0 12px; border-right: 0; touch-action: none; transition: border-color .2s, box-shadow .2s; }
+  /* Closed, both are small rounded buttons in a strip on the right edge that every page keeps free (padding below), so they cover nothing.
+     They sit 4px in from the edge with all four corners rounded and a full border: flush against the edge they looked cut off. */
+  .partner-launcher-btn.partner-launcher-btn, .hawk-launcher-btn.hawk-launcher-btn { right: 4px; width: 44px; height: 48px; padding: 0; gap: 0; justify-content: center; border-radius: 12px; touch-action: none; transition: border-color .2s, box-shadow .2s; }
   .partner-launcher-btn.partner-launcher-btn { bottom: 84px; } .partner-launcher-btn:hover, .hawk-launcher-btn:hover { transform: none; }
   .partner-launcher-btn .launcher-avatars-cluster { width: 28px; } .partner-launcher-btn .avatar-waldo, .partner-launcher-btn .launcher-title > span:first-child, .partner-launcher-btn .launcher-sub, .partner-launcher-btn .launcher-pulse-ring, .hawk-launcher-btn .hawk-launcher-label, .hawk-launcher-btn .hawk-pulse-ring { display: none; }
   .partner-launcher-btn .launcher-text-wrap { position: absolute; top: -7px; left: -7px; }
