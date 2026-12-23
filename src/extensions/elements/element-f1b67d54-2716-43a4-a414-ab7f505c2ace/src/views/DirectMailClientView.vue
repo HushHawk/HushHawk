@@ -48,20 +48,25 @@
             <label v-for="p in signalChoices.filter(x => x.count)" :key="'x' + p.key" class="dm-ck"><input v-model="flt.excludePillars" type="checkbox" :value="p.key" />Without {{ p.label }}</label>
             <small class="cx-muted">Leads, opt-outs, returned mail and duplicate owners are always left out.</small></details>
           <button v-if="filterCount" class="cx-btn sm" @click="resetFilters"><HhIcon name="refresh" /> Clear filters</button>
+          <button class="cx-btn sm block dm-chk-btn" @click="pop = 'checks'"><HhIcon name="shield" /> Why others are held back · address checks</button>
+        </div>
+        <Teleport to="body"><div v-if="pop === 'checks' && aud" class="dm-pop-bg" @click.self="pop = ''"><div class="cx-panel dm-pop dm-aud" role="dialog" aria-label="List checks">
+          <h3 class="dm-pop-title"><HhIcon name="shield" /> List checks</h3>
           <h5>Why others are held back</h5>
           <ul class="dm-rows"><li v-for="(n, r) in aud.reasons" :key="r"><HhIcon name="info" class="cx-muted" />{{ r }}<em>{{ n }}</em></li></ul>
           <h5>Address &amp; ownership checks</h5>
           <ul class="dm-rows"><li v-for="c in aud.checks" :key="c.key"><HhIcon :name="c.failed ? 'alert' : 'checkCircle'" :class="c.failed ? 'cx-down' : 'cx-up'" />{{ c.label }}<em>{{ c.total - c.failed }}/{{ c.total }}</em></li></ul>
-        </div>
+          <button class="cx-btn sm dm-pop-x" title="Close" @click="pop = ''"><HhIcon name="x" /></button>
+        </div></div></Teleport>
         <p v-if="notice" class="dm-msg">{{ notice }}</p>
-        <button class="cx-btn gold block" @click="toProduction()"><HhIcon name="zap" /> Build Mailing Run ({{ aud ? aud.eligibleCount : 0 }})</button>
+        <button class="cx-btn gold block dm-build" @click="toProduction()"><HhIcon name="zap" /> Build Mailing Run ({{ aud ? aud.eligibleCount : 0 }})</button>
       </div>
 
       <div class="dm-mid">
-        <div class="cx-panel light">
+        <div class="cx-panel">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="megaphone" /></span><div><h3>Campaign Center – Mailing Runs</h3></div></div>
           <div class="cx-tabs flat dm-ctabs"><button v-for="t in runTabs" :key="t.k" :class="{ on: runTab === t.k }" @click="runTab = t.k">{{ t.l }} ({{ t.n }})</button><button @click="go('/automations')"><HhIcon name="settings" /> Automations</button></div>
-          <div class="cx-table-wrap"><table class="cx-table light dm-runs"><thead><tr><th>Run</th><th>Letter</th><th>Pieces</th><th>Status</th><th>Scans</th><th>Responses</th><th>Created</th></tr></thead>
+          <div class="cx-table-wrap"><table class="cx-table dm-runs"><thead><tr><th>Run</th><th>Letter</th><th>Pieces</th><th>Status</th><th>Scans</th><th>Responses</th><th>Created</th></tr></thead>
             <tbody><tr v-for="r in shownRuns" :key="r.run_id"><td><b>{{ r.run_code }}</b></td><td>{{ touchName(r.touch) }}</td><td>{{ r.piece_count }}</td><td><span class="cx-chip" :class="r.status === 'MAILED' ? 'green' : r.status === 'READY' ? 'blue' : 'gray'">{{ title(r.status) }}</span></td><td>{{ r.scans }}</td><td>{{ r.responses }}</td><td>{{ day(r.created_at) }}</td></tr>
               <tr v-if="!shownRuns.length"><td colspan="7" class="cx-muted">{{ runs.length ? 'No runs in this tab.' : 'No mailing runs yet.' }}</td></tr></tbody></table></div>
         </div>
@@ -71,6 +76,19 @@
             <div class="dm-sheet"><img src="/images/brand/hushhawk-logo.png" alt="" /><b>{{ t.name }}</b><i></i><i></i><i class="s"></i><HhIcon name="scan" :size="20" /></div>
             <small>{{ t.letter ? t.letter.filename : 'No letter uploaded' }}</small><small>{{ t.envelope ? 'Envelope ready' : 'No envelope yet' }}{{ t.letterB ? ' · version B ready' : '' }}</small></div></div>
           <div class="dm-ltools"><button class="cx-btn sm" @click="toProduction()"><HhIcon name="edit" /> Edit Letter</button><button class="cx-btn sm" @click="toProduction()"><HhIcon name="sliders" /> Customize &amp; Merge Fields</button><button class="cx-btn sm" @click="go('/hawkai')"><HhIcon name="sparkles" /> HawkAI Rewrite</button><button class="cx-btn sm" title="Upload a second version of a letter and split the run between the two" @click="toProduction(2)"><HhIcon name="layers" /> A/B Test</button><button class="cx-btn sm" @click="toProduction(2)"><HhIcon name="eye" /> Full Preview</button><button class="cx-btn sm" @click="toProduction()"><HhIcon name="download" /> Download PDF</button></div>
+        </div>
+        <div class="dm-mid-row">
+        <div class="cx-panel dm-ai">
+          <div class="cx-head"><img src="/images/brand/hushhawk-mark.png" alt="" class="dm-emblem" /><div><h3>HawkAI™ Mail Intelligence</h3></div></div>
+          <ul class="cx-list"><li><HhIcon name="check" class="cx-up" /> Picks only properties with a recorded signal</li><li><HhIcon name="check" class="cx-up" /> Skips owners already in your pipeline</li><li><HhIcon name="check" class="cx-up" /> Checks owner and mailing address first</li><li><HhIcon name="check" class="cx-up" /> Spaces letters {{ aud ? aud.gapDays : 14 }} days apart</li></ul>
+          <button class="cx-btn gold sm block" @click="go('/hawkai')"><HhIcon name="sparkles" /> Optimize Campaign with HawkAI</button>
+        </div>
+        <div class="cx-panel dm-pf">
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="printer" /></span><div><h3>Production &amp; Fulfillment</h3></div></div>
+          <div class="cx-tabs flat dm-ptabs"><button class="on">In-House Print</button><button disabled title="USPS full-service mailing is not connected">USPS (Full Service)</button><button disabled title="No third-party print vendor is connected">Third-Party</button></div>
+          <ul class="cx-list"><li><HhIcon name="check" class="cx-up" /> Generate print files (letters + envelopes)</li><li><HhIcon name="check" class="cx-up" /> Batch &amp; sort by ZIP code</li><li><HhIcon name="check" class="cx-up" /> Mark pieces mailed</li><li><HhIcon name="check" class="cx-up" /> Track every piece by QR scan</li></ul>
+          <button class="cx-btn gold sm block" @click="toProduction()"><HhIcon name="printer" /> Open Production</button>
+        </div>
         </div>
       </div>
 
@@ -84,11 +102,6 @@
           <p v-else class="cx-muted dm-note">The map fills in when the first mailing run is built.</p>
           <ul v-if="pillars.length" class="dm-rows dm-bysig"><li v-for="p in pillars" :key="p.pillar_code + p.touch"><HhIcon name="layers" class="cx-muted" />{{ p.pillarName }} <small>(letter {{ p.touch }})</small><em>{{ p.pieces }}</em></li></ul>
         </div>
-        <div class="cx-panel dm-ai">
-          <div class="cx-head"><img src="/images/brand/hushhawk-mark.png" alt="" class="dm-emblem" /><div><h3>HawkAI™ Mail Intelligence</h3></div></div>
-          <ul class="cx-list"><li><HhIcon name="check" class="cx-up" /> Picks only properties with a recorded signal</li><li><HhIcon name="check" class="cx-up" /> Skips owners already in your pipeline</li><li><HhIcon name="check" class="cx-up" /> Checks owner and mailing address first</li><li><HhIcon name="check" class="cx-up" /> Spaces letters {{ aud ? aud.gapDays : 14 }} days apart</li></ul>
-          <button class="cx-btn gold sm block" @click="go('/hawkai')"><HhIcon name="sparkles" /> Optimize Campaign with HawkAI</button>
-        </div>
       </div>
     </div>
 
@@ -96,13 +109,15 @@
       <div class="cx-panel">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="dollar" /></span><div><h3>Performance &amp; ROI</h3><p>Spend from Company Expenses (Direct Mail) · this year</p></div></div>
         <dl class="dm-roi"><dt>Campaign cost</dt><dd>{{ spend == null ? '—' : money(spend) }}</dd><dt>Cost per response</dt><dd>{{ spend && sumT('responses') ? money(spend / sumT('responses')) : '—' }}</dd><dt>Cost per contract</dt><dd>{{ spend && dmContracts.length ? money(spend / dmContracts.length) : '—' }}</dd><dt>Est. revenue</dt><dd>{{ money(dmRevenue) }}</dd><dt>ROI</dt><dd :class="roi && roi >= 1 ? 'cx-up' : ''">{{ roi ? roi.toFixed(1) + '×' : '—' }}</dd></dl>
+        <button class="cx-btn sm dm-sig-btn" @click="pop = 'signals'"><HhIcon name="trendingUp" /> Performance by Signal</button>
         <p class="cx-muted dm-note">{{ spend == null ? 'Add mail spend under Company Expenses in Analytics (category "Direct Mail") to see cost and ROI.' : 'Leads count as mail leads when their source is direct mail or a QR scan.' }}</p>
       </div>
-      <div class="cx-panel">
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="trendingUp" /></span><div><h3>Performance by Signal</h3></div></div>
+      <Teleport to="body"><div v-if="pop === 'signals'" class="dm-pop-bg" @click.self="pop = ''"><div class="cx-panel dm-pop" role="dialog" aria-label="Performance by signal">
+        <h3 class="dm-pop-title"><HhIcon name="trendingUp" /> Performance by Signal</h3>
         <div class="cx-table-wrap"><table class="cx-table"><thead><tr><th>Signal</th><th>Mailed</th><th>QR Scans</th><th>Conversions</th><th>Scan rate</th></tr></thead>
           <tbody><tr v-for="(s, k) in pillarStats" :key="k"><td>{{ s.name }}</td><td>{{ s.mailed }}</td><td>{{ s.scans }}</td><td>{{ s.conversions }}</td><td>{{ s.scanRate || '—' }}</td></tr></tbody></table></div>
-      </div>
+        <button class="cx-btn sm dm-pop-x" title="Close" @click="pop = ''"><HhIcon name="x" /></button>
+      </div></div></Teleport>
       <div class="cx-panel">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="link" /></span><div><h3>Response Tracking &amp; Attribution</h3></div></div>
         <div class="dm-resp"><div v-for="c in channelCards" :key="c.l" :class="c.c" :title="c.t"><HhIcon :name="c.i" :size="22" /><b>{{ c.l }}</b><strong>{{ c.v }}</strong></div></div>
@@ -120,11 +135,12 @@
       </div>
     </div>
 
-    <div ref="production" class="cx-panel dm-prod">
-      <div class="cx-head"><span class="cx-ico"><HhIcon name="printer" /></span><div><h3>Production &amp; Fulfillment – In-House Mailing</h3><p>Build the run, print letters and envelopes, mark them mailed and track every piece.</p></div></div>
-      <div class="cx-tabs flat dm-ptabs"><button class="on">In-House Print</button><button disabled title="USPS full-service mailing is not connected">USPS (Full Service) – not connected</button><button disabled title="No third-party print vendor is connected">Third-Party – not connected</button></div>
+    <Teleport to="body"><div v-show="pop === 'prod'" class="dm-pop-bg" @click.self="pop = ''"><div ref="production" class="cx-panel dm-prod dm-pop wide" role="dialog" aria-label="Production and fulfillment">
+      <h3 class="dm-pop-title"><HhIcon name="printer" /> Production &amp; Fulfillment – In-House Mailing</h3>
+      <p class="cx-muted dm-note">Build the run, print letters and envelopes, mark them mailed and track every piece.</p>
       <InHouseMailing ref="mailing" :filters="sentFilters" :filter-count="filterCount" @changed="refreshRuns" />
-    </div>
+      <button class="cx-btn sm dm-pop-x" title="Close" @click="pop = ''"><HhIcon name="x" /></button>
+    </div></div></Teleport>
 
     <div class="dm-strip"><span><HhIcon name="crown" /> CrownKey™ Targeting</span><span><HhIcon name="sparkles" /> HawkAI™ Copy</span><span><HhIcon name="barChart" /> HawkTrack™ Attribution</span><span><HhIcon name="mail" /> USPS Ready</span><span><HhIcon name="trendingUp" /> Performance &amp; ROI</span><span><HhIcon name="layers" /> Scalable Production</span></div>
   </div>
@@ -142,7 +158,7 @@ export default {
   name: 'DirectMailClientView',
   components: { InHouseMailing },
   emits: ['navigate'],
-  data: () => ({ status: null, runs: [], tracking: null, pillarStats: {}, auds: {}, touch: 1, runTab: 'active', leads: [], contracts: [], spend: null, flt: EMPTY(), lists: [], listId: '', audBusy: false, coverage: { counties: [], zips: [] }, follow: { assign: false, assignTo: '', tasks: false, leads: false }, followLoaded: false, team: [], notice: '', busy: false }),
+  data: () => ({ status: null, runs: [], tracking: null, pillarStats: {}, auds: {}, touch: 1, runTab: 'active', leads: [], contracts: [], spend: null, flt: EMPTY(), lists: [], listId: '', audBusy: false, coverage: { counties: [], zips: [] }, follow: { assign: false, assignTo: '', tasks: false, leads: false }, followLoaded: false, team: [], notice: '', busy: false, pop: '' }),
   computed: {
     aud() { return this.auds[this.touch] || null; },
     sentFilters() { return JSON.parse(JSON.stringify(this.flt)); },
@@ -231,7 +247,7 @@ export default {
     rate(a, b) { return b ? ((a / b) * 100).toFixed(1) + '%' : ''; },
     go(p) { this.$emit('navigate', p); },
     money(n) { n = Number(n) || 0; return n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : '$' + Math.round(n).toLocaleString('en-US'); },
-    toProduction(step) { if (step && this.$refs.mailing) this.$refs.mailing.openStep(step, this.touch); this.$refs.production && this.$refs.production.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+    toProduction(step) { this.pop = 'prod'; if (step && this.$refs.mailing) this.$refs.mailing.openStep(step, this.touch); },
     sumT(k) { return ((this.tracking && this.tracking.touches) || []).reduce((a, t) => a + (Number(t[k]) || 0), 0); },
     pillarName(k) { return PILLARS[k] || k; },
     touchName(t) { const x = this.touches.find(y => y.touch === t); return x ? x.name : 'Letter ' + t; },
@@ -273,7 +289,19 @@ export default {
 .dm-letter.ready .dm-sheet { opacity: 1; } .dm-sheet img { width: 90px; padding: 4px; border-radius: 4px; background: #0a1a36; } .dm-sheet b { font-family: 'Inter', Arial, sans-serif; font-weight: 800; letter-spacing: -.01em; font-size: 14px; }
 .dm-sheet i { display: block; height: 5px; border-radius: 3px; background: #dfe6f1; } .dm-sheet i.s { width: 60%; } .dm-sheet .hh-icon { position: absolute; right: 10px; bottom: 10px; color: #0c1a33; }
 .dm-ai .dm-emblem { width: 40px; height: 40px; } .dm-ai .cx-list li { font-size: 12.5px; } .dm-ai .cx-btn { margin-top: 10px; }
-.dm-bottom { display: grid; grid-template-columns: 1fr 1.3fr 1fr 1fr; gap: 12px; }
+.dm-bottom { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 12px; }
+/* Sample format (slide 23): three columns that fit the screen; long lists and the full production desk open in pop-ups */
+.dm .cx-panel { border-color: rgba(86, 160, 255, .55); box-shadow: 0 0 0 1px rgba(86, 160, 255, .1), 0 0 20px rgba(40, 120, 255, .18); }
+.dm-aud { max-height: 430px; overflow: auto; padding-right: 4px; }
+.dm-chk-btn { margin-top: 8px; justify-content: center; } .dm-build { margin-top: auto; } .dm-sig-btn { margin-top: 10px; }
+.dm-map { max-height: 190px; }
+.dm-mid-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .dm-mid-row > .cx-panel { display: flex; flex-direction: column; } .dm-mid-row .cx-btn.block { margin-top: auto; } @media (max-width: 1100px) { .dm-mid-row { grid-template-columns: 1fr; } }
+.dm-pf ul { margin: 6px 0 10px; } .dm-pf li { font-size: 12.5px; }
+.dm-pop-bg { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; padding: 20px; background: rgba(2, 8, 20, .62); backdrop-filter: blur(3px); }
+.dm-pop { position: relative; width: min(720px, 100%); max-height: 88vh; overflow: auto; padding: 18px 20px; border: 1px solid rgba(86, 160, 255, .6); box-shadow: 0 20px 60px rgba(0, 0, 0, .6), 0 0 30px rgba(40, 120, 255, .25); background: linear-gradient(180deg, #0d2244, #071631); }
+.dm-pop.wide { width: min(1280px, 100%); } .dm-pop.dm-aud { max-height: 88vh; }
+.dm-pop-title { margin: 0 40px 6px 0; display: flex; gap: 8px; align-items: center; font-size: 18px; font-weight: 800; color: #fff; }
+.dm-pop-x { position: absolute; top: 12px; right: 12px; }
 .dm-resp { display: grid; grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); gap: 8px; }
 .dm-resp > div { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 12px 6px; border-radius: 12px; border: 1px solid var(--cx-line); } .dm-resp b { font-size: 12px; color: #fff; } .dm-resp strong { font-size: 22px; color: #fff; }
 .dm-resp .g { color: #5fe59b; border-color: rgba(47, 212, 122, .5); } .dm-resp .b { color: #8cc0ff; border-color: rgba(70, 150, 240, .5); } .dm-resp .p { color: #c3a8ff; border-color: rgba(150, 110, 240, .5); } .dm-resp .r { color: #ff8a85; border-color: rgba(239, 83, 80, .5); }

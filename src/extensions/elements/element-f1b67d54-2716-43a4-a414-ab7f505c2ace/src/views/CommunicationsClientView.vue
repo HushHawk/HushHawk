@@ -5,6 +5,7 @@
       <div><h1>Communications</h1><p>Every call, email, and text connected to the right contact, property, and deal.</p></div>
       <div class="cm-ch"><span v-for="c in channels" :key="c.name" :class="{ off: !c.on }" :title="c.on ? c.name + ' is connected' : c.name + ' is not connected yet'"><HhIcon :name="c.on ? 'checkCircle' : 'alert'" /> {{ c.name }}</span></div>
       <div class="cx-title-actions">
+        <button class="cx-btn cm-calls-btn" :class="{ live: activeCall }" title="Live and recent calls" @click="callsOpen = true"><span v-if="activeCall" class="cm-live-dot"></span><HhIcon v-else name="phone" /> {{ activeCall ? 'Live call now' : 'Live Calls' }} ({{ recentCalls.length }})</button>
         <button class="cx-btn" :class="{ green: conn }" @click="toggleConn"><HhIcon name="link" /> Integrations ({{ activeIntegrations }})</button>
         <button class="cx-btn gold" @click="toggleConn"><HhIcon name="settings" /> Manage</button>
       </div>
@@ -32,20 +33,21 @@
     </div>
 
     <!-- Live calls: the call happening now (sent by the phone system the moment it rings) and the latest calls, refreshed every 10 seconds. -->
-    <div class="cx-panel cm-calls">
+    <Teleport to="body"><div v-if="callsOpen" class="cm-pop-bg" @click.self="callsOpen = false"><div class="cx-panel cm-calls cm-pop" role="dialog" aria-label="Live calls">
       <div class="cm-calls-head"><h3><HhIcon name="phone" /> Live Calls</h3>
         <span class="cx-muted">{{ phoneStatus.lastEventAt ? 'Last call event ' + fmtWhen(phoneStatus.lastEventAt) : 'The phone system has not sent a call yet' }} · updates every 10 seconds</span>
-        <button class="cx-btn sm" :class="{ gold: f.channel === 'Calls' }" @click="f.channel = f.channel === 'Calls' ? '' : 'Calls'"><HhIcon name="filter" /> {{ f.channel === 'Calls' ? 'Show all messages' : 'Show only calls' }} ({{ callThreads.length }})</button></div>
+        <button class="cx-btn sm" :class="{ gold: f.channel === 'Calls' }" @click="f.channel = f.channel === 'Calls' ? '' : 'Calls'; callsOpen = false"><HhIcon name="filter" /> {{ f.channel === 'Calls' ? 'Show all messages' : 'Show only calls' }} ({{ callThreads.length }})</button></div>
       <div v-if="activeCall" class="cm-live"><span class="cm-live-dot"></span><b>Live now</b> {{ activeCall.contactName || activeCall.fromNumber }} <small>{{ activeCall.fromNumber }}</small>
         <small v-if="activeCall.propertyAddress">· {{ activeCall.propertyAddress }}</small><small v-if="activeCall.status">· {{ String(activeCall.status).toLowerCase() }}</small><small v-if="activeCall.duration">· {{ activeCall.duration }}</small>
         <a v-if="activeCall.recordingUrl" :href="activeCall.recordingUrl" target="_blank" rel="noopener" class="cx-btn sm"><HhIcon name="play" /> Recording</a></div>
       <ul v-if="recentCalls.length" class="cm-call-list">
-        <li v-for="c in recentCalls" :key="c.key" @click="openCall(c)"><span class="cm-chan k-call" :class="{ in: !c.outgoing }"><HhIcon name="phone" /></span>
+        <li v-for="c in recentCalls" :key="c.key" @click="openCall(c); callsOpen = false"><span class="cm-chan k-call" :class="{ in: !c.outgoing }"><HhIcon name="phone" /></span>
           <div><b>{{ c.contact }}</b><small>{{ c.outgoing ? 'Outgoing' : 'Incoming' }} · {{ whenOf(c.at, c.time) }}{{ c.duration ? ' · ' + c.duration : '' }}</small><small class="cm-call-note">{{ c.text.slice(0, 70) }}</small></div>
           <audio v-if="c.recordingUrl" :src="c.recordingUrl" controls preload="none" @click.stop></audio></li>
       </ul>
       <p v-else class="cx-muted cm-calls-empty">No calls yet. Calls appear here the moment the phone system reports them.</p>
-    </div>
+      <button class="cx-btn sm cm-pop-x" title="Close" @click="callsOpen = false"><HhIcon name="x" /></button>
+    </div></div></Teleport>
 
     <div class="cx-panel cm-bar">
       <label><HhIcon name="signal" /> Channel<select v-model="f.channel" class="cx-input"><option value="">All (Phone, Email, Text)</option><option v-for="c in channelOpts" :key="c.v" :value="c.v">{{ c.l }} ({{ c.n }})</option></select></label>
@@ -56,8 +58,8 @@
       <label><HhIcon name="checkCircle" /> Response status<select v-model="f.status" class="cx-input"><option value="">All</option><option>Unread</option><option>Awaiting reply</option><option>Replied</option><option>Snoozed</option><option>Completed</option></select></label>
       <button class="cx-btn sm cm-reset" @click="resetFilters"><HhIcon name="refresh" /> Reset</button>
       <span class="cm-bar-sp"></span>
-      <button class="cx-btn sm" :disabled="syncing" @click="sync"><HhIcon name="refresh" /> {{ syncing ? 'Syncing…' : 'Sync Podio' }}</button>
-      <button class="cx-btn sm" @click="classic = !classic"><HhIcon :name="classic ? 'grid' : 'messages'" /> {{ classic ? 'Inbox view' : 'Message desk view' }}</button>
+      <button class="cx-btn sm" :disabled="syncing" title="Read the newest messages from Podio now" @click="sync"><HhIcon name="refresh" /> {{ syncing ? 'Syncing…' : 'Podio' }}</button>
+      <button class="cx-btn sm" :title="classic ? 'Back to the inbox view' : 'Open the message desk view'" @click="classic = !classic"><HhIcon :name="classic ? 'grid' : 'messages'" /> {{ classic ? 'Inbox' : 'Desk' }}</button>
     </div>
 
     <div v-if="classic" class="cm-inbox"><CommunicationsView /></div>
@@ -98,8 +100,6 @@
       <!-- conversation detail -->
       <div class="cm-detail">
         <div class="cx-panel cm-actions">
-          <a class="cx-btn sm" :class="{ dis: !sel || !sel.phone }" :href="sel && sel.phone ? 'tel:' + sel.phone.replace(/[^\d+]/g, '') : undefined" @click.prevent="dialPhone(sel && sel.phone)"><HhIcon name="phone" /> Call</a>
-          <a class="cx-btn sm" :class="{ dis: !sel || !sel.email }" :href="sel && sel.email ? 'mailto:' + sel.email : undefined"><HhIcon name="mail" /> Email</a>
           <button class="cx-btn sm" :disabled="!sel || busy" title="Assign this conversation to a team member (creates a task for them)" @click="assign"><HhIcon name="userPlus" /> Assign</button>
           <button class="cx-btn sm" :disabled="!sel || busy" title="Hand off to another department (creates a task)" @click="handoff"><HhIcon name="swap" /> Handoff</button>
           <button class="cx-btn sm" :disabled="!sel" title="Hide from the inbox until a date" @click="snooze"><HhIcon name="clock" /> Snooze</button>
@@ -115,6 +115,11 @@
             <div class="cm-who-main">
               <span class="cm-big-av">{{ initials(sel.contact) }}</span>
               <div><h3>{{ sel.contact }}</h3><small v-if="sel.phone"><HhIcon name="phone" /> {{ sel.phone }}</small><small v-if="sel.email"><HhIcon name="mail" /> {{ sel.email }}</small></div>
+              <div class="cm-who-btns">
+                <a class="cm-ib" :class="{ dis: !sel.phone }" title="Call" :href="sel.phone ? 'tel:' + sel.phone.replace(/[^\d+]/g, '') : undefined" @click.prevent="dialPhone(sel.phone)"><HhIcon name="phone" /></a>
+                <a class="cm-ib" :class="{ dis: !sel.email }" title="Email" :href="sel.email ? 'mailto:' + sel.email : undefined"><HhIcon name="mail" /></a>
+                <button class="cm-ib" title="Reply" @click="replyOpen = true"><HhIcon name="send" /></button>
+              </div>
             </div>
             <div class="cm-who-prop">
               <span class="cm-thumb"><HhIcon name="home" /></span>
@@ -156,19 +161,22 @@
           <div class="cx-panel light cm-ai">
             <div class="cm-ai-head"><b><HhIcon name="sparkles" /> HawkAI Suggested Reply</b>
               <button class="cx-btn sm" :disabled="aiBusy || !allMsgs.length" @click="suggest"><HhIcon name="sparkles" /> {{ aiBusy ? 'Thinking…' : ai ? 'New suggestion' : 'Suggest reply' }}</button>
-              <button v-if="ai && ai.reply" class="cx-btn gold sm" @click="draft = ai.reply"><HhIcon name="send" /> Use Reply</button></div>
+              <button v-if="ai && ai.reply" class="cx-btn gold sm" @click="draft = ai.reply; replyOpen = true"><HhIcon name="send" /> Use Reply</button>
+              <button v-else class="cx-btn gold sm" @click="replyOpen = true"><HhIcon name="send" /> Reply</button></div>
             <p v-if="ai && ai.reply" class="cm-ai-text">{{ ai.reply }}</p>
             <p v-else class="cx-muted cm-ai-text">{{ aiErr || 'HawkAI drafts a reply from this conversation. Nothing is sent until you press Send Reply.' }}</p>
           </div>
 
-          <div class="cx-panel cm-reply">
+          <Teleport to="body"><div v-if="replyOpen" class="cm-pop-bg" @click.self="replyOpen = false"><div class="cx-panel cm-reply cm-pop" role="dialog" :aria-label="'Reply to ' + sel.contact">
+            <h3 class="cm-pop-title"><HhIcon name="send" /> Reply to {{ sel.contact }}</h3>
             <div class="cm-reply-head"><b><HhIcon name="sparkles" /> Quick replies</b><button v-for="r in quickReplies" :key="r.label" class="cx-chip blue" :title="r.text.replace('{name}', firstName)" @click="draft = r.text.replace('{name}', firstName)">{{ r.label }}</button></div>
             <textarea v-model="draft" class="cx-input" rows="3" :placeholder="'Reply to ' + sel.contact + '…'"></textarea>
             <div class="cm-reply-foot">
               <small :class="{ 'cx-down': sendErr, 'cx-up': sendOk }">{{ feedback || 'Replies go out through the connected provider for this conversation.' }}</small>
               <button class="cx-btn gold" :disabled="!draft.trim() || sending" @click="send"><HhIcon name="send" /> {{ sending ? 'Sending…' : 'Send Reply' }}</button>
             </div>
-          </div>
+            <button class="cx-btn sm cm-pop-x" title="Close" @click="replyOpen = false"><HhIcon name="x" /></button>
+          </div></div></Teleport>
 
           <div class="cm-foot">
             <div class="cx-panel cm-tip"><HhIcon name="thermometer" :size="22" /><div><b>Sentiment</b><small :class="sentiment.cls">{{ sentiment.label }}</small></div></div>
@@ -199,7 +207,7 @@ export default {
   components: { CommunicationsView },
   emits: ['navigate'],
   data: () => ({
-    shared: false, conn: false, testing: '', tests: {}, allAudit: false,
+    shared: false, conn: false, callsOpen: false, replyOpen: false, testing: '', tests: {}, allAudit: false,
     threads: [], tasks: [], activeCall: null, phoneStatus: {}, leads: [], settings: null, loaded: false, classic: false, syncing: false, busy: false,
     only: '', q: '', f: { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }, local: {}, me: '', ai: null, aiBusy: false, aiErr: '', audits: [], page: 1, per: 8, rowsPick: 0,
     sel: null, tl: 'all', msgKey: '', draft: '', sending: false, feedback: '', sendErr: false, sendOk: false,
@@ -555,7 +563,24 @@ export default {
 .cm-foot { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: stretch; }
 .cm-tip { display: flex; gap: 12px; align-items: center; color: var(--cx-gold); } .cm-tip > div { flex: 1; min-width: 0; } .cm-tip b { display: block; color: #fff; font-size: 14px; } .cm-tip small { color: var(--cx-sub); font-size: 12px; }
 .cm-fu { padding: 12px 18px; font-size: 14px; }
-@media (max-width: 1600px) { .cm-main { grid-template-columns: 1fr; } }
+@media (max-width: 1300px) { .cm-main { grid-template-columns: 1fr; } }
+/* Sample format (slide 17): filters in one line, toolbar and tabs in one row, extras open in pop-ups */
+.cm-bar { align-items: center; gap: 8px; padding: 8px 12px; }
+.cm-bar label { flex-direction: row; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; white-space: nowrap; color: #e8eefa; }
+.cm-bar label .hh-icon { display: inline-block; color: var(--cx-gold); }
+.cm-bar { flex-wrap: nowrap; overflow-x: auto; } .cm-bar .cx-input { width: auto; max-width: 128px; padding: 5px 8px; font-size: 12.5px; }
+.cm-actions { flex-wrap: nowrap; overflow-x: auto; } .cm-actions .cx-btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+.cm-tl-tabs { flex-wrap: nowrap; overflow-x: auto; } .cm-tl-tabs button { white-space: nowrap; flex: 1 1 auto; padding: 6px 8px; font-size: 12px; }
+.cm-tl li small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cm-who-main { flex-wrap: nowrap; } .cm-who-btns { display: flex; gap: 6px; margin-left: auto; padding-left: 8px; }
+.cm-ib { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 1px solid #c9a24a; background: linear-gradient(180deg, #f7d77a, #c9952c); color: #2a1a00; cursor: pointer; text-decoration: none; }
+.cm-ib:hover { filter: brightness(1.08); } .cm-ib.dis { opacity: .4; pointer-events: none; }
+.cm-calls-btn { position: relative; } .cm-calls-btn.live { border-color: #ff6a61; color: #fff; background: linear-gradient(180deg, #c42e2a, #8e1a17); }
+.cm-pop-bg { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; padding: 20px; background: rgba(2, 8, 20, .62); backdrop-filter: blur(3px); }
+.cm-pop { position: relative; width: min(760px, 100%); max-height: 86vh; overflow: auto; padding: 18px 20px; border: 1px solid rgba(86, 160, 255, .6); box-shadow: 0 0 0 1px rgba(86, 160, 255, .15), 0 20px 60px rgba(0, 0, 0, .6), 0 0 30px rgba(40, 120, 255, .25); background: linear-gradient(180deg, #0d2244, #071631); }
+.cm-pop .cm-calls-head { padding-right: 40px; }
+.cm-pop-x { position: absolute; top: 12px; right: 12px; }
+.cm-pop-title { margin: 0 40px 4px 0; display: flex; gap: 8px; align-items: center; font-size: 18px; font-weight: 800; color: #fff; }
 @media (max-width: 1300px) { .cm-kpis { grid-template-columns: repeat(3, 1fr); } .cm-ch { display: none; } }
 @media (max-width: 900px) { .cm-who, .cm-tl-grid, .cm-foot { grid-template-columns: 1fr; } .cm-who-prop, .cm-who-stage { border: 0; padding: 0; } }
 .cm-ai { padding: 10px 12px; } .cm-ai-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .cm-ai-head b { margin-right: auto; color: #0c1a33; } .cm-ai-text { margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: #13213a; white-space: pre-wrap; }
