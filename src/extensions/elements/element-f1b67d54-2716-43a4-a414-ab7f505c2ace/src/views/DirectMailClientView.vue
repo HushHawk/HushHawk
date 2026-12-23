@@ -121,7 +121,7 @@
           <tbody><tr v-for="s in sigRows" :key="s.code"><td><b>{{ s.name }}</b><small>{{ s.code }}</small></td>
             <td v-for="(l, i) in s.letters" :key="i" :class="{ set: l }"><div class="dm-sl-cell">
               <template v-if="l"><span class="dm-sl-ok"><HhIcon name="check" /> {{ l.filename }}</span>
-                <a class="cx-btn xs" :href="'/api/v1/direct-mail/inhouse/preview?kind=LETTER&touch=' + (i + 1) + '&pillar=' + s.code" target="_blank" rel="noopener"><HhIcon name="eye" /> Preview</a>
+                <button class="cx-btn xs" @click="showPdf('preview?kind=LETTER&touch=' + (i + 1) + '&pillar=' + s.code)"><HhIcon name="eye" /> Preview</button>
                 <label class="cx-btn xs"><HhIcon name="upload" /> Replace<input type="file" hidden accept="application/pdf,image/png,image/jpeg" :disabled="busy" @change="upLetter(s.code, i + 1, $event)" /></label>
                 <button class="cx-btn xs" :disabled="busy" title="Go back to the general letter" @click="dropLetter(s.code, i + 1)"><HhIcon name="x" /></button></template>
               <template v-else><span class="cx-muted">{{ touches[i] && touches[i].letter ? 'General letter' : 'No letter yet' }}</span>
@@ -252,8 +252,19 @@ export default {
       this.loadAud(this.touch); this.loadExtras();
     },
     async send(url, method, body) { const r = await fetch('/api/v1/direct-mail/inhouse/' + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; },
+    // The API needs the signed-in header, so the PDF is fetched here and handed to the new tab.
+    async showPdf(path) {
+      const win = window.open('', '_blank');
+      try {
+        const res = await fetch('/api/v1/direct-mail/inhouse/' + path);
+        if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'The preview could not be made (' + res.status + ').'); }
+        const url = URL.createObjectURL(await res.blob());
+        if (win) win.location.href = url; else window.open(url, '_blank');
+        setTimeout(() => URL.revokeObjectURL(url), 120000);
+      } catch (e) { if (win) win.close(); this.notice = 'Preview: ' + e.message; }
+    },
     openLetter(t) {
-      if (t.letter) window.open('/api/v1/direct-mail/inhouse/preview?kind=LETTER&touch=' + t.touch, '_blank', 'noopener');
+      if (t.letter) this.showPdf('preview?kind=LETTER&touch=' + t.touch);
       else { this.touch = t.touch; this.toProduction(); }
     },
     upLetter(pillar, touch, ev) {
