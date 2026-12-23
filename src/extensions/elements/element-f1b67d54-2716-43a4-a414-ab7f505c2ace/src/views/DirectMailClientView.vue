@@ -72,7 +72,7 @@
         </div>
         <div class="cx-panel">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>3-Letter Campaign Sequence</h3><p>The letters and envelopes uploaded for each touch.</p></div></div>
-          <div class="dm-letters"><div v-for="t in touches" :key="t.touch" class="dm-letter" :class="{ ready: t.letter }">
+          <div class="dm-letters"><div v-for="t in touches" :key="t.touch" class="dm-letter" :class="{ ready: t.letter }" role="button" tabindex="0" :title="t.letter ? 'Open a preview of this letter' : 'Upload this letter'" @click="openLetter(t)" @keydown.enter="openLetter(t)">
             <div class="dm-sheet"><img src="/images/brand/hushhawk-logo.png" alt="" /><b>{{ t.name }}</b><i></i><i></i><i class="s"></i><HhIcon name="scan" :size="20" /></div>
             <small>{{ t.letter ? t.letter.filename : 'No letter uploaded' }}</small><small>{{ t.envelope ? 'Envelope ready' : 'No envelope yet' }}{{ t.letterB ? ' · version B ready' : '' }}</small></div></div>
           <button class="dm-sigbar" @click="pop = 'sigletters'"><HhIcon name="layers" /><b>15 Signals × 3 Letters</b><span>{{ sigLetterCount }} of 45 signal letters set</span><em>{{ sigLetterCount < 45 ? 'Others use the general letter' : 'All set' }}</em><HhIcon name="chevronRight" /></button>
@@ -252,6 +252,10 @@ export default {
       this.loadAud(this.touch); this.loadExtras();
     },
     async send(url, method, body) { const r = await fetch('/api/v1/direct-mail/inhouse/' + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; },
+    openLetter(t) {
+      if (t.letter) window.open('/api/v1/direct-mail/inhouse/preview?kind=LETTER&touch=' + t.touch, '_blank', 'noopener');
+      else { this.touch = t.touch; this.toProduction(); }
+    },
     upLetter(pillar, touch, ev) {
       const file = ev.target.files && ev.target.files[0]; ev.target.value = '';
       if (!file) return;
@@ -352,6 +356,7 @@ export default {
 .cx-btn.xs { padding: 2px 8px; font-size: 11px; min-height: 0; } .dm-sl-sub { margin: 0 0 10px; } .dm-sl-t td, .dm-sl-t th { vertical-align: middle; } .dm-sl-t th small, .dm-sl-t td > small { display: block; font-weight: 500; color: #8fa0bd; font-size: 11px; }
 .dm-sl-t td.set { background: rgba(47, 212, 122, .06); } .dm-sl-cell { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .dm-sl-ok { display: inline-flex; align-items: center; gap: 4px; color: #6fe3a3; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-letter { cursor: pointer; } .dm-letter .dm-sheet { transition: transform .15s, box-shadow .15s; } .dm-letter:hover .dm-sheet, .dm-letter:focus-visible .dm-sheet { transform: translateY(-2px); box-shadow: 0 0 0 2px #f1c75b, 0 8px 24px rgba(241, 199, 91, .25); }
 .dm-ltools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .dm-roi { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; font-size: 13px; } .dm-roi dt { color: #cfd9ea; } .dm-roi dd { margin: 0; font-weight: 800; color: #fff; text-align: right; } .dm-note { font-size: 11.5px; margin: 8px 0 0; }
 </style>
