@@ -35,7 +35,7 @@
               <label class="cx-field">Phone<select v-if="picked && picked.phones.length && !typePhone" v-model="f.phone"><option v-for="p in picked.phones" :key="p.number" :value="p.number">{{ p.number }} ({{ p.source }})</option><option value="other">Another number…</option></select><input v-else v-model="f.phone" type="tel" placeholder="No phone on file" /></label>
             </div>
             <template v-if="meeting">
-              <label class="cx-field">Meeting app<select v-model="f.meetingApp" :disabled="Boolean(event && event.meetingUrl)"><option value="jitsi">HushHawk video room (link made when you save)</option><option value="zoom" :disabled="!zoom">Zoom{{ zoom ? ' (link made when you save)' : ' (not connected)' }}</option><option value="link">Google Meet, Teams or other (paste the link)</option></select></label>
+              <label class="cx-field">Meeting app<span class="ev-app"><ProviderLogo :name="appName" :size="22" /><select v-model="f.meetingApp" :disabled="Boolean(event && event.meetingUrl)"><option value="jitsi">HushHawk video room (link made when you save)</option><option value="zoom" :disabled="!zoom">Zoom{{ zoom ? ' (link made when you save)' : ' (not connected)' }}</option><option value="link">Google Meet, Teams or other (paste the link)</option></select></span></label>
               <label v-if="f.meetingApp === 'link'" class="cx-field">Meeting link<input v-model="f.meetingUrl" type="url" required placeholder="https://meet.google.com/…" /></label>
               <label class="ev-check"><input v-model="email" type="checkbox" /> Email the link to {{ f.contactEmail || 'the client' }}</label>
               <label class="ev-check"><input v-model="text" type="checkbox" /> Text the link to {{ f.phone && f.phone !== 'other' ? f.phone : 'the client' }}</label>
@@ -74,12 +74,14 @@
 <script>
 import { apiSend } from '@/_front/helpers/apiSend.js';
 import { minutesText, nextSlot, to24 } from './appointments.js';
+import ProviderLogo from './ProviderLogo.vue';
 // One form for the Calendar and Video Meetings. Nothing is sent to anybody unless a sending box is turned on, and the exact message is shown first.
 let n = 0;
 export default {
   name: 'EventForm',
   props: { meeting: Boolean, event: { type: Object, default: null }, start: { type: Object, default: () => ({}) }, types: { type: Array, default: () => [] }, zoom: Boolean, booked: { type: Array, default: () => [] } },
   emits: ['close', 'saved'],
+  components: { ProviderLogo },
   data() {
     const e = this.event || {}, s = this.start || {}, slot = nextSlot(s.date, this.booked);
     return { uid: 'ev' + ++n, members: [], me: '', look: '', searching: false, addresses: [], contacts: [], picked: null, typePhone: false, more: false, email: false, text: false, custom: false, customN: 3, customU: 60, preview: null, previewNote: '', error: '', busy: false, askAgain: false,
@@ -87,6 +89,8 @@ export default {
         meetingApp: e.meetingApp || 'jitsi', meetingUrl: e.meetingUrl || '', repeat: (e.repeat && e.repeat.freq) || '', until: (e.repeat && e.repeat.until) || '', reminders: e.reminders ? [...e.reminders] : e.id ? [] : [60], remindBy: e.remindBy || '', notes: e.notes || s.notes || '', clientReminders: e.id ? Boolean(e.clientReminders) : true } };
   },
   computed: {
+    // The platform the meeting will run on, so its logo shows next to the picker.
+    appName() { const f = this.f || {}; return f.meetingApp === 'jitsi' ? 'HushHawk' : f.meetingApp === 'zoom' ? 'Zoom' : f.meetingUrl || (this.event && this.event.meetingUrl) || 'Meeting link'; },
     heading() { return (this.event ? 'Edit ' : this.meeting ? 'Schedule ' : 'New ') + (this.meeting ? 'Meeting' : 'Event'); },
     people() {
       const names = this.members.map(m => m.name), team = this.members.filter(m => !m.shared).map(m => m.name), list = names.map(x => ({ v: x, l: x === this.me ? x + ' (you)' : x }));
@@ -175,4 +179,5 @@ export default {
 .ev-rem { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 6px; } .ev-rem .cx-chip { white-space: nowrap; } .ev-rem .cx-chip button { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 0 0 4px; } .ev-rem select { width: auto !important; } .ev-rem input { width: 76px !important; }
 .ev-prevbox b { font-size: 13px; color: #f6dc95; } .ev-prev { margin: 6px 0 0; padding: 10px 12px; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 9px; border: 1px solid rgba(64, 140, 230, .45); background: rgba(3, 14, 32, .85); color: #e6eefb; font: 12.5px/1.5 'Inter', Arial, sans-serif; }
 .ev-save { display: flex; gap: 8px; } .ev-save > .gold:first-child { flex: 1; justify-content: center; } @media (max-width: 560px) { .ev-three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ev-app { display: flex; align-items: center; gap: 8px; } .ev-app select { flex: 1; min-width: 0; }
 </style>

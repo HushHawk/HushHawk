@@ -477,5 +477,6 @@ export default {
 .cd-rowlink { cursor: pointer; } .cd-rowlink:hover td { background: rgba(241, 199, 91, .08); }
 .cd-lead { color: inherit; text-decoration: none; font-weight: 600; } .cd-lead:hover { color: #f1c75b; text-decoration: underline; }
 /* Whole dashboard plus its footer fits one 1080px screen. */
-html .hushhawk-gold .cx-page.cdash { padding-bottom: 4px !important; }
+html .hushhawk-gold .cx-page.cdash { padding-bottom: 0 !important; }
+:global(html .hushhawk-gold .command:has(.cdash) > footer) { margin-top: 4px !important; }
 </style>

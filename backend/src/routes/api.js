@@ -3683,6 +3683,29 @@ apiRouter.post('/dispositions/blast', async (req, res) => {
 // --- Contacts Rolodex (Podio App 30087414 Live Sync with PostgreSQL) ---
 // A contact is one person: two phones and emails, a role, a linked company, several segments, social links and an owner.
 const SOCIALS = ['facebook', 'linkedin', 'whatsapp'];
+// Default cadence for asking a contact for missing details; staff can set 1-5 asks, 1-30 days apart, when the first ask goes out.
+const INFO_ASK_MAX = 3, INFO_ASK_GAP_DAYS = 3;
+// What a contact did for us this month, in Eastern time: outreach, replies and the deals it led to.
+const RESULT_KINDS = { Opportunity: 'OPPORTUNITY', Referral: 'REFERRAL', Deal: 'DEAL_LINK', Contract: 'CONTRACT', Closed: 'CLOSED_DEAL' };
+async function networkMonth() {
+    const { rows: [m] } = await pool.query(`
+        WITH s AS (SELECT date_trunc('month', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York' AS start),
+             k AS (SELECT right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10) p1, right(regexp_replace(coalesce(phone2, ''), '\\D', '', 'g'), 10) p2,
+                          lower(coalesce(email, '')) e1, lower(coalesce(email2, '')) e2 FROM crm.seller_contacts),
+             th AS (SELECT t.id FROM core.conversation_desk_threads t
+                    WHERE EXISTS (SELECT 1 FROM k WHERE (length(right(regexp_replace(coalesce(t.contact_phone, ''), '\\D', '', 'g'), 10)) = 10 AND right(regexp_replace(coalesce(t.contact_phone, ''), '\\D', '', 'g'), 10) IN (k.p1, k.p2))
+                                                     OR (coalesce(t.contact_email, '') <> '' AND lower(t.contact_email) IN (k.e1, k.e2)))),
+             inbox AS (SELECT count(*) FILTER (WHERE m.sender_type <> 'lead')::int out_n, count(*) FILTER (WHERE m.sender_type = 'lead')::int in_n
+                       FROM core.conversation_desk_messages m, s WHERE m.thread_id IN (SELECT id FROM th) AND m.sent_at >= s.start),
+             own AS (SELECT count(*) FILTER (WHERE direction = 'OUTBOUND' AND coalesce(kind, '') <> 'MESSAGE')::int out_n, count(*) FILTER (WHERE direction = 'INBOUND')::int in_n,
+                            count(*) FILTER (WHERE kind = 'OPPORTUNITY')::int opp, count(*) FILTER (WHERE kind = 'REFERRAL')::int ref, count(*) FILTER (WHERE kind = 'DEAL_LINK')::int deals,
+                            count(*) FILTER (WHERE kind = 'CONTRACT')::int contracts, count(*) FILTER (WHERE kind = 'CLOSED_DEAL')::int closed
+                     FROM crm.contact_activity a, s WHERE a.at >= s.start)
+        SELECT inbox.out_n + own.out_n AS outreach, inbox.in_n + own.in_n AS responses, own.opp, own.ref, own.deals, own.contracts, own.closed FROM inbox, own`);
+    return { outreach: m.outreach, responses: m.responses, opportunities: m.opp, referrals: m.ref, dealsLinked: m.deals, contracts: m.contracts, closed: m.closed,
+        // A deal counts toward the 2-5 target once it is linked, under contract or closed; the furthest stage is what matters, so take the largest.
+        sourced: Math.max(m.deals, m.contracts, m.closed), target: { min: 2, max: 5 } };
+}
 const digits10 = v => String(v || '').replace(/\D/g, '').slice(-10);
 const contactDto = (row, act = {}) => {
     const name = row.seller_name || [row.first_name, row.last_name].filter(Boolean).join(' ');
@@ -3692,6 +3715,7 @@ const contactDto = (row, act = {}) => {
         company: row.company || '', companyId: row.company_id || null, type: row.contact_type || '', segments: row.segments || [],
         phone: row.phone || '', phone2: row.phone2 || '', email: row.email || '', email2: row.email2 || '', office: row.office_address || '',
         extra: Array.isArray(row.extra_values) ? row.extra_values : [], socials: Object.fromEntries(SOCIALS.map(k => [k, socials[k] && socials[k].url ? { url: socials[k].url, status: socials[k].status || 'Linked' } : null])),
+        opportunity: row.opportunity || '', infoCadence: { max: row.info_ask_max || INFO_ASK_MAX, gapDays: row.info_ask_gap_days || INFO_ASK_GAP_DAYS, fixed: Boolean(row.info_ask_max) },
         relStatus: row.relationship_status || '', owner: row.owner_name || '', nextFollowUp: row.next_follow_up ? ymdIn(new Date(row.next_follow_up)) : null,
         photo: row.photo || '', optedOut: Boolean(row.opted_out),
         tags: row.tags || [], property: row.property_address || '', status: row.lead_status || '',
@@ -3719,7 +3743,7 @@ async function contactActivitySummary(ids = null) {
                      FROM k JOIN th ON (length(th.p) = 10 AND th.p IN (k.p1, k.p2)) OR (th.e <> '' AND th.e IN (k.e1, k.e2))
                      JOIN core.conversation_desk_messages m ON m.thread_id = th.id GROUP BY k.id),
              act AS (SELECT contact_id id, max(at) FILTER (WHERE direction = 'INBOUND') reply, max(at) FILTER (WHERE direction = 'OUTBOUND') outreach,
-                            count(*) FILTER (WHERE kind = 'DEAL_LINK' AND at >= date_trunc('month', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York')::int deals
+                            count(*) FILTER (WHERE kind IN ('DEAL_LINK', 'CONTRACT', 'CLOSED_DEAL') AND at >= date_trunc('month', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York')::int deals
                      FROM crm.contact_activity WHERE $1::text[] IS NULL OR contact_id = ANY($1) GROUP BY contact_id)
         SELECT k.id, greatest(msg.outreach, act.outreach) AS last_outreach, greatest(msg.reply, act.reply) AS last_reply, coalesce(act.deals, 0) AS deals
         FROM k LEFT JOIN msg ON msg.id = k.id LEFT JOIN act ON act.id = k.id
@@ -3764,18 +3788,24 @@ function contactColumns(b) {
         out.photo = p || null;
     }
     if ('optedOut' in b) out.opted_out = Boolean(b.optedOut);
+    if ('opportunity' in b) {
+        const o = String(b.opportunity || '').trim();
+        if (o && !['High', 'Medium', 'Low'].includes(o)) { const e = new Error('Deal potential must be High, Medium or Low.'); e.status = 400; throw e; }
+        out.opportunity = o || null;
+    }
     return out;
 }
 
 apiRouter.get('/contacts', async (req, res) => {
     try {
-        const [{ rows }, act, { rows: companies }] = await Promise.all([
+        const [{ rows }, act, { rows: companies }, month] = await Promise.all([
             pool.query('SELECT * FROM crm.seller_contacts ORDER BY created_at DESC LIMIT 5000'),
             contactActivitySummary(),
-            pool.query('SELECT id, name, office_address, phone, email, website FROM crm.contact_companies ORDER BY name LIMIT 5000')
+            pool.query('SELECT id, name, office_address, phone, email, website FROM crm.contact_companies ORDER BY name LIMIT 5000'),
+            networkMonth()
         ]);
         const contacts = rows.map(r => contactDto(r, act[r.id])).map(c => ({ ...c, missing: contactMissing(c) }));
-        res.json({ total: rows.length, contacts, companies });
+        res.json({ total: rows.length, contacts, companies, month });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -3849,7 +3879,7 @@ apiRouter.get('/contacts/:id/activity', async (req, res) => {
         const phones = [c.phone, c.phone2].map(digits10).filter(p => p.length === 10), emails = [c.email, c.email2].map(e => String(e || '').toLowerCase().trim()).filter(Boolean);
         const [own, inbox, tasks] = await Promise.all([
             pool.query('SELECT id::text, at, channel, direction, kind, actor, note, outcome, deal_ref FROM crm.contact_activity WHERE contact_id = $1 ORDER BY at DESC LIMIT 300', [c.id]),
-            pool.query(`SELECT m.id, m.sent_at AS at, t.platform_id, m.sender_type, m.sender_name, left(m.content, 300) AS content, t.id AS thread_id
+            pool.query(`SELECT m.id, m.sent_at AS at, t.platform_id, m.sender_type, m.sender_name, left(m.content, 300) AS content, t.id AS thread_id, m.attachments
                         FROM core.conversation_desk_messages m JOIN core.conversation_desk_threads t ON t.id = m.thread_id
                         WHERE right(regexp_replace(coalesce(t.contact_phone, ''), '\\D', '', 'g'), 10) = ANY($1) OR lower(coalesce(t.contact_email, '')) = ANY($2)
                         ORDER BY m.sent_at DESC LIMIT 300`, [phones, emails]),
@@ -3860,7 +3890,8 @@ apiRouter.get('/contacts/:id/activity', async (req, res) => {
         const channelName = p => (p === 'email' ? 'Email' : p === 'smrtphone' ? 'Call' : 'Text');
         const items = [
             ...own.rows.map(r => ({ id: 'a-' + r.id, at: r.at, channel: r.channel, direction: r.direction, kind: r.kind, by: r.actor, text: r.note || '', outcome: r.outcome, deal: r.deal_ref })),
-            ...inbox.rows.map(r => ({ id: 'm-' + r.id, at: r.at, channel: channelName(r.platform_id), direction: r.sender_type === 'lead' ? 'INBOUND' : 'OUTBOUND', kind: 'MESSAGE', by: r.sender_name, text: readable(r.content).replace(/\s+/g, ' ').trim().slice(0, 200), threadId: r.thread_id })),
+            ...inbox.rows.map(r => ({ id: 'm-' + r.id, at: r.at, channel: channelName(r.platform_id), direction: r.sender_type === 'lead' ? 'INBOUND' : 'OUTBOUND', kind: 'MESSAGE', by: r.sender_name, text: readable(r.content).replace(/\s+/g, ' ').trim().slice(0, 200),
+                attachments: (Array.isArray(r.attachments) ? r.attachments : []).filter(f => f && f.id).slice(0, 10).map(f => ({ name: String(f.name || 'File'), url: '/api/v1/communications/attachments/' + f.id })), threadId: r.thread_id })),
             ...tasks.rows.map(r => ({ id: 't-' + r.id, at: r.at, channel: 'Task', direction: 'NOTE', kind: 'TASK', by: r.owner_id, text: r.title + (r.due_time ? ' (due ' + r.due_time + ')' : ''), outcome: r.status }))
         ].sort((a, b) => new Date(b.at) - new Date(a.at));
         const last = dir => items.find(i => i.direction === dir)?.at || null;
@@ -3872,51 +3903,62 @@ apiRouter.get('/contacts/:id/activity', async (req, res) => {
 });
 
 // Log a call, text, email, social message, reply or deal link with its outcome.
-const ACTIVITY_CHANNELS = ['Call', 'Text', 'Email', 'Facebook', 'LinkedIn', 'WhatsApp', 'Meeting', 'Letter', 'Note', 'Deal'];
+const ACTIVITY_CHANNELS = ['Call', 'Text', 'Email', 'Facebook', 'LinkedIn', 'WhatsApp', 'Meeting', 'Letter', 'Note', 'Deal', 'Opportunity', 'Referral', 'Contract', 'Closed'];
 apiRouter.post('/contacts/:id/activity', async (req, res) => {
     try {
         const b = req.body || {};
         const channel = ACTIVITY_CHANNELS.find(c => c.toLowerCase() === String(b.channel || '').toLowerCase());
         if (!channel) return res.status(400).json({ error: 'Pick how it happened: ' + ACTIVITY_CHANNELS.join(', ') + '.' });
         const direction = ['OUTBOUND', 'INBOUND', 'NOTE'].includes(String(b.direction || '').toUpperCase()) ? String(b.direction).toUpperCase() : 'OUTBOUND';
-        const kind = channel === 'Deal' ? 'DEAL_LINK' : String(b.kind || '').toUpperCase().replace(/[^A-Z_]/g, '').slice(0, 30) || null;
-        if (kind === 'DEAL_LINK' && !String(b.deal || '').trim()) return res.status(400).json({ error: 'Name the deal or property to link.' });
+        const result = RESULT_KINDS[channel] || null;
+        const kind = result || String(b.kind || '').toUpperCase().replace(/[^A-Z_]/g, '').slice(0, 30) || null;
+        if (['DEAL_LINK', 'CONTRACT', 'CLOSED_DEAL'].includes(kind) && !String(b.deal || '').trim()) return res.status(400).json({ error: 'Name the deal or property.' });
         const at = b.at ? new Date(b.at) : new Date();
         if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 864e5) return res.status(400).json({ error: 'The date is not valid.' });
         const { rows: [row] } = await pool.query(`INSERT INTO crm.contact_activity (contact_id, at, channel, direction, kind, actor, note, outcome, deal_ref)
             SELECT id, $2, $3, $4, $5, $6, $7, $8, $9 FROM crm.seller_contacts WHERE id = $1 RETURNING id::text, at`,
-            [req.params.id, at, channel, kind === 'DEAL_LINK' ? 'NOTE' : direction, kind, actorName(req), String(b.note || '').trim().slice(0, 2000) || null, String(b.outcome || '').trim().slice(0, 200) || null, String(b.deal || '').trim().slice(0, 200) || null]);
+            [req.params.id, at, channel, result ? 'NOTE' : direction, kind, actorName(req), String(b.note || '').trim().slice(0, 2000) || null, String(b.outcome || '').trim().slice(0, 200) || null, String(b.deal || '').trim().slice(0, 200) || null]);
         if (!row) return res.status(404).json({ error: 'Contact not found' });
-        if (direction === 'INBOUND' || kind === 'DEAL_LINK') await pool.query('UPDATE crm.seller_contacts SET updated_at = now() WHERE id = $1', [req.params.id]);
+        if (direction === 'INBOUND' || result) await pool.query('UPDATE crm.seller_contacts SET updated_at = now() WHERE id = $1', [req.params.id]);
         res.status(201).json({ ok: true, id: row.id, at: row.at });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
 });
 
-// Ask a contact for the details their profile is missing. At most 3 asks, at least 3 days apart, and never after they reply,
+// Ask a contact for the details their profile is missing, or for other people at their company. Staff pick what to ask for and
+// the cadence (1-5 asks, 1-30 days apart) on the first ask; it is then fixed for that contact. It never runs after they reply,
 // opt out, or the profile is complete. Every ask goes through the compliance gate and is logged.
-const INFO_ASK_MAX = 3, INFO_ASK_GAP_DAYS = 3;
+const INFO_ASKABLE = ['first name', 'last name', 'business name', 'email', 'phone', 'company contacts'];
 apiRouter.post('/contacts/:id/request-info', async (req, res) => {
     try {
         const { rows: [row] } = await pool.query('SELECT * FROM crm.seller_contacts WHERE id = $1', [req.params.id]);
         if (!row) return res.status(404).json({ error: 'Contact not found' });
-        const c = contactDto(row), missing = contactMissing(c).filter(m => m !== 'name');
+        const c = contactDto(row), b = req.body || {};
+        const gaps = contactMissing(c).filter(m => m !== 'name');
+        const picked = Array.isArray(b.ask) ? b.ask.map(x => String(x).toLowerCase()).filter(x => INFO_ASKABLE.includes(x)) : null;
+        // Only ask for what is really missing, plus company contacts when the staff member asked for them.
+        const missing = picked ? picked.filter(x => x === 'company contacts' || gaps.includes(x)) : gaps;
         const channel = String(req.body?.channel || (c.phone ? 'TEXT' : 'EMAIL')).toUpperCase() === 'EMAIL' ? 'EMAIL' : 'TEXT';
         const stop = why => res.status(409).json({ error: why, stopped: true });
         if (c.optedOut) return stop(`${c.name || 'This contact'} opted out, so no request is sent.`);
-        if (!missing.length) return stop('This profile is complete. Nothing to ask for.');
+        if (!missing.length) return stop(picked ? 'Those details are already on file. Nothing to ask for.' : 'This profile is complete. Nothing to ask for.');
         if (channel === 'TEXT' && !c.phone) return stop('There is no phone number to text.');
         if (channel === 'EMAIL' && !c.email) return stop('There is no email address to write to.');
         const { rows: asks } = await pool.query("SELECT at FROM crm.contact_activity WHERE contact_id = $1 AND kind = 'INFO_REQUEST' ORDER BY at", [c.id]);
-        if (asks.length >= INFO_ASK_MAX) return stop(`Already asked ${asks.length} times. The sequence has ended.`);
-        if (asks.length && Date.now() - new Date(asks[asks.length - 1].at).getTime() < INFO_ASK_GAP_DAYS * 864e5) return stop(`The last ask was under ${INFO_ASK_GAP_DAYS} days ago. Try again later.`);
+        const bound = (x, lo, hi, d) => { const n = Math.round(Number(x)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+        // The cadence is set by the first ask and cannot be stretched later.
+        const maxAsks = row.info_ask_max || (asks.length ? INFO_ASK_MAX : bound(b.maxAsks, 1, 5, INFO_ASK_MAX));
+        const gapDays = row.info_ask_gap_days || (asks.length ? INFO_ASK_GAP_DAYS : bound(b.gapDays, 1, 30, INFO_ASK_GAP_DAYS));
+        if (asks.length >= maxAsks) return stop(`Already asked ${asks.length} times. The sequence has ended.`);
+        if (asks.length && Date.now() - new Date(asks[asks.length - 1].at).getTime() < gapDays * 864e5) return stop(`The last ask was under ${gapDays} days ago. Try again later.`);
         if (asks.length) {
             const since = (await contactActivitySummary([c.id]))[c.id]?.lastReply;
             if (since && new Date(since) > new Date(asks[0].at)) return stop(`${c.name || 'They'} replied after the first ask, so the sequence stopped.`);
         }
         const firstName = c.firstName || (c.name || '').split(' ')[0] || 'there';
-        const want = missing.map(m => (m === 'phone' ? 'best phone number' : m === 'email' ? 'email address' : m)).join(', ');
+        const details = missing.filter(m => m !== 'company contacts').map(m => (m === 'phone' ? 'best phone number' : m === 'email' ? 'email address' : m));
+        const want = [details.join(', '), missing.includes('company contacts') ? 'the name and number of anyone else at your company we should know' : ''].filter(Boolean).join(', and ');
         const message = `Hi ${firstName}, this is ${actorName(req)} with Elite Homes USA Group. To keep your details right in our records, could you reply with your ${want}? Reply STOP to opt out.`;
         const gate = await ComplianceService.evaluateOutboundRequest({ channel, recipientPhone: channel === 'TEXT' ? c.phone : undefined, recipientEmail: channel === 'EMAIL' ? c.email : undefined, user: req.user });
         if (!gate.allowed) return res.status(403).json({ error: gate.checks.find(x => !x.passed)?.reason || 'Blocked by the compliance check.' });
@@ -3929,9 +3971,10 @@ apiRouter.post('/contacts/:id/request-info', async (req, res) => {
             if (!sent.success) return res.status(502).json({ error: 'The email was not sent: ' + (sent.error || 'check the email setup.') });
             outcome = 'SENT';
         }
+        if (!row.info_ask_max) await pool.query('UPDATE crm.seller_contacts SET info_ask_max = $2, info_ask_gap_days = $3 WHERE id = $1', [c.id, maxAsks, gapDays]);
         await pool.query(`INSERT INTO crm.contact_activity (contact_id, channel, direction, kind, actor, note, outcome) VALUES ($1, $2, 'OUTBOUND', 'INFO_REQUEST', $3, $4, $5)`,
-            [c.id, channel === 'TEXT' ? 'Text' : 'Email', actorName(req), `Asked for: ${want} (ask ${asks.length + 1} of ${INFO_ASK_MAX})`, outcome]);
-        res.status(201).json({ ok: true, channel, ask: asks.length + 1, of: INFO_ASK_MAX, asked: missing });
+            [c.id, channel === 'TEXT' ? 'Text' : 'Email', actorName(req), `Asked for: ${want} (ask ${asks.length + 1} of ${maxAsks}, every ${gapDays} days)`, outcome]);
+        res.status(201).json({ ok: true, channel, ask: asks.length + 1, of: maxAsks, gapDays, asked: missing });
     } catch (err) {
         res.status(err.status || 502).json({ error: err.message });
     }
