@@ -35,7 +35,7 @@
               <tr v-for="w in workShown" :key="w.id">
                 <td><span class="cx-chip" :class="prioClass(w.priority)">{{ w.priority }}</span></td>
                 <td><span class="cd-src"><HhIcon :name="srcIcon(w.source)" class="cd-src-ico" /> {{ shortSrc(w.source) }}</span></td>
-                <td class="cd-ellip" :title="w.lead">{{ w.lead }}</td>
+                <td class="cd-ellip"><a class="cd-lead" :href="'/seller-leads?lead=' + encodeURIComponent(w.id)" :title="'Open ' + w.lead" @click="go('/seller-leads?lead=' + encodeURIComponent(w.id), $event)">{{ w.lead }}</a></td>
                 <td class="cd-ellip">{{ w.owner }}</td>
                 <td><span class="cx-chip pink">{{ w.signals.length ? w.signals.slice(0, 2).join(' + ') : 'New lead' }}</span></td>
                 <td><button class="cx-btn gold sm" @click="doAction(w)"><HhIcon :name="actIcon(w.nextAction)" /> {{ w.nextAction }}</button></td>
@@ -63,7 +63,7 @@
             <colgroup><col style="width:27%"><col style="width:17%"><col style="width:38%"><col style="width:18%"></colgroup>
             <thead><tr><th>Property / Deal</th><th>Status</th><th>Deal Progress (Milestones)</th><th>Target Close</th></tr></thead>
             <tbody>
-              <tr v-for="r in d.deals.rows" :key="r.id">
+              <tr v-for="r in d.deals.rows" :key="r.id" class="cd-rowlink" title="Open this deal" @click="go('/acquisitions?deal=' + encodeURIComponent(r.id))">
                 <td><div class="cd-prop"><span class="cd-thumb"><HhIcon name="home" /></span><div><b>{{ r.address }}</b><small class="cx-muted">{{ r.city || 'Jacksonville, FL' }}</small></div></div></td>
                 <td><span class="cx-chip" :class="stageClass(r.status)">{{ r.status }}</span></td>
                 <td>
@@ -107,18 +107,18 @@
       <div class="cx-panel">
         <div class="cx-head"><span class="cd-badge gold" aria-hidden="true"><HhIcon name="radar" /></span><div><h3>Live Data</h3><p>New property records and signals as they hit the system.</p></div></div>
         <div class="cd-pills">
-          <button class="cd-cat" :class="{ on: liveFilter === '' }" @click="liveFilter = ''"><HhIcon name="activity" /><span>All<b>{{ d.liveData.total }}</b></span></button>
-          <button v-for="c in liveCatsShown" :key="c.key" class="cd-cat" :class="{ on: liveFilter === c.key, empty: !c.count }" @click="liveFilter = c.key"><HhIcon :name="c.icon" /><span>{{ c.name }}<b>{{ c.count }}</b></span></button>
+          <button class="cd-cat" :class="{ on: liveFilter === '' }" title="Open every live record in County Data" @click="openLive()"><HhIcon name="activity" /><span>All<b>{{ d.liveData.total }}</b></span></button>
+          <button v-for="c in liveCatsShown" :key="c.key" class="cd-cat" :class="{ on: liveFilter === c.key, empty: !c.count }" :title="'Open ' + c.name + ' records in County Data'" @click="openLive(c)"><HhIcon :name="c.icon" /><span>{{ c.name }}<b>{{ c.count }}</b></span></button>
         </div>
         <div v-if="liveRows.length" class="cx-table-wrap cd-scroll short">
           <table class="cx-table cd-fixed2">
             <colgroup><col style="width:66%"><col style="width:34%"></colgroup>
             <thead><tr><th>Fresh Records Feed (Latest)</th><th>Date / Time</th></tr></thead>
-            <tbody><tr v-for="(r, i) in liveRows" :key="i"><td><span class="cd-feed"><HhIcon :name="catIcon(r.label)" /><span><b>{{ r.label }}</b> – {{ r.address }}{{ r.city ? ', ' + r.city : '' }}</span></span></td><td class="cx-muted cd-nowrap" :title="dateTime(r.at)">{{ shortTime(r.at) }}</td></tr></tbody>
+            <tbody><tr v-for="(r, i) in liveRows" :key="i" class="cd-rowlink" :title="r.id ? 'Open this property' : ''" @click="r.id && go('/properties?id=' + r.id)"><td><span class="cd-feed"><HhIcon :name="catIcon(r.label)" /><span><b>{{ r.label }}</b> – {{ r.address }}{{ r.city ? ', ' + r.city : '' }}</span></span></td><td class="cx-muted cd-nowrap" :title="dateTime(r.at)">{{ shortTime(r.at) }}</td></tr></tbody>
           </table>
         </div>
         <div v-else class="cx-empty">{{ loaded ? (liveFilter ? 'No records in this category yet.' : 'No recorded signals yet.') : 'Loading…' }}</div>
-        <button class="cx-btn block cd-open" @click="go('/county-data')"><HhIcon name="clipboard" /> View All Live Records ({{ d.liveData.total }}) <HhIcon name="arrowRight" /></button>
+        <button class="cx-btn block cd-open" @click="openLive()"><HhIcon name="clipboard" /> View All Live Records ({{ d.liveData.total }}) <HhIcon name="arrowRight" /></button>
       </div>
 
       <!-- hawk radar -->
@@ -143,7 +143,7 @@
                 <td><div class="cd-prop"><span class="cd-thumb sm"><HhIcon name="home" /></span><div><b>{{ r.address }}</b><small class="cx-muted">{{ r.city }}</small></div></div></td>
                 <td><span v-for="s in r.signals.slice(0, 3)" :key="s" class="cx-chip pink cd-sig">{{ s }}</span></td>
                 <td><span class="cx-chip green">{{ r.score }}</span></td>
-                <td><button class="cx-btn gold sm" title="Review this property" @click="go('/properties?q=' + encodeURIComponent(r.address))"><HhIcon name="search" /> Review</button></td>
+                <td><button class="cx-btn gold sm" title="Review this property" @click="go('/properties?id=' + encodeURIComponent(r.id))"><HhIcon name="search" /> Review</button></td>
               </tr>
             </tbody>
           </table>
@@ -295,7 +295,9 @@ export default {
       this.go('/seller-leads');
     },
     channelLabel(k) { const c = (this.d.messages[k] || {}).platform_id; return k === 'email' ? 'All inboxes' : k === 'text' ? (c ? 'All numbers' : 'No number yet') : (c ? 'All lines' : 'No line yet'); },
-    openChannel(k) { this.msgTab = k; this.go('/communications'); },
+    openChannel(k) { this.msgTab = k; this.go('/communications?channel=' + ({ email: 'Email', text: 'Text', calls: 'Calls' }[k] || '')); },
+    // Live Data opens County Data Operations, carrying the picked signal category.
+    openLive(c) { if (!c) return this.go('/county-data?records=all'); this.go('/county-data?signals=' + encodeURIComponent(c.codes.join(',')) + '&label=' + encodeURIComponent(c.name.replace(/^\+/, ''))); },
     catIcon(label) { const c = this.liveCats.find(x => x.re && x.re.test(label)); return c ? c.icon : 'signal'; },
     money(n) { n = Number(n) || 0; return n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'K' : '$' + n; },
     prioClass(p) { return p === 'Urgent' ? 'red' : p === 'High' ? 'orange' : 'yellow'; },
@@ -472,4 +474,8 @@ export default {
 @media (max-width: 1300px) { .cd-row2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .cd-row2 > :last-child { grid-column: 1 / -1; } }
 @media (max-width: 1100px) { .cd-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; } }
 @media (max-width: 1000px) { .cd-row2 { grid-template-columns: 1fr; } .cd-tabs4, .cd-deal-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cd-rowlink { cursor: pointer; } .cd-rowlink:hover td { background: rgba(241, 199, 91, .08); }
+.cd-lead { color: inherit; text-decoration: none; font-weight: 600; } .cd-lead:hover { color: #f1c75b; text-decoration: underline; }
+/* Whole dashboard plus its footer fits one 1080px screen. */
+html .hushhawk-gold .cx-page.cdash { padding-bottom: 4px !important; }
 </style>

@@ -2073,3 +2073,58 @@ test('each of the 15 signals can have its own Outreach 1-3 letter; a signal with
         assert.equal((await json('DELETE', '/direct-mail/inhouse/signal-letter/2/FC')).status, 404);
     } finally { Mail.templateStore.load = originalLoad; }
 });
+
+test('contacts: a company with two contacts, two phones and emails, several segments, a channel link, info requests and a long-gap reply', async () => {
+    const tag = crypto.randomUUID().slice(0, 6), stamp = String(Date.now()).slice(-6), num = n => '904' + stamp + n;
+    const firm = `Example Law ${tag}`;
+    const a = await asJson(await json('POST', '/contacts', { firstName: 'Alex', lastName: 'Morgan', role: 'Attorney', company: firm, type: 'Legal', phone: num(1), email: `alex-${tag}@example.test` }));
+    assert.equal(a.status, 201, JSON.stringify(a.body));
+    assert.equal(a.body.name, 'Alex Morgan');
+    const b = await asJson(await json('POST', '/contacts', { name: 'Chris Reed', company: firm.toUpperCase(), type: 'Legal', email: `chris-${tag}@example.test` }));
+    assert.equal(b.status, 201);
+    assert.ok(a.body.companyId && a.body.companyId === b.body.companyId, 'both contacts link to one company record');
+
+    // one person, two phones, two emails, two segments; the second phone cannot start a duplicate record
+    const p = await asJson(await json('POST', '/contacts', { firstName: 'Maya', lastName: 'Reed', type: 'Realtor', phone: num(2), phone2: num(3), email: `maya-${tag}@example.test`, email2: `office-${tag}@example.test`,
+        segments: ['Active agents / Realtors', 'Brokers / brokerages'], socials: { linkedin: { url: 'https://www.linkedin.com/in/example' } } }));
+    assert.equal(p.status, 201, JSON.stringify(p.body));
+    assert.deepEqual(p.body.segments, ['Active agents / Realtors', 'Brokers / brokerages']);
+    assert.equal(p.body.socials.linkedin.url, 'https://www.linkedin.com/in/example');
+    assert.equal(p.body.socials.facebook, null);
+    const dupe = await asJson(await json('POST', '/contacts', { name: 'Maya R', phone: '(' + num(3).slice(0, 3) + ') ' + num(3).slice(3) }));
+    assert.equal(dupe.status, 409);
+    assert.equal(dupe.body.contactId, p.body.id);
+    assert.equal((await json('PATCH', '/contacts/' + p.body.id, { socials: { facebook: 'http://facebook.com/x' } })).status, 400);
+
+    // a contact reached long ago who replies much later keeps both events in one history
+    assert.equal((await json('POST', `/contacts/${p.body.id}/activity`, { channel: 'Call', direction: 'OUTBOUND', at: '2024-08-01T15:00:00Z', note: 'Intro call' })).status, 201);
+    assert.equal((await json('POST', `/contacts/${p.body.id}/activity`, { channel: 'Email', direction: 'INBOUND', at: '2026-08-01T15:00:00Z', note: 'Replied with a referral' })).status, 201);
+    assert.equal((await json('POST', `/contacts/${p.body.id}/activity`, { channel: 'Deal', deal: '123 Example Ave' })).status, 201);
+    const hist = (await asJson(await json('GET', `/contacts/${p.body.id}/activity`))).body;
+    assert.ok(hist.items.some(i => i.text === 'Intro call') && hist.items.some(i => i.text === 'Replied with a referral'));
+    assert.equal(new Date(hist.lastOutreach).toISOString(), '2024-08-01T15:00:00.000Z');
+    assert.equal(new Date(hist.lastReply).toISOString(), '2026-08-01T15:00:00.000Z');
+    const list = (await asJson(await json('GET', '/contacts'))).body;
+    const maya = list.contacts.find(c => c.id === p.body.id);
+    assert.equal(maya.dealsThisMonth, 1);
+    assert.equal(new Date(maya.lastReply).toISOString(), '2026-08-01T15:00:00.000Z');
+    assert.ok(list.companies.some(c => c.id === a.body.companyId));
+    assert.equal(list.contacts.filter(c => c.companyId === a.body.companyId).length, 2);
+
+    // incomplete profile: the ask is refused when nothing was sent, stops after a reply, and never runs past three asks
+    const thin = await asJson(await json('POST', '/contacts', { name: 'Jordan', phone: num(4) }));
+    assert.ok(thin.body.missing.includes('last name') && thin.body.missing.includes('email'));
+    const first = await json('POST', `/contacts/${thin.body.id}/request-info`, { channel: 'TEXT' });
+    assert.ok([403, 502].includes(first.status), 'no carrier in tests, so nothing is sent: ' + first.status);
+    const { rows: none } = await pool.query("SELECT 1 FROM crm.contact_activity WHERE contact_id = $1 AND kind = 'INFO_REQUEST'", [thin.body.id]);
+    assert.equal(none.length, 0, 'a failed ask is not logged as sent');
+    await pool.query("INSERT INTO crm.contact_activity (contact_id, at, channel, direction, kind, outcome) VALUES ($1, now() - interval '9 days', 'Text', 'OUTBOUND', 'INFO_REQUEST', 'SENT')", [thin.body.id]);
+    await json('POST', `/contacts/${thin.body.id}/activity`, { channel: 'Text', direction: 'INBOUND', note: 'Here is my email' });
+    const afterReply = await asJson(await json('POST', `/contacts/${thin.body.id}/request-info`, { channel: 'TEXT' }));
+    assert.equal(afterReply.status, 409);
+    assert.match(afterReply.body.error, /replied/);
+    await pool.query("INSERT INTO crm.contact_activity (contact_id, at, channel, direction, kind, outcome) SELECT $1, now() - interval '5 days', 'Text', 'OUTBOUND', 'INFO_REQUEST', 'SENT' FROM generate_series(1, 2)", [thin.body.id]);
+    assert.match((await asJson(await json('POST', `/contacts/${thin.body.id}/request-info`, {}))).body.error, /3 times/);
+    await json('PATCH', '/contacts/' + thin.body.id, { optedOut: true });
+    assert.match((await asJson(await json('POST', `/contacts/${thin.body.id}/request-info`, {}))).body.error, /opted out/);
+});

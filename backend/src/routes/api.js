@@ -3681,22 +3681,99 @@ apiRouter.post('/dispositions/blast', async (req, res) => {
 });
 
 // --- Contacts Rolodex (Podio App 30087414 Live Sync with PostgreSQL) ---
-const contactDto = row => {
-    const name = row.seller_name || '';
+// A contact is one person: two phones and emails, a role, a linked company, several segments, social links and an owner.
+const SOCIALS = ['facebook', 'linkedin', 'whatsapp'];
+const digits10 = v => String(v || '').replace(/\D/g, '').slice(-10);
+const contactDto = (row, act = {}) => {
+    const name = row.seller_name || [row.first_name, row.last_name].filter(Boolean).join(' ');
+    const socials = row.socials && typeof row.socials === 'object' ? row.socials : {};
     return {
-        id: row.id, name, company: row.company || '', type: row.contact_type || '', phone: row.phone || '', email: row.email || '',
+        id: row.id, name, firstName: row.first_name || '', lastName: row.last_name || '', role: row.role || '',
+        company: row.company || '', companyId: row.company_id || null, type: row.contact_type || '', segments: row.segments || [],
+        phone: row.phone || '', phone2: row.phone2 || '', email: row.email || '', email2: row.email2 || '', office: row.office_address || '',
+        extra: Array.isArray(row.extra_values) ? row.extra_values : [], socials: Object.fromEntries(SOCIALS.map(k => [k, socials[k] && socials[k].url ? { url: socials[k].url, status: socials[k].status || 'Linked' } : null])),
+        relStatus: row.relationship_status || '', owner: row.owner_name || '', nextFollowUp: row.next_follow_up ? ymdIn(new Date(row.next_follow_up)) : null,
+        photo: row.photo || '', optedOut: Boolean(row.opted_out),
         tags: row.tags || [], property: row.property_address || '', status: row.lead_status || '',
         initials: name.split(' ').filter(Boolean).map(w => w[0]).join('').toUpperCase().slice(0, 2),
-        lastTouch: row.updated_at || row.created_at, notes: row.notes || '', created_at: row.created_at,
+        lastTouch: [act.lastOutreach, act.lastReply, row.updated_at || row.created_at].filter(Boolean).map(d => new Date(d)).sort((a, b) => b - a)[0] || null,
+        lastOutreach: act.lastOutreach || null, lastReply: act.lastReply || null, dealsThisMonth: act.dealsThisMonth || 0,
+        notes: row.notes || '', created_at: row.created_at,
         // DocuSign, alerts and other systems saved as a seller before they were filtered. A person's own category wins.
         automated: isAutomatedSender(row.email) && !row.phone && ['', 'seller'].includes(String(row.contact_type || '').toLowerCase())
     };
 };
+// What a contact is still missing, so the team can ask for it.
+const contactMissing = c => [!c.firstName && !c.lastName && !c.name ? 'name' : null, !c.firstName ? 'first name' : null, !c.lastName ? 'last name' : null,
+    !c.phone ? 'phone' : null, !c.email ? 'email' : null, /agent|realtor|broker|lender|loan|legal|attorney|law|title|wholesal|contractor|vendor/i.test([c.type, ...(c.segments || [])].join(' ')) && !c.company ? 'business name' : null].filter(Boolean);
+
+// Last outreach and last reply for every contact: its own history plus the inbox threads that share one of its phones or emails.
+async function contactActivitySummary(ids = null) {
+    const { rows } = await pool.query(`
+        WITH k AS (SELECT id, right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10) p1, right(regexp_replace(coalesce(phone2, ''), '\\D', '', 'g'), 10) p2,
+                          lower(coalesce(email, '')) e1, lower(coalesce(email2, '')) e2 FROM crm.seller_contacts WHERE $1::text[] IS NULL OR id = ANY($1)),
+             th AS (SELECT id, right(regexp_replace(coalesce(contact_phone, ''), '\\D', '', 'g'), 10) p, lower(coalesce(contact_email, '')) e FROM core.conversation_desk_threads),
+             msg AS (SELECT k.id, max(m.sent_at) FILTER (WHERE m.sender_type = 'lead') reply, max(m.sent_at) FILTER (WHERE m.sender_type <> 'lead') outreach
+                     FROM k JOIN th ON (length(th.p) = 10 AND th.p IN (k.p1, k.p2)) OR (th.e <> '' AND th.e IN (k.e1, k.e2))
+                     JOIN core.conversation_desk_messages m ON m.thread_id = th.id GROUP BY k.id),
+             act AS (SELECT contact_id id, max(at) FILTER (WHERE direction = 'INBOUND') reply, max(at) FILTER (WHERE direction = 'OUTBOUND') outreach,
+                            count(*) FILTER (WHERE kind = 'DEAL_LINK' AND at >= date_trunc('month', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York')::int deals
+                     FROM crm.contact_activity WHERE $1::text[] IS NULL OR contact_id = ANY($1) GROUP BY contact_id)
+        SELECT k.id, greatest(msg.outreach, act.outreach) AS last_outreach, greatest(msg.reply, act.reply) AS last_reply, coalesce(act.deals, 0) AS deals
+        FROM k LEFT JOIN msg ON msg.id = k.id LEFT JOIN act ON act.id = k.id
+        WHERE msg.id IS NOT NULL OR act.id IS NOT NULL`, [ids]);
+    return Object.fromEntries(rows.map(r => [r.id, { lastOutreach: r.last_outreach, lastReply: r.last_reply, dealsThisMonth: r.deals }]));
+}
+
+// Find or make the company record for a typed company name, so coworkers link to one company instead of copies.
+async function companyIdFor(name, client = pool) {
+    const n = String(name || '').trim();
+    if (!n) return null;
+    const { rows: [row] } = await client.query(`INSERT INTO crm.contact_companies (id, name) VALUES ('co-' || md5(lower($1)), $1)
+        ON CONFLICT (id) DO UPDATE SET updated_at = crm.contact_companies.updated_at RETURNING id`, [n]);
+    return row.id;
+}
+
+// Turns the form's fields into column values. Only the fields sent are changed.
+function contactColumns(b) {
+    const out = {};
+    const text = v => (v == null ? null : String(v).trim().slice(0, 500) || null);
+    const map = { name: 'seller_name', firstName: 'first_name', lastName: 'last_name', role: 'role', company: 'company', type: 'contact_type', phone: 'phone', phone2: 'phone2',
+        email: 'email', email2: 'email2', office: 'office_address', property: 'property_address', notes: 'notes', relStatus: 'relationship_status', owner: 'owner_name' };
+    for (const [k, col] of Object.entries(map)) if (k in b) out[col] = text(b[k]);
+    if ('notes' in b && b.notes != null) out.notes = String(b.notes).trim().slice(0, 5000) || null;
+    if (!('name' in b) && ('firstName' in b || 'lastName' in b)) out.seller_name = [text(b.firstName), text(b.lastName)].filter(Boolean).join(' ') || null;
+    if ('tagsInput' in b) out.tags = Array.isArray(b.tagsInput) ? b.tagsInput.map(String) : String(b.tagsInput || '').split(',').map(t => t.trim()).filter(Boolean);
+    if ('segments' in b) out.segments = (Array.isArray(b.segments) ? b.segments : []).map(s => String(s).trim().slice(0, 60)).filter(Boolean).slice(0, 12);
+    if ('extra' in b) out.extra_values = JSON.stringify((Array.isArray(b.extra) ? b.extra : []).map(x => ({ label: String(x?.label || '').trim().slice(0, 60), value: String(x?.value || '').trim().slice(0, 300) })).filter(x => x.value).slice(0, 12));
+    if ('socials' in b) {
+        const s = b.socials || {};
+        out.socials = JSON.stringify(Object.fromEntries(SOCIALS.filter(k => s[k] && String(s[k].url || s[k]).trim()).map(k => {
+            const url = String(s[k].url || s[k]).trim().slice(0, 300);
+            if (!/^https:\/\//i.test(url)) { const e = new Error(`The ${k} link must start with https://`); e.status = 400; throw e; }
+            return [k, { url, status: String(s[k].status || 'Linked').slice(0, 30) }];
+        })));
+    }
+    if ('nextFollowUp' in b) out.next_follow_up = b.nextFollowUp ? parseDueDay(b.nextFollowUp) : null;
+    if ('photo' in b) {
+        const p = String(b.photo || '');
+        if (p && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(p)) { const e = new Error('The photo must be a PNG, JPEG or WebP image.'); e.status = 400; throw e; }
+        if (p.length > 200000) { const e = new Error('The photo is too large. Use a smaller picture.'); e.status = 400; throw e; }
+        out.photo = p || null;
+    }
+    if ('optedOut' in b) out.opted_out = Boolean(b.optedOut);
+    return out;
+}
 
 apiRouter.get('/contacts', async (req, res) => {
     try {
-        const { rows } = await pool.query('SELECT * FROM crm.seller_contacts ORDER BY created_at DESC LIMIT 5000');
-        res.json({ total: rows.length, contacts: rows.map(contactDto) });
+        const [{ rows }, act, { rows: companies }] = await Promise.all([
+            pool.query('SELECT * FROM crm.seller_contacts ORDER BY created_at DESC LIMIT 5000'),
+            contactActivitySummary(),
+            pool.query('SELECT id, name, office_address, phone, email, website FROM crm.contact_companies ORDER BY name LIMIT 5000')
+        ]);
+        const contacts = rows.map(r => contactDto(r, act[r.id])).map(c => ({ ...c, missing: contactMissing(c) }));
+        res.json({ total: rows.length, contacts, companies });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -3704,35 +3781,157 @@ apiRouter.get('/contacts', async (req, res) => {
 
 apiRouter.post('/contacts', async (req, res) => {
     try {
-        const { name, company, type, phone, email, tagsInput, notes, property } = req.body || {};
-        if (!name || !String(name).trim()) return res.status(400).json({ error: 'Name is required' });
-        if (!phone && !email) return res.status(400).json({ error: 'A phone number or email is required' });
-        const tags = tagsInput ? (Array.isArray(tagsInput) ? tagsInput : String(tagsInput).split(',').map(t => t.trim()).filter(Boolean)) : [];
+        const b = req.body || {};
+        const cols = contactColumns(b);
+        if (!cols.seller_name) return res.status(400).json({ error: 'Name is required' });
+        if (!cols.phone && !cols.email) return res.status(400).json({ error: 'A phone number or email is required' });
+        // The same phone or email is the same person: say so instead of making a second record.
+        const { rows: [dupe] } = await pool.query(`SELECT id, seller_name FROM crm.seller_contacts
+            WHERE ($1 <> '' AND $1 IN (right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10), right(regexp_replace(coalesce(phone2, ''), '\\D', '', 'g'), 10)))
+               OR ($2 <> '' AND $2 IN (lower(coalesce(email, '')), lower(coalesce(email2, '')))) LIMIT 1`, [digits10(cols.phone).length === 10 ? digits10(cols.phone) : '', String(cols.email || '').toLowerCase()]);
+        if (dupe) return res.status(409).json({ error: `${dupe.seller_name || 'A contact'} already has this phone or email. Open that contact and add the new details there.`, contactId: dupe.id });
+        cols.company_id = await companyIdFor(cols.company);
+        const keys = Object.keys(cols);
         const { rows: [row] } = await pool.query(
-            `INSERT INTO crm.seller_contacts (id, seller_name, phone, email, property_address, company, contact_type, tags, notes)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-            ['sel-' + crypto.randomUUID(), String(name).trim(), phone || null, email || null, property || null, company || null, type || null, tags, notes || null]);
-        await audit(pool, { actor: actorName(req), action: 'CONTACT_CREATED', entityType: 'CONTACT', entityId: crypto.randomUUID(), diff: { contactId: row.id, name } });
-        res.status(201).json(contactDto(row));
+            `INSERT INTO crm.seller_contacts (id, ${keys.join(', ')}) VALUES ($1, ${keys.map((_, i) => '$' + (i + 2)).join(', ')}) RETURNING *`,
+            ['sel-' + crypto.randomUUID(), ...keys.map(k => cols[k])]);
+        await audit(pool, { actor: actorName(req), action: 'CONTACT_CREATED', entityType: 'CONTACT', entityId: crypto.randomUUID(), diff: { contactId: row.id, name: row.seller_name } });
+        const c = contactDto(row);
+        res.status(201).json({ ...c, missing: contactMissing(c) });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(err.status || 500).json({ error: err.message });
     }
 });
 
 apiRouter.patch('/contacts/:id', async (req, res) => {
     try {
-        const b = req.body || {}, cols = { name: 'seller_name', company: 'company', type: 'contact_type', phone: 'phone', email: 'email', property: 'property_address', notes: 'notes' };
-        const sets = [], vals = [req.params.id];
+        const b = req.body || {};
         if ('name' in b && !String(b.name || '').trim()) return res.status(400).json({ error: 'Name is required' });
-        for (const [k, col] of Object.entries(cols)) if (k in b) { vals.push(b[k] == null ? null : String(b[k]).trim() || null); sets.push(`${col} = $${vals.length}`); }
-        if ('tagsInput' in b) { vals.push(Array.isArray(b.tagsInput) ? b.tagsInput : String(b.tagsInput || '').split(',').map(t => t.trim()).filter(Boolean)); sets.push(`tags = $${vals.length}`); }
-        if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
-        const { rows: [row] } = await pool.query(`UPDATE crm.seller_contacts SET ${sets.join(', ')}, updated_at = now() WHERE id = $1 RETURNING *`, vals);
+        const cols = contactColumns(b);
+        if ('company' in b) cols.company_id = await companyIdFor(cols.company);
+        const keys = Object.keys(cols);
+        if (!keys.length) return res.status(400).json({ error: 'Nothing to update' });
+        const { rows: [row] } = await pool.query(`UPDATE crm.seller_contacts SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')}, updated_at = now() WHERE id = $1 RETURNING *`, [req.params.id, ...keys.map(k => cols[k])]);
         if (!row) return res.status(404).json({ error: 'Contact not found' });
-        await audit(pool, { actor: actorName(req), action: 'CONTACT_UPDATED', entityType: 'CONTACT', entityId: crypto.randomUUID(), diff: { contactId: row.id, fields: Object.keys(b) } });
-        res.json(contactDto(row));
+        await audit(pool, { actor: actorName(req), action: 'CONTACT_UPDATED', entityType: 'CONTACT', entityId: crypto.randomUUID(), diff: { contactId: row.id, fields: Object.keys(b).filter(k => k !== 'photo') } });
+        const act = (await contactActivitySummary([row.id]))[row.id];
+        const c = contactDto(row, act);
+        res.json({ ...c, missing: contactMissing(c) });
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message });
+    }
+});
+
+// The company profile: its own details and every contact linked to it.
+apiRouter.patch('/contact-companies/:id', async (req, res) => {
+    try {
+        const b = req.body || {}, map = { name: 'name', office: 'office_address', phone: 'phone', email: 'email', website: 'website' }, sets = [], vals = [req.params.id];
+        if ('name' in b && !String(b.name || '').trim()) return res.status(400).json({ error: 'The company needs a name.' });
+        for (const [k, col] of Object.entries(map)) if (k in b) { vals.push(String(b[k] || '').trim().slice(0, 300) || null); sets.push(`${col} = $${vals.length}`); }
+        if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+        const { rows: [row] } = await pool.query(`UPDATE crm.contact_companies SET ${sets.join(', ')}, updated_at = now() WHERE id = $1 RETURNING *`, vals);
+        if (!row) return res.status(404).json({ error: 'Company not found' });
+        if ('name' in b) await pool.query('UPDATE crm.seller_contacts SET company = $2, updated_at = now() WHERE company_id = $1', [row.id, row.name]);
+        await audit(pool, { actor: actorName(req), action: 'CONTACT_COMPANY_UPDATED', entityType: 'CONTACT', entityId: crypto.randomUUID(), diff: { companyId: row.id, fields: Object.keys(b) } });
+        res.json(row);
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message });
+    }
+});
+
+// Everything that happened with a contact, newest first: logged outreach, replies, inbox messages on any of its numbers or emails, and tasks.
+apiRouter.get('/contacts/:id/activity', async (req, res) => {
+    try {
+        const { rows: [c] } = await pool.query('SELECT * FROM crm.seller_contacts WHERE id = $1', [req.params.id]);
+        if (!c) return res.status(404).json({ error: 'Contact not found' });
+        const phones = [c.phone, c.phone2].map(digits10).filter(p => p.length === 10), emails = [c.email, c.email2].map(e => String(e || '').toLowerCase().trim()).filter(Boolean);
+        const [own, inbox, tasks] = await Promise.all([
+            pool.query('SELECT id::text, at, channel, direction, kind, actor, note, outcome, deal_ref FROM crm.contact_activity WHERE contact_id = $1 ORDER BY at DESC LIMIT 300', [c.id]),
+            pool.query(`SELECT m.id, m.sent_at AS at, t.platform_id, m.sender_type, m.sender_name, left(m.content, 300) AS content, t.id AS thread_id
+                        FROM core.conversation_desk_messages m JOIN core.conversation_desk_threads t ON t.id = m.thread_id
+                        WHERE right(regexp_replace(coalesce(t.contact_phone, ''), '\\D', '', 'g'), 10) = ANY($1) OR lower(coalesce(t.contact_email, '')) = ANY($2)
+                        ORDER BY m.sent_at DESC LIMIT 300`, [phones, emails]),
+            pool.query(`SELECT task_id::text AS id, created_at AS at, title, status, due_time, owner_id FROM core.tasks
+                        WHERE (contact_email IS NOT NULL AND lower(contact_email) = ANY($2)) OR right(regexp_replace(coalesce(contact_phone, ''), '\\D', '', 'g'), 10) = ANY($1)
+                        ORDER BY created_at DESC LIMIT 100`, [phones, emails])
+        ]);
+        const channelName = p => (p === 'email' ? 'Email' : p === 'smrtphone' ? 'Call' : 'Text');
+        const items = [
+            ...own.rows.map(r => ({ id: 'a-' + r.id, at: r.at, channel: r.channel, direction: r.direction, kind: r.kind, by: r.actor, text: r.note || '', outcome: r.outcome, deal: r.deal_ref })),
+            ...inbox.rows.map(r => ({ id: 'm-' + r.id, at: r.at, channel: channelName(r.platform_id), direction: r.sender_type === 'lead' ? 'INBOUND' : 'OUTBOUND', kind: 'MESSAGE', by: r.sender_name, text: readable(r.content).replace(/\s+/g, ' ').trim().slice(0, 200), threadId: r.thread_id })),
+            ...tasks.rows.map(r => ({ id: 't-' + r.id, at: r.at, channel: 'Task', direction: 'NOTE', kind: 'TASK', by: r.owner_id, text: r.title + (r.due_time ? ' (due ' + r.due_time + ')' : ''), outcome: r.status }))
+        ].sort((a, b) => new Date(b.at) - new Date(a.at));
+        const last = dir => items.find(i => i.direction === dir)?.at || null;
+        res.json({ items, lastOutreach: last('OUTBOUND'), lastReply: last('INBOUND'), lastConversation: items.find(i => i.kind === 'MESSAGE')?.at || null,
+            nextFollowUp: c.next_follow_up ? ymdIn(new Date(c.next_follow_up)) : null });
     } catch (err) {
         res.status(500).json({ error: err.message });
+    }
+});
+
+// Log a call, text, email, social message, reply or deal link with its outcome.
+const ACTIVITY_CHANNELS = ['Call', 'Text', 'Email', 'Facebook', 'LinkedIn', 'WhatsApp', 'Meeting', 'Letter', 'Note', 'Deal'];
+apiRouter.post('/contacts/:id/activity', async (req, res) => {
+    try {
+        const b = req.body || {};
+        const channel = ACTIVITY_CHANNELS.find(c => c.toLowerCase() === String(b.channel || '').toLowerCase());
+        if (!channel) return res.status(400).json({ error: 'Pick how it happened: ' + ACTIVITY_CHANNELS.join(', ') + '.' });
+        const direction = ['OUTBOUND', 'INBOUND', 'NOTE'].includes(String(b.direction || '').toUpperCase()) ? String(b.direction).toUpperCase() : 'OUTBOUND';
+        const kind = channel === 'Deal' ? 'DEAL_LINK' : String(b.kind || '').toUpperCase().replace(/[^A-Z_]/g, '').slice(0, 30) || null;
+        if (kind === 'DEAL_LINK' && !String(b.deal || '').trim()) return res.status(400).json({ error: 'Name the deal or property to link.' });
+        const at = b.at ? new Date(b.at) : new Date();
+        if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 864e5) return res.status(400).json({ error: 'The date is not valid.' });
+        const { rows: [row] } = await pool.query(`INSERT INTO crm.contact_activity (contact_id, at, channel, direction, kind, actor, note, outcome, deal_ref)
+            SELECT id, $2, $3, $4, $5, $6, $7, $8, $9 FROM crm.seller_contacts WHERE id = $1 RETURNING id::text, at`,
+            [req.params.id, at, channel, kind === 'DEAL_LINK' ? 'NOTE' : direction, kind, actorName(req), String(b.note || '').trim().slice(0, 2000) || null, String(b.outcome || '').trim().slice(0, 200) || null, String(b.deal || '').trim().slice(0, 200) || null]);
+        if (!row) return res.status(404).json({ error: 'Contact not found' });
+        if (direction === 'INBOUND' || kind === 'DEAL_LINK') await pool.query('UPDATE crm.seller_contacts SET updated_at = now() WHERE id = $1', [req.params.id]);
+        res.status(201).json({ ok: true, id: row.id, at: row.at });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Ask a contact for the details their profile is missing. At most 3 asks, at least 3 days apart, and never after they reply,
+// opt out, or the profile is complete. Every ask goes through the compliance gate and is logged.
+const INFO_ASK_MAX = 3, INFO_ASK_GAP_DAYS = 3;
+apiRouter.post('/contacts/:id/request-info', async (req, res) => {
+    try {
+        const { rows: [row] } = await pool.query('SELECT * FROM crm.seller_contacts WHERE id = $1', [req.params.id]);
+        if (!row) return res.status(404).json({ error: 'Contact not found' });
+        const c = contactDto(row), missing = contactMissing(c).filter(m => m !== 'name');
+        const channel = String(req.body?.channel || (c.phone ? 'TEXT' : 'EMAIL')).toUpperCase() === 'EMAIL' ? 'EMAIL' : 'TEXT';
+        const stop = why => res.status(409).json({ error: why, stopped: true });
+        if (c.optedOut) return stop(`${c.name || 'This contact'} opted out, so no request is sent.`);
+        if (!missing.length) return stop('This profile is complete. Nothing to ask for.');
+        if (channel === 'TEXT' && !c.phone) return stop('There is no phone number to text.');
+        if (channel === 'EMAIL' && !c.email) return stop('There is no email address to write to.');
+        const { rows: asks } = await pool.query("SELECT at FROM crm.contact_activity WHERE contact_id = $1 AND kind = 'INFO_REQUEST' ORDER BY at", [c.id]);
+        if (asks.length >= INFO_ASK_MAX) return stop(`Already asked ${asks.length} times. The sequence has ended.`);
+        if (asks.length && Date.now() - new Date(asks[asks.length - 1].at).getTime() < INFO_ASK_GAP_DAYS * 864e5) return stop(`The last ask was under ${INFO_ASK_GAP_DAYS} days ago. Try again later.`);
+        if (asks.length) {
+            const since = (await contactActivitySummary([c.id]))[c.id]?.lastReply;
+            if (since && new Date(since) > new Date(asks[0].at)) return stop(`${c.name || 'They'} replied after the first ask, so the sequence stopped.`);
+        }
+        const firstName = c.firstName || (c.name || '').split(' ')[0] || 'there';
+        const want = missing.map(m => (m === 'phone' ? 'best phone number' : m === 'email' ? 'email address' : m)).join(', ');
+        const message = `Hi ${firstName}, this is ${actorName(req)} with Elite Homes USA Group. To keep your details right in our records, could you reply with your ${want}? Reply STOP to opt out.`;
+        const gate = await ComplianceService.evaluateOutboundRequest({ channel, recipientPhone: channel === 'TEXT' ? c.phone : undefined, recipientEmail: channel === 'EMAIL' ? c.email : undefined, user: req.user });
+        if (!gate.allowed) return res.status(403).json({ error: gate.checks.find(x => !x.passed)?.reason || 'Blocked by the compliance check.' });
+        let outcome;
+        if (channel === 'TEXT') {
+            await OutreachActionsService.sendText({ actor: actorName(req), recipientPhone: c.phone, contactName: c.name, message });
+            outcome = 'SENT';
+        } else {
+            const sent = await DeliveryService.email({ to: c.email, subject: 'Quick question about your contact details', text: message, leadName: c.name });
+            if (!sent.success) return res.status(502).json({ error: 'The email was not sent: ' + (sent.error || 'check the email setup.') });
+            outcome = 'SENT';
+        }
+        await pool.query(`INSERT INTO crm.contact_activity (contact_id, channel, direction, kind, actor, note, outcome) VALUES ($1, $2, 'OUTBOUND', 'INFO_REQUEST', $3, $4, $5)`,
+            [c.id, channel === 'TEXT' ? 'Text' : 'Email', actorName(req), `Asked for: ${want} (ask ${asks.length + 1} of ${INFO_ASK_MAX})`, outcome]);
+        res.status(201).json({ ok: true, channel, ask: asks.length + 1, of: INFO_ASK_MAX, asked: missing });
+    } catch (err) {
+        res.status(err.status || 502).json({ error: err.message });
     }
 });
 
@@ -4469,7 +4668,7 @@ apiRouter.get('/county-data/overview', async (req, res) => {
         const totalSignals = events.reduce((s, e) => s + e.n, 0);
         const categories = COUNTY_PILLARS.map(([key, label, codes]) => {
             const n = events.filter(e => codes.includes(e.pillar_code)).reduce((s, e) => s + e.n, 0);
-            return { key, label, count: n, pct: totalSignals ? Math.round((n / totalSignals) * 1000) / 10 : 0 };
+            return { key, label, codes, count: n, pct: totalSignals ? Math.round((n / totalSignals) * 1000) / 10 : 0 };
         });
         const active = registry.filter(c => c.records > 0);
         res.json({
@@ -5714,7 +5913,7 @@ apiRouter.get('/live', async (req, res) => {
 
 apiRouter.get('/dashboard/overview', async (req, res) => {
     try {
-        const [props, deals, leads, followUps, threads, events, radar, recent] = await Promise.all([
+        const [props, deals, leads, followUps, threads, events, radar, recent, pillarCounts] = await Promise.all([
             pool.query(`SELECT count(*)::int AS total, coalesce(sum(assessed_value), 0) AS value, count(*) FILTER (WHERE bal IS NOT NULL AND assessed_value > 0)::int AS with_loan,
                                coalesce(sum(assessed_value - bal) FILTER (WHERE bal IS NOT NULL AND assessed_value > 0), 0) AS equity
                         FROM (SELECT assessed_value, CASE WHEN metadata->>'loan_balance' ~ '^[0-9]+([.][0-9]+)?$' THEN (metadata->>'loan_balance')::numeric END AS bal FROM core.properties) p`),
@@ -5729,7 +5928,7 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
                         WHERE l.lead_kind IN ('SELLER', 'NEEDS_REVIEW') ORDER BY l.created_at DESC LIMIT 300`),
             pool.query(`SELECT count(*)::int AS n FROM core.tasks WHERE coalesce(is_completed, false) = false`).catch(() => ({ rows: [{ n: 0 }] })),
             pool.query(`SELECT platform_id, count(*)::int AS threads, coalesce(sum(unread_count), 0)::int AS unread FROM core.conversation_desk_threads GROUP BY platform_id`),
-            pool.query(`SELECT e.pillar_code, coalesce(e.event_date::timestamptz, e.created_at) AS at, p.address_line1, p.city
+            pool.query(`SELECT e.pillar_code, e.property_id, coalesce(e.event_date::timestamptz, e.created_at) AS at, p.address_line1, p.city
                         FROM core.pillar_events e JOIN core.properties p USING (property_id)
                         WHERE e.verification_status <> 'REJECTED' ORDER BY coalesce(e.event_date::timestamptz, e.created_at) DESC LIMIT 200`),
             pool.query(`SELECT p.property_id, p.address_line1, p.city, c.county_name, array_agg(DISTINCT e.pillar_code) AS pillars, max(coalesce(e.event_date::timestamptz, e.created_at)) AS latest
@@ -5738,7 +5937,9 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
                         ORDER BY count(DISTINCT e.pillar_code) DESC, max(coalesce(e.event_date::timestamptz, e.created_at)) DESC LIMIT 50`),
             pool.query(`SELECT m.id, m.thread_id, m.sender_type, m.sent_at, left(m.content, 400) AS content, t.contact_name, t.contact_email, t.contact_phone, t.platform_id, t.unread_count,
                                coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(m.attachments) = 'array' THEN m.attachments END), 0)::int AS files
-                        FROM core.conversation_desk_messages m JOIN core.conversation_desk_threads t ON t.id = m.thread_id ORDER BY m.sent_at DESC NULLS LAST LIMIT 80`)
+                        FROM core.conversation_desk_messages m JOIN core.conversation_desk_threads t ON t.id = m.thread_id ORDER BY m.sent_at DESC NULLS LAST LIMIT 80`),
+            // Every recorded signal, counted in full (the feed above only carries the newest 200).
+            pool.query(`SELECT pillar_code, count(*)::int AS n FROM core.pillar_events WHERE verification_status <> 'REJECTED' GROUP BY pillar_code`)
         ]);
         const now = Date.now();
         // Steps ticked in Contracts count here too, so this page and Contracts always agree.
@@ -5770,7 +5971,7 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
         const rank = { Urgent: 0, High: 1, Medium: 2 };
         work.sort((a, b) => rank[a.priority] - rank[b.priority] || new Date(b.createdAt) - new Date(a.createdAt));
 
-        const byPillar = {}; events.rows.forEach(e => { byPillar[e.pillar_code] = (byPillar[e.pillar_code] || 0) + 1; });
+        const byPillar = {}; pillarCounts.rows.forEach(e => { byPillar[e.pillar_code] = e.n; });
         const platform = id => threads.rows.find(r => r.platform_id === id) || { threads: 0, unread: 0 };
         res.json({
             kpis: {
@@ -5801,8 +6002,8 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
                 total: threads.rows.reduce((s, r) => s + r.threads, 0), unread: threads.rows.reduce((s, r) => s + r.unread, 0)
             },
             liveData: {
-                total: events.rows.length, byPillar: Object.entries(byPillar).map(([code, n]) => ({ code, name: pillarName(code), count: n })).sort((a, b) => b.count - a.count),
-                feed: events.rows.slice(0, 20).map(e => ({ code: e.pillar_code, label: pillarName(e.pillar_code), address: e.address_line1 || '—', city: e.city || '', at: e.at }))
+                total: pillarCounts.rows.reduce((s, e) => s + e.n, 0), byPillar: Object.entries(byPillar).map(([code, n]) => ({ code, name: pillarName(code), count: n })).sort((a, b) => b.count - a.count),
+                feed: events.rows.slice(0, 20).map(e => ({ id: e.property_id, code: e.pillar_code, label: pillarName(e.pillar_code), address: e.address_line1 || '—', city: e.city || '', at: e.at }))
             },
             radar: {
                 // High priority: more than one signal, or a time-sensitive one (foreclosure, tax deed or tax sale, probate).
