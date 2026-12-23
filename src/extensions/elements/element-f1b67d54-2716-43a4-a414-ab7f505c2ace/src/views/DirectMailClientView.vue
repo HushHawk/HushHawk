@@ -77,14 +77,9 @@
             <small>{{ t.letter ? t.letter.filename : 'No letter uploaded' }}</small><small>{{ t.envelope ? 'Envelope ready' : 'No envelope yet' }}{{ t.letterB ? ' · version B ready' : '' }}</small></div></div>
           <button class="dm-sigbar" @click="pop = 'sigletters'"><HhIcon name="layers" /><b>15 Signals × 3 Letters</b><span>{{ sigLetterCount }} of 45 signal letters set</span><em>{{ sigLetterCount < 45 ? 'Others use the general letter' : 'All set' }}</em><HhIcon name="chevronRight" /></button>
           <div class="dm-ltools"><button class="cx-btn sm" @click="toProduction()"><HhIcon name="edit" /> Edit Letter</button><button class="cx-btn sm" @click="toProduction()"><HhIcon name="sliders" /> Customize &amp; Merge Fields</button><button class="cx-btn sm" @click="go('/hawkai')"><HhIcon name="sparkles" /> HawkAI Rewrite</button><button class="cx-btn sm" title="Upload a second version of a letter and split the run between the two" @click="toProduction(2)"><HhIcon name="layers" /> A/B Test</button><button class="cx-btn sm" @click="toProduction(2)"><HhIcon name="eye" /> Full Preview</button><button class="cx-btn sm" @click="toProduction()"><HhIcon name="download" /> Download PDF</button></div>
-        </div>
-        <div class="cx-panel dm-resp-panel">
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="link" /></span><div><h3>Response Tracking &amp; Attribution</h3></div></div>
-        <div class="dm-resp"><div v-for="c in channelCards" :key="c.l" :class="c.c" :title="c.t"><HhIcon :name="c.i" :size="22" /><b>{{ c.l }}</b><strong>{{ c.v }}</strong></div></div>
-        <p class="cx-muted dm-note">{{ sumT('mailed') }} mailed · {{ sumT('problems') }} returned or opted out. Calls, texts and emails count when they arrive after that property's letter was mailed.</p>
         <template v-if="abRows.length"><h5 class="dm-h5">A/B Test Results</h5>
           <table class="cx-table"><thead><tr><th>Letter</th><th>Version</th><th>Letters</th><th>Scanned</th><th>Responded</th></tr></thead><tbody><tr v-for="v in abRows" :key="v.touch + v.variant"><td>{{ touchName(v.touch) }}</td><td><b>{{ v.variant }}</b> <span v-if="v.best" class="cx-chip green">Ahead</span></td><td>{{ v.pieces }}</td><td>{{ v.scanned }} <small>{{ rate(v.scanned, v.mailed) }}</small></td><td>{{ v.responded }} <small>{{ rate(v.responded, v.mailed) }}</small></td></tr></tbody></table></template>
-      </div>
+        </div>
       </div>
 
       <div class="dm-right">
@@ -94,6 +89,11 @@
           <div v-if="coverage.counties.length" class="dm-legend"><span>Fewer</span><i></i><span>More letters</span></div>
           <ul v-if="coverage.counties.length" class="dm-rows"><li v-for="c in coverage.counties.slice(0, 3)" :key="c.code"><HhIcon name="mapPin" class="cx-gold" />{{ c.name || c.code }}<small>{{ c.mailed }} mailed · {{ c.responded }} responded</small><em>{{ c.pieces }}</em></li></ul>
           <p v-else class="cx-muted dm-note">The map fills in when the first mailing run is built.</p>
+        </div>
+        <div class="cx-panel dm-resp-panel">
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="link" /></span><div><h3>Response Tracking &amp; Attribution</h3></div></div>
+        <div class="dm-resp"><div v-for="c in channelCards" :key="c.l" :class="c.c" :title="c.t"><HhIcon :name="c.i" :size="22" /><b>{{ c.l }}</b><strong>{{ c.v }}</strong></div></div>
+        <p class="cx-muted dm-note">{{ sumT('mailed') }} mailed · {{ sumT('problems') }} returned or opted out. Calls, texts and emails count when they arrive after that property's letter was mailed.</p>
         </div>
       </div>
     </div>
@@ -378,4 +378,10 @@ export default {
 .dm-letter { cursor: pointer; } .dm-letter .dm-sheet { transition: transform .15s, box-shadow .15s; } .dm-letter:hover .dm-sheet, .dm-letter:focus-visible .dm-sheet { transform: translateY(-2px); box-shadow: 0 0 0 2px #f1c75b, 0 8px 24px rgba(241, 199, 91, .25); }
 .dm-ltools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .dm-roi { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; font-size: 13px; } .dm-roi dt { color: #cfd9ea; } .dm-roi dd { margin: 0; font-weight: 800; color: #fff; text-align: right; } .dm-note { font-size: 11.5px; margin: 8px 0 0; }
+/* Response Tracking sits under the map in the right column so the whole page fits one desktop screen. */
+.dm-right .dm-resp-panel .dm-resp { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.dm-right .dm-resp-panel .dm-resp > div { padding: 6px; }
+.dm-right .dm-resp-panel .dm-note { font-size: 11px; line-height: 1.35; }
+.dm-right .dm-resp-panel .cx-table { display: block; overflow-x: auto; font-size: 11px; }
+.dm-ltools ~ .dm-h5 { margin: 10px 0 4px; }
 </style>
