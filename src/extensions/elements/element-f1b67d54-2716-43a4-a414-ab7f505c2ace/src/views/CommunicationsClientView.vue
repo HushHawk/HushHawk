@@ -51,48 +51,72 @@
 
     <div class="cx-panel cm-bar">
       <label><HhIcon name="signal" /> Channel<select v-model="f.channel" class="cx-input"><option value="">All (Phone, Email, Text)</option><option v-for="c in channelOpts" :key="c.v" :value="c.v">{{ c.l }} ({{ c.n }})</option></select></label>
-      <label><HhIcon name="workflow" /> Department<select v-model="f.dept" class="cx-input"><option value="">All</option><option v-for="d in ['Acquisitions', 'Contracts', 'Closing', 'Unassigned']" :key="d">{{ d }}</option></select></label>
-      <label><HhIcon name="flag" /> Priority<select v-model="f.pri" class="cx-input"><option value="">All</option><option value="high">High (waiting over 24h)</option><option value="normal">Normal</option></select></label>
-      <label><HhIcon name="home" /> Property<select v-model="f.property" class="cx-input"><option value="">All</option><option value="linked">Linked to a property</option><option value="none">No property yet</option></select></label>
       <label><HhIcon name="user" /> Assignee<select v-model="f.owner" class="cx-input"><option value="">All</option><option v-for="o in owners" :key="o">{{ o }}</option></select></label>
       <label><HhIcon name="checkCircle" /> Response status<select v-model="f.status" class="cx-input"><option value="">All</option><option>Unread</option><option>Awaiting reply</option><option>Replied</option><option>Snoozed</option><option>Completed</option></select></label>
+      <button class="cx-btn sm" :class="{ gold: moreCount }" @click="filtersOpen = true"><HhIcon name="sliders" /> More filters{{ moreCount ? ' (' + moreCount + ')' : '' }}</button>
+      <Teleport to="body"><div v-if="filtersOpen" class="cm-pop-bg" @click.self="filtersOpen = false"><div class="cx-panel cm-pop cm-more" role="dialog" aria-label="More filters">
+        <h3 class="cm-pop-title"><HhIcon name="sliders" /> More filters</h3>
+        <label><HhIcon name="workflow" /> Department<select v-model="f.dept" class="cx-input"><option value="">All</option><option v-for="d in ['Acquisitions', 'Contracts', 'Closing', 'Unassigned']" :key="d">{{ d }}</option></select></label>
+        <label><HhIcon name="flag" /> Priority<select v-model="f.pri" class="cx-input"><option value="">All</option><option value="high">High (waiting over 24h)</option><option value="normal">Normal</option></select></label>
+        <label><HhIcon name="home" /> Property<select v-model="f.property" class="cx-input"><option value="">All</option><option value="linked">Linked to a property</option><option value="none">No property yet</option></select></label>
+        <button class="cx-btn gold" @click="filtersOpen = false">Done</button>
+        <button class="cx-btn sm cm-pop-x" title="Close" @click="filtersOpen = false"><HhIcon name="x" /></button>
+      </div></div></Teleport>
       <button class="cx-btn sm cm-reset" @click="resetFilters"><HhIcon name="refresh" /> Reset</button>
       <span class="cm-bar-sp"></span>
       <button class="cx-btn sm" :disabled="syncing" title="Read the newest messages from Podio now" @click="sync"><HhIcon name="refresh" /> {{ syncing ? 'Syncing…' : 'Podio' }}</button>
       <button class="cx-btn sm" :title="classic ? 'Back to the inbox view' : 'Open the message desk view'" @click="classic = !classic"><HhIcon :name="classic ? 'grid' : 'messages'" /> {{ classic ? 'Inbox' : 'Desk' }}</button>
     </div>
 
+    <Teleport to="body"><div v-if="contactPop" class="cm-pop-bg" @click.self="contactPop = null"><div class="cx-panel cm-pop cm-cpop" role="dialog" :aria-label="contactPop.name">
+      <div class="cm-who-main"><span class="cm-big-av">{{ contactPop.initials || initials(contactPop.name) }}</span><div><h3 class="cm-pop-title">{{ contactPop.name }}</h3><small>{{ contactPop.type || 'Contact' }}{{ contactPop.company ? ' · ' + contactPop.company : '' }}</small></div></div>
+      <p v-if="contactPop.phone"><HhIcon name="phone" /> {{ contactPop.phone }}</p><p v-if="contactPop.email"><HhIcon name="mail" /> {{ contactPop.email }}</p>
+      <p class="cx-muted">No messages with this contact yet.</p>
+      <div class="cm-cpop-btns">
+        <button class="cx-btn gold" :disabled="!contactPop.phone" @click="dialPhone(contactPop.phone)"><HhIcon name="phone" /> Call</button>
+        <a class="cx-btn" :class="{ dis: !contactPop.email }" :href="contactPop.email ? 'mailto:' + contactPop.email : undefined"><HhIcon name="mail" /> Email</a>
+        <button class="cx-btn" @click="go('/contacts')"><HhIcon name="users" /> Open in Contacts</button>
+      </div>
+      <button class="cx-btn sm cm-pop-x" title="Close" @click="contactPop = null"><HhIcon name="x" /></button>
+    </div></div></Teleport>
     <div v-if="classic" class="cm-inbox"><CommunicationsView /></div>
 
     <div v-else class="cm-main">
       <!-- unified inbox -->
       <div class="cx-panel light cm-list">
         <div class="cm-list-head">
-          <h3><HhIcon name="inbox" /> Unified Inbox ({{ filtered.length }})</h3>
-          <div class="cm-search"><HhIcon name="search" /><input v-model="q" placeholder="Search conversations, contacts, or properties…" /></div>
+          <div class="cm-vtabs">
+            <button :class="{ on: side === 'inbox' }" @click="side = 'inbox'"><HhIcon name="inbox" /> Unified Inbox ({{ filtered.length }})</button>
+            <button :class="{ on: side === 'contacts' }" @click="openContacts"><HhIcon name="users" /> Contacts{{ contactsLoaded ? ' (' + contactRows.length + ')' : '' }}</button>
+          </div>
+          <div class="cm-search"><HhIcon name="search" /><input v-model="q" :placeholder="side === 'inbox' ? 'Search conversations, contacts, or properties…' : 'Search contacts by name, phone or email…'" /></div>
         </div>
-        <div class="cx-table-wrap">
-          <table class="cx-table light cm-table">
-            <colgroup><col style="width:34px"><col style="width:20%"><col style="width:18%"><col><col style="width:134px"><col style="width:58px"><col style="width:66px"><col style="width:124px"></colgroup>
-            <thead><tr><th></th><th>Contact</th><th>Property</th><th>Last message</th><th>Last</th><th title="Assigned to">Owner</th><th title="How long the contact has been waiting for our reply, or how fast we last replied. Over 24 hours is red.">SLA</th><th>Status</th></tr></thead>
-            <tbody>
-              <tr v-for="t in pageRows" :key="t.id" :class="{ on: sel && sel.id === t.id, unread: t.unread }" @click="pick(t)">
-                <td><span class="cm-chan" :class="chanClass(t)" :title="t.type"><HhIcon :name="chanIcon(t)" /></span></td>
-                <td><b>{{ t.contact || 'Unknown' }}</b><small v-if="t.phone && t.phone !== t.contact">{{ t.phone }}</small></td>
-                <td><span v-if="t.address">{{ t.address }}</span><span v-else class="cx-muted">—</span></td>
-                <td><b class="cm-subj">{{ subject(t) }}</b><small>{{ preview(t) }}</small></td>
-                <td>{{ whenOf(lastAt(t), t.time) }}</td>
-                <td><span v-if="lead(t) && lead(t).assignee" class="cm-av" :title="lead(t).assignee">{{ initials(lead(t).assignee) }}</span><span v-else class="cx-muted">—</span></td>
-                <td><b v-if="sla(t)" class="cm-sla" :class="sla(t).cls" :title="sla(t).title">{{ sla(t).text }}</b><span v-else class="cx-muted">—</span></td>
-                <td><span class="cx-chip" :class="statusOf(t).cls">{{ statusOf(t).label }}</span></td>
-              </tr>
-              <tr v-if="!pageRows.length"><td colspan="8" class="cx-muted">{{ loaded ? 'No conversations match these filters.' : 'Loading conversations…' }}</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="cm-pager">
+        <ul v-if="side === 'inbox'" class="cm-vlist">
+          <li v-for="t in pageRows" :key="t.id" :class="{ on: sel && sel.id === t.id, unread: t.unread }" tabindex="0" @click="pick(t)" @keydown.enter="pick(t)">
+            <span class="cm-chan" :class="chanClass(t)" :title="t.type"><HhIcon :name="chanIcon(t)" /></span>
+            <div class="cm-vl-main">
+              <div class="cm-vl-top"><b>{{ t.contact || 'Unknown' }}</b><em>{{ whenOf(lastAt(t), t.time) }}</em></div>
+              <span class="cm-vl-subj">{{ subject(t) }}</span>
+              <small>{{ preview(t) }}</small>
+              <div class="cm-vl-meta"><span class="cx-chip" :class="statusOf(t).cls">{{ statusOf(t).label }}</span><b v-if="sla(t)" class="cm-sla" :class="sla(t).cls" :title="sla(t).title">{{ sla(t).text }}</b><span v-if="t.address" class="cm-vl-addr"><HhIcon name="home" /> {{ t.address }}</span><span v-if="lead(t) && lead(t).assignee" class="cm-av" :title="lead(t).assignee">{{ initials(lead(t).assignee) }}</span></div>
+            </div>
+          </li>
+          <li v-if="!pageRows.length" class="cm-vl-empty">{{ loaded ? 'No conversations match these filters.' : 'Loading conversations…' }}</li>
+        </ul>
+        <ul v-else class="cm-vlist">
+          <li v-for="c in contactRows.slice(0, 60)" :key="c.id" tabindex="0" @click="openContact(c)" @keydown.enter="openContact(c)">
+            <span class="cm-big-av sm">{{ c.initials || initials(c.name) }}</span>
+            <div class="cm-vl-main">
+              <div class="cm-vl-top"><b>{{ c.name || 'Unknown' }}</b><em>{{ c.type || '' }}</em></div>
+              <small v-if="c.phone"><HhIcon name="phone" /> {{ c.phone }}</small><small v-if="c.email"><HhIcon name="mail" /> {{ c.email }}</small>
+              <div v-if="threadFor(c)" class="cm-vl-meta"><span class="cx-chip blue">Has messages</span></div>
+            </div>
+          </li>
+          <li v-if="!contactRows.length" class="cm-vl-empty">{{ contactsLoaded ? 'No contacts match.' : 'Loading contacts…' }}</li>
+        </ul>
+        <div v-if="side === 'inbox'" class="cm-pager">
           <span>Showing {{ filtered.length ? (page - 1) * per + 1 : 0 }}–{{ Math.min(page * per, filtered.length) }} of {{ filtered.length }}</span>
-          <label>Rows <select v-model.number="rowsPick" class="cx-input" title="Auto fills the space beside the conversation on big screens"><option :value="0">Auto</option><option :value="8">8</option><option :value="12">12</option><option :value="20">20</option></select></label>
+          <label title="Rows per page">Rows <select v-model.number="rowsPick" class="cx-input" title="Auto fills the space beside the conversation on big screens"><option :value="0">Auto</option><option :value="8">8</option><option :value="12">12</option><option :value="20">20</option></select></label>
           <div class="cm-pages"><button class="cx-btn sm" :disabled="page <= 1" @click="page--"><HhIcon name="arrowLeft" /></button><b>{{ page }} / {{ pages }}</b><button class="cx-btn sm" :disabled="page >= pages" @click="page++"><HhIcon name="arrowRight" /></button></div>
         </div>
       </div>
@@ -207,7 +231,7 @@ export default {
   components: { CommunicationsView },
   emits: ['navigate'],
   data: () => ({
-    shared: false, conn: false, callsOpen: false, replyOpen: false, testing: '', tests: {}, allAudit: false,
+    shared: false, conn: false, callsOpen: false, replyOpen: false, filtersOpen: false, side: 'inbox', contacts: [], contactsLoaded: false, contactPop: null, testing: '', tests: {}, allAudit: false,
     threads: [], tasks: [], activeCall: null, phoneStatus: {}, leads: [], settings: null, loaded: false, classic: false, syncing: false, busy: false,
     only: '', q: '', f: { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }, local: {}, me: '', ai: null, aiBusy: false, aiErr: '', audits: [], page: 1, per: 8, rowsPick: 0,
     sel: null, tl: 'all', msgKey: '', draft: '', sending: false, feedback: '', sendErr: false, sendOk: false,
@@ -266,6 +290,11 @@ export default {
       this.threads.forEach(t => (t.messages || []).forEach((m, i) => { if (t.type === 'Calls' || m.isCall) out.push({ key: t.id + ':' + i, thread: t, contact: t.contact || t.phone || 'Unknown', text: this.plain(m.text || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"), at: m.timestamp || m.at || t.time, time: m.time || t.time, outgoing: m.outgoing || m.sender === 'rep', duration: m.duration || '', recordingUrl: m.recordingUrl || '' }); }));
       return out.sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0)).slice(0, 8);
     },
+    moreCount() { return ['dept', 'pri', 'property'].filter(k => this.f[k]).length; },
+    contactRows() {
+      const q = this.q.trim().toLowerCase();
+      return this.contacts.filter(c => !c.automated && (!q || [c.name, c.phone, c.email, c.company].join(' ').toLowerCase().includes(q)));
+    },
     pages() { return Math.max(1, Math.ceil(this.filtered.length / this.per)); },
     pageRows() { return this.filtered.slice((this.page - 1) * this.per, this.page * this.per); },
     related() {
@@ -312,17 +341,29 @@ export default {
   methods: {
     dialPhone(phone) { if (phone) dial(phone); },
     go(p) { this.$emit('navigate', p); },
+    async openContacts() {
+      this.side = 'contacts';
+      if (this.contactsLoaded) return;
+      const j = await fetch('/api/v1/contacts').then(r => (r.ok ? r.json() : null)).catch(() => null);
+      this.contacts = (j && j.contacts) || []; this.contactsLoaded = true;
+    },
+    threadFor(c) {
+      const e = String(c.email || '').toLowerCase(), p = digits(c.phone);
+      return this.threads.find(t => (e && String(t.email || '').toLowerCase() === e) || (p && digits(t.phone) === p)) || null;
+    },
+    // A contact with messages opens that conversation; one without opens a small card with call and email.
+    openContact(c) { const t = this.threadFor(c); if (t) this.pick(t); else this.contactPop = c; },
     queueFit() { clearTimeout(this.fitT); this.fitT = setTimeout(() => this.fitRows(), 150); },
     setPer(n) { if (n === this.per) return; const first = (this.page - 1) * this.per; this.per = n; this.page = Math.min(Math.floor(first / n) + 1, this.pages); },
     fitRows() {
       if (this.rowsPick) return this.setPer(this.rowsPick);
       const list = this.$el.querySelector && this.$el.querySelector('.cm-list'), det = this.$el.querySelector && this.$el.querySelector('.cm-detail');
       // Stacked layout (1600px wide or less): the list is above the conversation, so the usual 8 rows.
-      if (!list || !det || window.innerWidth <= 1600 || getComputedStyle(this.$el.querySelector('.cm-main')).gridTemplateColumns.split(' ').length < 2) return this.setPer(8);
-      const row = list.querySelector('tbody tr'); if (!row) return;
+      if (!list || !det || window.innerWidth <= 1300 || this.side !== 'inbox' || getComputedStyle(this.$el.querySelector('.cm-main')).gridTemplateColumns.split(' ').length < 2) return this.setPer(8);
+      const row = list.querySelector('.cm-vlist li'); if (!row) return;
       if (this.pageRows.length < this.per && this.page >= this.pages) return; // the last page is short; leave it
       const rh = row.offsetHeight || 48, gap = det.offsetHeight - list.offsetHeight;
-      this.setPer(Math.max(8, Math.min(40, this.per + Math.floor(gap / rh))));
+      this.setPer(Math.max(5, Math.min(40, this.per + Math.floor(gap / rh))));
     },
     paused(p) { return !isPathOpen(p); },
     toggleConn() { this.conn = !this.conn; if (this.conn) this.load(); },
@@ -580,6 +621,33 @@ export default {
 .cm-pop { position: relative; width: min(760px, 100%); max-height: 86vh; overflow: auto; padding: 18px 20px; border: 1px solid rgba(86, 160, 255, .6); box-shadow: 0 0 0 1px rgba(86, 160, 255, .15), 0 20px 60px rgba(0, 0, 0, .6), 0 0 30px rgba(40, 120, 255, .25); background: linear-gradient(180deg, #0d2244, #071631); }
 .cm-pop .cm-calls-head { padding-right: 40px; }
 .cm-pop-x { position: absolute; top: 12px; right: 12px; }
+.cm-main { grid-template-columns: minmax(330px, 410px) minmax(0, 1fr); }
+.cm-list { display: flex; flex-direction: column; }
+.cm-list-head { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; }
+.cm-vtabs { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.cm-vtabs button { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(241, 199, 91, .35); background: transparent; color: #dbe5f5; font: 700 13.5px 'Inter', sans-serif; cursor: pointer; white-space: nowrap; }
+.cm-vtabs button.on { background: linear-gradient(180deg, #f3d27c, #d6a446); color: #1b1408; border-color: #f3d27c; } .cm-vtabs .hh-icon { color: inherit; }
+.cm-vlist { list-style: none; margin: 0; padding: 4px 0; }
+.cm-vlist li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border-bottom: 1px solid #e3e9f3; cursor: pointer; border-left: 3px solid transparent; }
+.cm-vlist li:hover, .cm-vlist li:focus-visible { background: #f4f7fc; outline: none; } .cm-vlist li.on { background: #fff4cf; border-left-color: #d6a446; }
+.cm-vlist li.unread .cm-vl-top b { font-weight: 800; } .cm-vlist li.unread .cm-vl-top b::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #2f7fd6; vertical-align: middle; }
+.cm-vl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cm-vl-top { display: flex; gap: 8px; align-items: baseline; } .cm-vl-top b { flex: 1; min-width: 0; font-size: 13.5px; color: #0c1a33; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cm-vl-top em { flex: none; font-style: normal; font-size: 11px; color: #5a6a85; }
+.cm-vl-subj { font-size: 12.5px; font-weight: 700; color: #13213a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-vl-main small { display: flex; gap: 5px; align-items: center; font-size: 11.5px; color: #4a5a75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-vl-meta { display: flex; gap: 6px; align-items: center; margin-top: 3px; min-width: 0; } .cm-vl-meta .cx-chip { font-size: 10.5px; padding: 1px 7px; }
+.cm-vl-addr { min-width: 0; display: inline-flex; gap: 4px; align-items: center; font-size: 11px; color: #4a5a75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cm-vl-meta .cm-av { width: 22px; height: 22px; font-size: 9.5px; margin-left: auto; }
+.cm-vl-empty { color: #5a6a85; cursor: default !important; font-size: 13px; }
+.cm-big-av.sm { width: 30px; height: 30px; font-size: 11px; flex: none; }
+.cm-pager { margin-top: auto; border-top: 1px solid #e3e9f3; }
+/* smaller KPI row */
+.cm-kpi { padding: 8px 12px; gap: 10px; } .cm-kpi strong { font-size: 22px !important; } .cm-kpi span { font-size: 12.5px !important; } .cm-kpi-ico { width: 38px !important; height: 38px !important; }
+.cm .cx-titlebar { flex-wrap: nowrap; } .cm .cx-title-actions { flex-wrap: nowrap; flex: none; } .cm .cx-titlebar > div:nth-child(2) { min-width: 0; }
+@media (max-width: 1700px) { .cm .cx-titlebar h1 { font-size: 24px; } .cm .cx-titlebar p { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .cm-ch { gap: 8px; font-size: 13px; } .cm .cx-title-actions .cx-btn { padding: 6px 10px; font-size: 12.5px; } }
+@media (max-width: 1450px) { .cm-ch { display: none; } }
+.cm-more { width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; } .cm-more label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 700; color: var(--cx-gold); } .cm-more label .hh-icon { display: none; }
+.cm-cpop { width: min(460px, 100%); } .cm-cpop p { display: flex; gap: 8px; align-items: center; margin: 8px 0; color: #dbe5f5; } .cm-cpop .cm-who-main small { color: #9fb4d4; }
+.cm-cpop-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; } .cm-cpop-btns .dis { opacity: .45; pointer-events: none; }
 .cm-pop-title { margin: 0 40px 4px 0; display: flex; gap: 8px; align-items: center; font-size: 18px; font-weight: 800; color: #fff; }
 @media (max-width: 1300px) { .cm-kpis { grid-template-columns: repeat(3, 1fr); } .cm-ch { display: none; } }
 @media (max-width: 900px) { .cm-who, .cm-tl-grid, .cm-foot { grid-template-columns: 1fr; } .cm-who-prop, .cm-who-stage { border: 0; padding: 0; } }
