@@ -15,7 +15,7 @@
     <p v-if="note" class="vm-said" role="status">{{ note }}</p>
     <div class="vm-platforms">
       <button v-for="p in platforms" :key="p.name" class="vm-platform" :class="{ primary: p.primary, dark: p.dark }" :title="p.note" @click="pick(p)">
-        <span class="vm-p-ico"><HhIcon :name="p.icon" /></span><b>{{ p.name }}</b>
+        <span class="vm-p-ico"><ProviderLogo :name="p.name" :size="34" /></span><b>{{ p.name }}</b>
         <small v-if="p.badge" class="vm-badge" :class="p.badgeClass">{{ p.badge }}</small>
       </button>
     </div>
@@ -40,7 +40,7 @@
               <thead><tr><th>Date</th><th>Time</th><th>Meeting Title</th><th>Platform</th><th>Host</th><th>Participants</th><th>Property / Deal</th><th>Actions</th></tr></thead>
               <tbody>
                 <tr v-for="m in upcoming" :key="m.id" :class="{ sel: selected && selected.id === m.id }" @click="selected = m">
-                  <td>{{ m.dayLabel }}</td><td>{{ m.time }}</td><td><b>{{ m.title }}</b></td><td>{{ m.platform }}</td><td>{{ m.rep || '—' }}</td><td><HhIcon name="users" /> {{ people(m) }}</td>
+                  <td>{{ m.dayLabel }}</td><td>{{ m.time }}</td><td><b>{{ m.title }}</b></td><td><span class="vm-plat"><ProviderLogo :name="m.platform" :size="18" /> {{ m.platform }}</span></td><td>{{ m.rep || '—' }}</td><td><HhIcon name="users" /> {{ people(m) }}</td>
                   <td><span class="vm-pill">{{ m.address || 'Company' }}</span></td>
                   <td><button class="cx-btn green sm" :disabled="!m.link" :title="m.link ? 'Open the meeting link' : 'No meeting link on this appointment'" @click.stop="open(m.link)"><HhIcon name="play" /> Join</button></td>
                 </tr>
@@ -56,7 +56,7 @@
           <p class="cx-muted">With Zoom connected, Start Meeting Now and Schedule Meeting create real Zoom meetings, cloud recordings are turned on, and recordings and transcripts show below.</p></div>
         <template v-else-if="tab === 'Meeting History'">
           <div v-if="past.length" class="cx-table-wrap"><table class="cx-table light"><thead><tr><th>Date</th><th>Time</th><th>Meeting Title</th><th>Platform</th><th>Host</th><th>Property / Deal</th></tr></thead>
-            <tbody><tr v-for="m in past" :key="'p' + m.id" :class="{ sel: selected && selected.id === m.id }" @click="selected = m"><td>{{ m.dayLabel }}</td><td>{{ m.time }}</td><td><b>{{ m.title }}</b></td><td>{{ m.platform }}</td><td>{{ m.rep || '—' }}</td><td><span class="vm-pill">{{ m.address || 'Company' }}</span></td></tr></tbody></table></div>
+            <tbody><tr v-for="m in past" :key="'p' + m.id" :class="{ sel: selected && selected.id === m.id }" @click="selected = m"><td>{{ m.dayLabel }}</td><td>{{ m.time }}</td><td><b>{{ m.title }}</b></td><td><span class="vm-plat"><ProviderLogo :name="m.platform" :size="18" /> {{ m.platform }}</span></td><td>{{ m.rep || '—' }}</td><td><span class="vm-pill">{{ m.address || 'Company' }}</span></td></tr></tbody></table></div>
           <div v-else class="cx-empty">No past meetings yet.</div>
         </template>
         <template v-else>
@@ -71,7 +71,7 @@
         <div class="cx-panel light">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="calendar" /></span><div><h3>Today's Schedule — {{ todayLabel }}</h3></div></div>
           <ul v-if="today.length" class="vm-today">
-            <li v-for="m in today" :key="'t' + m.id"><i></i><b>{{ m.time }}</b><span>{{ m.title }}</span></li>
+            <li v-for="m in today" :key="'t' + m.id"><i></i><b>{{ m.time }}</b><ProviderLogo :name="m.platform" :size="16" /><span>{{ m.title }}</span></li>
           </ul>
           <div v-else class="cx-empty">Nothing scheduled today.</div>
         </div>
@@ -80,6 +80,7 @@
           <template v-if="selected">
             <div class="vm-detail-head"><div><b>{{ selected.title }}</b><small>{{ selected.address || 'Company meeting' }}</small></div><span v-if="sentLine(selected)" class="cx-chip" :class="sentLine(selected).ok ? 'green' : 'red'">{{ sentLine(selected).ok ? 'Sent' : 'Not sent' }}</span><span v-else class="cx-chip gray">Client not told</span></div>
             <ul class="vm-detail">
+              <li><span><HhIcon name="video" /> Platform:</span><b class="vm-plat"><ProviderLogo :name="selected.platform" :size="18" /> {{ selected.platform }}</b></li>
               <li><span><HhIcon name="calendar" /> Date &amp; Time:</span><b>{{ selected.dayLabel }} • {{ selected.time }}</b></li>
               <li><span><HhIcon name="user" /> Host:</span><b>{{ selected.rep || '—' }}</b></li>
               <li><span><HhIcon name="users" /> Attendees:</span><b>{{ selected.contactName || '—' }}</b></li>
@@ -136,11 +137,12 @@
 import { loadCaps } from './integrationCaps.js';
 import { apiSend } from '@/_front/helpers/apiSend.js';
 import EventForm from './EventForm.vue';
+import ProviderLogo from './ProviderLogo.vue';
 import { sentLine } from './appointments.js';
 import { isPathOpen } from '@/_front/components/hushhawkNav.js';
 export default {
   name: 'VideoMeetingsView',
-  components: { EventForm },
+  components: { EventForm, ProviderLogo },
   data() {
     return {
       loaded: false, events: [], selected: null, dev: { cam: 'Not checked', mic: 'Not checked' }, tab: 'Upcoming Meetings', htab: 'All Meetings',
@@ -162,7 +164,7 @@ export default {
   computed: {
     normalized() {
       const linkIn = e => { if (e.meetingUrl) return e.meetingUrl; const m = String(`${e.notes || ''} ${e.address || ''}`).match(/https?:\/\/\S+/); return m ? m[0] : ''; };
-      const platformOf = link => /zoom/i.test(link) ? 'Zoom' : /meet\.google/i.test(link) ? 'Google Meet' : /teams/i.test(link) ? 'Teams' : /webex/i.test(link) ? 'Webex' : /jit\.si/i.test(link) ? 'Jitsi Meet' : /goto/i.test(link) ? 'GoTo Meeting' : 'In person';
+      const platformOf = link => /zoom/i.test(link) ? 'Zoom' : /meet\.google/i.test(link) ? 'Google Meet' : /teams/i.test(link) ? 'Teams' : /webex/i.test(link) ? 'Webex' : /jit\.si/i.test(link) ? 'Jitsi Meet' : /goto/i.test(link) ? 'GoTo Meeting' : /ringcentral/i.test(link) ? 'RingCentral' : /slack/i.test(link) ? 'Slack Huddles' : /hushhawk/i.test(link) ? 'HushHawk Meeting Room' : 'In person';
       return this.events.map(e => {
         const link = linkIn(e);
         const d = new Date(`${e.date}T12:00:00`);
@@ -329,4 +331,7 @@ export default {
 .vm-racts { display: flex; gap: 6px; flex-wrap: wrap; } .vm-note { margin: 8px 0 0; font-size: 12.5px; color: #6b4f0e; word-break: break-all; }
 .vm-settings dl { display: grid; grid-template-columns: 130px 1fr; gap: 8px 12px; margin: 0 0 10px; color: #13213a; font-size: 13.5px; } .vm-settings dt { font-weight: 800; } .vm-settings dd { margin: 0; }
 .vm-devs { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 8px 0; font-size: 12.5px; } .vm-full { margin-top: 8px; }
+.vm-plat { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.vm-today li .pv-logo { margin: 0 2px; }
+.vm-p-ico { background: none !important; box-shadow: none !important; }
 </style>

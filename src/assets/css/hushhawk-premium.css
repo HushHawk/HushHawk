@@ -455,3 +455,15 @@ html .hushhawk-gold .cx-page .pd-back .cx-panel.pd { border-radius: 16px 0 0 16p
 /* Keep the floating chat buttons off an open platform panel. */
 body:has(.pd-back) :is(.hawk-copilot-container, .partner-messenger-container) { visibility: hidden !important; }
 html .hushhawk-gold .cx-page .di-links + p { margin-top: 10px; }
+
+/* Hide-able menu (HushHawkGroupedNav "Hide menu"). In this layer so it outranks each shell's own sidebar and grid rules. */
+@layer ww-style-reset {
+@media (min-width: 901px) {
+  html.hh-nav-auto body .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold aside.sidebar.sidebar.sidebar { position: fixed !important; top: 0 !important; left: 0 !important; bottom: 0 !important; height: 100vh !important; z-index: 1001 !important; transform: translateX(-100%) !important; transition: transform .2s ease, box-shadow .2s ease !important; }
+  html.hh-nav-auto.hh-nav-peek body .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold aside.sidebar.sidebar.sidebar,
+  html.hh-nav-auto body .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold aside.sidebar.sidebar.sidebar:focus-within { transform: none !important; box-shadow: 10px 0 34px rgba(0, 0, 0, .55) !important; }
+  html.hh-nav-auto body .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold .workspace.workspace { margin-left: 14px !important; width: calc(100% - 14px) !important; }
+  html.hh-nav-auto body .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold.dashboard-gold .workspace.workspace { margin-left: 0 !important; width: 100% !important; }
+  html.hh-nav-auto body .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold.dashboard-gold .dashboard-body.dashboard-body { grid-template-columns: minmax(0, 1fr) !important; padding-left: 14px !important; }
+}
+}

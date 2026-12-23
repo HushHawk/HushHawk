@@ -32,6 +32,20 @@
       <button v-for="k in kpis" :key="k.label" class="cm-kpi" :class="{ hi: k.hi, on: k.status ? f.status === k.status : k.only && only === k.only }" @click="pickKpi(k)"><span class="cm-kpi-ico"><HhIcon :name="k.icon" :size="24" /></span><div><span>{{ k.label }}</span><strong>{{ k.value }}</strong></div></button>
     </div>
 
+    <Teleport to="body"><div v-if="taskForm" class="cm-pop-bg" @click.self="taskForm = null"><form class="cx-panel cm-pop cm-task" role="dialog" aria-label="Create follow-up task" @submit.prevent="saveTaskForm">
+      <h3 class="cm-pop-title"><HhIcon name="checkCircle" /> {{ taskForm.followUp ? 'Create Follow-Up Task' : 'Create Task' }}</h3>
+      <label>Task<input v-model="taskForm.title" class="cx-input" required maxlength="200" /></label>
+      <label>Description<textarea v-model="taskForm.notes" class="cx-input" rows="3" placeholder="What needs to happen"></textarea></label>
+      <div class="cm-task-row"><label>Due date<input v-model="taskForm.date" type="date" class="cx-input" required /></label><label>Time<input v-model="taskForm.time" type="time" class="cx-input" /></label></div>
+      <div class="cm-task-row"><label>Priority<select v-model="taskForm.priority" class="cx-input"><option>High</option><option>Medium</option><option>Low</option></select></label>
+        <label>Assignee<select v-model="taskForm.assignee" class="cx-input"><option value="">Me</option><option v-for="o in owners" :key="o">{{ o }}</option></select></label></div>
+      <label>Contact<input v-model="taskForm.contact" class="cx-input" /></label>
+      <label>Property<input v-model="taskForm.property" class="cx-input" placeholder="No property linked" /></label>
+      <p class="cx-muted cm-task-tz">Times are Eastern (Jacksonville). The task shows on the Dashboard and in Tasks.</p>
+      <div class="cm-task-btns"><button type="button" class="cx-btn" @click="taskForm = null">Cancel</button><button class="cx-btn gold" :disabled="busy || !taskForm.title.trim() || !taskForm.date">{{ busy ? 'Saving…' : 'Create Task' }}</button></div>
+      <button type="button" class="cx-btn sm cm-pop-x" title="Close" @click="taskForm = null"><HhIcon name="x" /></button>
+    </form></div></Teleport>
+
     <!-- Live calls: the call happening now (sent by the phone system the moment it rings) and the latest calls, refreshed every 10 seconds. -->
     <Teleport to="body"><div v-if="callsOpen" class="cm-pop-bg" @click.self="callsOpen = false"><div class="cx-panel cm-calls cm-pop" role="dialog" aria-label="Live calls">
       <div class="cm-calls-head"><h3><HhIcon name="phone" /> Live Calls</h3>
@@ -50,18 +64,12 @@
     </div></div></Teleport>
 
     <div class="cx-panel cm-bar">
-      <label><HhIcon name="signal" /> Channel<select v-model="f.channel" class="cx-input"><option value="">All (Phone, Email, Text)</option><option v-for="c in channelOpts" :key="c.v" :value="c.v">{{ c.l }} ({{ c.n }})</option></select></label>
+      <label><HhIcon name="signal" /> Channel<select v-model="f.channel" class="cx-input"><option value="">All channels</option><option v-for="c in channelOpts" :key="c.v" :value="c.v">{{ c.l }} ({{ c.n }})</option></select></label>
+      <label><HhIcon name="workflow" /> Department<select v-model="f.dept" class="cx-input"><option value="">All</option><option v-for="d in ['Acquisitions', 'Contracts', 'Closing', 'Unassigned']" :key="d">{{ d }}</option></select></label>
+      <label><HhIcon name="flag" /> Priority<select v-model="f.pri" class="cx-input"><option value="">All</option><option value="high">High (waiting over 24h)</option><option value="normal">Normal</option></select></label>
+      <label><HhIcon name="home" /> Property<select v-model="f.property" class="cx-input"><option value="">All</option><option value="linked">Linked to a property</option><option value="none">No property yet</option></select></label>
       <label><HhIcon name="user" /> Assignee<select v-model="f.owner" class="cx-input"><option value="">All</option><option v-for="o in owners" :key="o">{{ o }}</option></select></label>
-      <label><HhIcon name="checkCircle" /> Response status<select v-model="f.status" class="cx-input"><option value="">All</option><option>Unread</option><option>Awaiting reply</option><option>Replied</option><option>Snoozed</option><option>Completed</option></select></label>
-      <button class="cx-btn sm" :class="{ gold: moreCount }" @click="filtersOpen = true"><HhIcon name="sliders" /> More filters{{ moreCount ? ' (' + moreCount + ')' : '' }}</button>
-      <Teleport to="body"><div v-if="filtersOpen" class="cm-pop-bg" @click.self="filtersOpen = false"><div class="cx-panel cm-pop cm-more" role="dialog" aria-label="More filters">
-        <h3 class="cm-pop-title"><HhIcon name="sliders" /> More filters</h3>
-        <label><HhIcon name="workflow" /> Department<select v-model="f.dept" class="cx-input"><option value="">All</option><option v-for="d in ['Acquisitions', 'Contracts', 'Closing', 'Unassigned']" :key="d">{{ d }}</option></select></label>
-        <label><HhIcon name="flag" /> Priority<select v-model="f.pri" class="cx-input"><option value="">All</option><option value="high">High (waiting over 24h)</option><option value="normal">Normal</option></select></label>
-        <label><HhIcon name="home" /> Property<select v-model="f.property" class="cx-input"><option value="">All</option><option value="linked">Linked to a property</option><option value="none">No property yet</option></select></label>
-        <button class="cx-btn gold" @click="filtersOpen = false">Done</button>
-        <button class="cx-btn sm cm-pop-x" title="Close" @click="filtersOpen = false"><HhIcon name="x" /></button>
-      </div></div></Teleport>
+      <label><HhIcon name="checkCircle" /> Response Status<select v-model="f.status" class="cx-input"><option value="">All</option><option>Unread</option><option>Awaiting reply</option><option>Replied</option><option>Snoozed</option><option>Completed</option></select></label>
       <button class="cx-btn sm cm-reset" @click="resetFilters"><HhIcon name="refresh" /> Reset</button>
       <span class="cm-bar-sp"></span>
       <button class="cx-btn sm" :disabled="syncing" title="Read the newest messages from Podio now" @click="sync"><HhIcon name="refresh" /> {{ syncing ? 'Syncing…' : 'Podio' }}</button>
@@ -128,7 +136,7 @@
           <button class="cx-btn sm" :disabled="!sel || busy" title="Hand off to another department (creates a task)" @click="handoff"><HhIcon name="swap" /> Handoff</button>
           <button class="cx-btn sm" :disabled="!sel" title="Hide from the inbox until a date" @click="snooze"><HhIcon name="clock" /> Snooze</button>
           <button class="cx-btn sm green" :disabled="!sel" @click="markComplete"><HhIcon name="check" /> Mark Complete</button>
-          <button class="cx-btn sm" :disabled="!sel || busy" @click="createTask('Follow up with ' + (sel && sel.contact))"><HhIcon name="plus" /> Create Task</button>
+          <button class="cx-btn sm" :disabled="!sel || busy" @click="openTaskForm(false)"><HhIcon name="plus" /> Create Task</button>
           <button class="cx-btn sm" :class="{ 'cx-paused': paused('/calendar') }" title="Opens a new calendar event for this contact" @click="go(sel ? '/calendar?new=task&title=' + encodeURIComponent('Call ' + (sel.contact || '')) + '&address=' + encodeURIComponent(sel.address || '') : '/calendar')"><HhIcon name="calendar" /> Schedule Call</button>
           <button class="cx-btn sm" :class="{ 'cx-paused': paused('/properties') }" :disabled="!sel" @click="go(sel && sel.address ? '/properties?q=' + encodeURIComponent(sel.address) : '/acquisitions')"><HhIcon name="link" /> Link to Deal</button>
         </div>
@@ -205,7 +213,7 @@
           <div class="cm-foot">
             <div class="cx-panel cm-tip"><HhIcon name="thermometer" :size="22" /><div><b>Sentiment</b><small :class="sentiment.cls">{{ sentiment.label }}</small></div></div>
             <div class="cx-panel cm-tip"><HhIcon name="calendarCheck" :size="22" /><div><b>Next Action</b><small>{{ nextAction }}</small></div></div>
-            <button class="cx-btn gold cm-fu" :disabled="busy" @click="createTask('Follow up with ' + sel.contact, true)"><HhIcon name="plus" /> Create Follow-Up Task</button>
+            <button class="cx-btn gold cm-fu" :disabled="busy" @click="openTaskForm(true)"><HhIcon name="plus" /> Create Follow-Up Task</button>
           </div>
           <div class="cx-panel cm-audit"><b><HhIcon name="shield" /> Audit History</b>
             <span v-for="(a, i) in convoAudit.slice(0, 3)" :key="i">{{ a.text }} · <em>{{ a.when }}</em></span>
@@ -231,6 +239,7 @@ export default {
   components: { CommunicationsView },
   emits: ['navigate'],
   data: () => ({
+    taskForm: null,
     shared: false, conn: false, callsOpen: false, replyOpen: false, filtersOpen: false, side: 'inbox', contacts: [], contactsLoaded: false, contactPop: null, testing: '', tests: {}, allAudit: false,
     threads: [], tasks: [], activeCall: null, phoneStatus: {}, leads: [], settings: null, loaded: false, classic: false, syncing: false, busy: false,
     only: '', q: '', f: { channel: '', property: '', owner: '', status: '', dept: '', pri: '' }, local: {}, me: '', ai: null, aiBusy: false, aiErr: '', audits: [], page: 1, per: 8, rowsPick: 0,
@@ -499,14 +508,27 @@ export default {
       } catch (e) { this.aiErr = e.message; this.ai = null; } finally { this.aiBusy = false; }
     },
     markRead() { if (this.sel) { this.setRead(this.sel); this.feedback = 'Marked as read.'; this.sendOk = true; this.sendErr = false; } },
-    async createTask(title, followUp, assignee, dept) {
+    etDay(offset = 0) { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + offset * 864e5)); },
+    openTaskForm(followUp) {
+      const s = this.sel || {};
+      this.taskForm = { followUp, title: (followUp ? 'Follow up with ' : 'Call back ') + (s.contact || 'contact'), notes: s.text ? 'Re: ' + String(s.text).slice(0, 140) : '', date: this.etDay(1), time: '10:00', priority: 'High', assignee: '', contact: s.contact || '', property: s.address || '' };
+    },
+    async saveTaskForm() {
+      const t = this.taskForm; if (!t) return;
+      const [h, m] = (t.time || '').split(':').map(Number);
+      const at = t.time ? ' ' + ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + ' ' + (h < 12 ? 'AM' : 'PM') : '';
+      const desc = [t.notes.trim(), t.contact ? 'Contact: ' + t.contact : ''].filter(Boolean).join('\n');
+      const ok = await this.createTask(t.title.trim(), t.followUp, t.assignee, '', { dueDate: t.date + at, priority: t.priority, description: desc, deal: t.property.trim() });
+      if (ok) this.taskForm = null;
+    },
+    async createTask(title, followUp, assignee, dept, opts = {}) {
       this.busy = true; this.sendErr = false; this.sendOk = false;
       try {
-        const due = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
-        const r = await fetch('/api/v1/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, category: dept || (followUp ? 'Follow-Up' : 'General'), priority: 'High', dueDate: due, deal: (this.sel && this.sel.address) || '', contactEmail: (this.sel && this.sel.email) || '', contactPhone: (this.sel && this.sel.phone) || '', ...(assignee ? { assignee } : {}) }) });
+        const due = opts.dueDate || this.etDay(1);
+        const r = await fetch('/api/v1/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, category: dept || (followUp ? 'Follow-Up' : 'General'), priority: opts.priority || 'High', dueDate: due, ...(opts.description ? { description: opts.description } : {}), deal: opts.deal != null ? opts.deal : (this.sel && this.sel.address) || '', contactEmail: (this.sel && this.sel.email) || '', contactPhone: (this.sel && this.sel.phone) || '', ...(assignee ? { assignee } : {}) }) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || 'Could not create the task.');
-        this.tasks.push(j); this.feedback = 'Task created: "' + j.title + '" (due tomorrow' + (assignee ? ', for ' + assignee : '') + ').'; this.sendOk = true;
+        this.tasks.push(j); this.feedback = 'Task created: "' + j.title + '" (due ' + (j.dueOn || due) + (assignee ? ', for ' + assignee : '') + ').'; this.sendOk = true;
         return true;
       } catch (e) { this.feedback = e.message; this.sendErr = true; return false; } finally { this.busy = false; }
     },
@@ -556,6 +578,8 @@ export default {
 .cm-bar label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; font-weight: 700; color: var(--cx-gold); min-width: 150px; } .cm-bar label .hh-icon { display: none; }
 .cm-bar .cx-input { padding: 6px 8px; font-size: 13px; }
 .cm-bar-sp { flex: 1; }
+.cm-task { width: min(520px, 94vw); display: flex; flex-direction: column; gap: 10px; } .cm-task label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: var(--cx-gold); } .cm-task textarea { resize: vertical; font: inherit; }
+.cm-task-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .cm-task-btns { display: flex; justify-content: flex-end; gap: 8px; } .cm-task-tz { margin: 0; font-size: 12px; }
 .cm-inbox { border-radius: 14px; overflow: hidden; }
 .cm-main { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 12px; align-items: start; }
 .cm-list { padding: 0; overflow: hidden; }
@@ -610,7 +634,7 @@ export default {
 .cm-bar label { flex-direction: row; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; white-space: nowrap; color: #e8eefa; }
 .cm-bar label .hh-icon { display: inline-block; color: var(--cx-gold); }
 .cm-bar { flex-wrap: wrap; overflow: visible; row-gap: 6px; } .cm-bar > * { flex: 0 0 auto; } .cm-bar-sp { flex: 1 1 0 !important; }
-.cm-bar label > .cx-input { flex: 0 0 auto; width: 140px !important; min-width: 0; max-width: 140px; padding: 5px 8px; font-size: 12.5px; height: 32px; box-sizing: border-box; text-overflow: ellipsis; }
+.cm-bar label > .cx-input { flex: 0 0 auto; width: 128px !important; min-width: 0; max-width: 128px; padding: 5px 8px; font-size: 12.5px; height: 32px; box-sizing: border-box; text-overflow: ellipsis; }
 .cm-actions { flex-wrap: nowrap; overflow-x: auto; } .cm-actions .cx-btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
 .cm-tl-tabs { flex-wrap: nowrap; overflow-x: auto; } .cm-tl-tabs button { white-space: nowrap; flex: 1 1 auto; padding: 6px 8px; font-size: 12px; }
 .cm-tl li small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

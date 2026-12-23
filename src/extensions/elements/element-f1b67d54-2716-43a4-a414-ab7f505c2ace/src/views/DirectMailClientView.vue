@@ -12,11 +12,11 @@
     </div>
 
     <div class="dm-kpis">
-      <div v-for="k in kpis" :key="k.label" class="cx-panel dm-kpi" :class="{ hi: k.hi }"><HhIcon :name="k.icon" :size="26" /><div><span>{{ k.label }}</span><strong>{{ k.value }}</strong><small v-if="k.sub">{{ k.sub }}</small></div></div>
+      <div v-for="k in kpis" :key="k.label" class="cx-panel dm-kpi" :class="{ hi: k.hi, link: k.pop }" :role="k.pop ? 'button' : null" :tabindex="k.pop ? 0 : null" :title="k.pop ? 'Open ROI & Performance' : null" @click="k.pop && (pop = k.pop)" @keydown.enter="k.pop && (pop = k.pop)"><HhIcon :name="k.icon" :size="26" /><div><span>{{ k.label }}</span><strong>{{ k.value }}</strong><small v-if="k.sub">{{ k.sub }}</small></div></div>
     </div>
 
-    <div class="dm-flow">
-      <span class="dm-flow-lead"><HhIcon name="barChart" /> Mailing Workflow</span>
+    <button class="dm-flow-toggle" :aria-expanded="flowOpen" @click="flowOpen = !flowOpen"><HhIcon name="workflow" /> <b>Mail Station: Start Here</b><span>Mailing Workflow (1-6) · {{ flowOpen ? 'click to close' : 'click to open' }}</span><HhIcon :name="flowOpen ? 'chevronUp' : 'chevronDown'" /></button>
+    <div v-if="flowOpen" class="dm-flow">
       <button v-for="(s, i) in workflow" :key="s.t" class="dm-flow-step" :class="{ done: s.done }" @click="s.go ? go(s.go) : toProduction(s.step)"><HhIcon :name="s.i" :size="20" /><span><b>{{ i + 1 }} {{ s.t }}</b><small>{{ s.s }}</small></span></button>
     </div>
 
@@ -65,7 +65,7 @@
       <div class="dm-mid">
         <div class="cx-panel">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="megaphone" /></span><div><h3>Campaign Center – Mailing Runs</h3></div></div>
-          <div class="cx-tabs flat dm-ctabs"><button v-for="t in runTabs" :key="t.k" :class="{ on: runTab === t.k }" @click="runTab = t.k">{{ t.l }} ({{ t.n }})</button><button @click="go('/automations')"><HhIcon name="settings" /> Automations</button></div>
+          <div class="cx-tabs flat dm-ctabs"><button v-for="t in runTabs" :key="t.k" :class="{ on: runTab === t.k }" @click="runTab = t.k">{{ t.l }} ({{ t.n }})</button><button @click="pop = 'auto'"><HhIcon name="settings" /> Automations</button></div>
           <div class="cx-table-wrap"><table class="cx-table dm-runs"><thead><tr><th>Run</th><th>Letter</th><th>Pieces</th><th>Status</th><th>Scans</th><th>Responses</th><th>Created</th></tr></thead>
             <tbody><tr v-for="r in shownRuns" :key="r.run_id"><td><b>{{ r.run_code }}</b></td><td>{{ touchName(r.touch) }}</td><td>{{ r.piece_count }}</td><td><span class="cx-chip" :class="r.status === 'MAILED' ? 'green' : r.status === 'READY' ? 'blue' : 'gray'">{{ title(r.status) }}</span></td><td>{{ r.scans }}</td><td>{{ r.responses }}</td><td>{{ day(r.created_at) }}</td></tr>
               <tr v-if="!shownRuns.length"><td colspan="7" class="cx-muted">{{ runs.length ? 'No runs in this tab.' : 'No mailing runs yet.' }}</td></tr></tbody></table></div>
@@ -78,41 +78,27 @@
           <button class="dm-sigbar" @click="pop = 'sigletters'"><HhIcon name="layers" /><b>15 Signals × 3 Letters</b><span>{{ sigLetterCount }} of 45 signal letters set</span><em>{{ sigLetterCount < 45 ? 'Others use the general letter' : 'All set' }}</em><HhIcon name="chevronRight" /></button>
           <div class="dm-ltools"><button class="cx-btn sm" @click="toProduction()"><HhIcon name="edit" /> Edit Letter</button><button class="cx-btn sm" @click="toProduction()"><HhIcon name="sliders" /> Customize &amp; Merge Fields</button><button class="cx-btn sm" @click="go('/hawkai')"><HhIcon name="sparkles" /> HawkAI Rewrite</button><button class="cx-btn sm" title="Upload a second version of a letter and split the run between the two" @click="toProduction(2)"><HhIcon name="layers" /> A/B Test</button><button class="cx-btn sm" @click="toProduction(2)"><HhIcon name="eye" /> Full Preview</button><button class="cx-btn sm" @click="toProduction()"><HhIcon name="download" /> Download PDF</button></div>
         </div>
-        <div class="dm-mid-row">
-        <div class="cx-panel dm-ai">
-          <div class="cx-head"><img src="/images/brand/hushhawk-mark.png" alt="" class="dm-emblem" /><div><h3>HawkAI™ Mail Intelligence</h3></div></div>
-          <ul class="cx-list"><li><HhIcon name="check" class="cx-up" /> Picks only properties with a recorded signal</li><li><HhIcon name="check" class="cx-up" /> Skips owners already in your pipeline</li><li><HhIcon name="check" class="cx-up" /> Checks owner and mailing address first</li><li><HhIcon name="check" class="cx-up" /> Spaces letters {{ aud ? aud.gapDays : 14 }} days apart</li></ul>
-          <button class="cx-btn gold sm block" @click="go('/hawkai')"><HhIcon name="sparkles" /> Optimize Campaign with HawkAI</button>
-        </div>
-        <div class="cx-panel dm-pf">
-          <div class="cx-head"><span class="cx-ico"><HhIcon name="printer" /></span><div><h3>Production &amp; Fulfillment</h3></div></div>
-          <div class="cx-tabs flat dm-ptabs"><button class="on">In-House Print</button><button disabled title="USPS full-service mailing is not connected">USPS (Full Service)</button><button disabled title="No third-party print vendor is connected">Third-Party</button></div>
-          <ul class="cx-list"><li><HhIcon name="check" class="cx-up" /> Generate print files (letters + envelopes)</li><li><HhIcon name="check" class="cx-up" /> Batch &amp; sort by ZIP code</li><li><HhIcon name="check" class="cx-up" /> Mark pieces mailed</li><li><HhIcon name="check" class="cx-up" /> Track every piece by QR scan</li></ul>
-          <button class="cx-btn gold sm block" @click="toProduction()"><HhIcon name="printer" /> Open Production</button>
-        </div>
-        </div>
+        <div class="cx-panel dm-resp-panel">
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="link" /></span><div><h3>Response Tracking &amp; Attribution</h3></div></div>
+        <div class="dm-resp"><div v-for="c in channelCards" :key="c.l" :class="c.c" :title="c.t"><HhIcon :name="c.i" :size="22" /><b>{{ c.l }}</b><strong>{{ c.v }}</strong></div></div>
+        <p class="cx-muted dm-note">{{ sumT('mailed') }} mailed · {{ sumT('problems') }} returned or opted out. Calls, texts and emails count when they arrive after that property's letter was mailed.</p>
+        <template v-if="abRows.length"><h5 class="dm-h5">A/B Test Results</h5>
+          <table class="cx-table"><thead><tr><th>Letter</th><th>Version</th><th>Letters</th><th>Scanned</th><th>Responded</th></tr></thead><tbody><tr v-for="v in abRows" :key="v.touch + v.variant"><td>{{ touchName(v.touch) }}</td><td><b>{{ v.variant }}</b> <span v-if="v.best" class="cx-chip green">Ahead</span></td><td>{{ v.pieces }}</td><td>{{ v.scanned }} <small>{{ rate(v.scanned, v.mailed) }}</small></td><td>{{ v.responded }} <small>{{ rate(v.responded, v.mailed) }}</small></td></tr></tbody></table></template>
+      </div>
       </div>
 
       <div class="dm-right">
         <div class="cx-panel">
-          <div class="cx-head"><span class="cx-ico"><HhIcon name="map" /></span><div><h3>Geographic Coverage – Mailing</h3><p>Where the letters went, by county and property ZIP</p></div></div>
-          <svg :viewBox="flView" class="dm-map" role="img" aria-label="Map of letters by Florida county"><path v-for="c in mapCounties" :key="c.fips" :d="c.d" :style="{ fill: c.fill }"><title>{{ c.name }} County: {{ c.pieces }} letters, {{ c.responded }} responses</title></path></svg>
-          <template v-if="coverage.zips.length"><div class="dm-legend"><span>Fewer</span><i></i><span>More letters</span></div>
-            <div class="dm-zips"><span v-for="z in coverage.zips.slice(0, 18)" :key="z.code" :style="{ background: heat(z.pieces, maxZip) }" :title="z.pieces + ' letters, ' + z.scanned + ' scanned, ' + z.responded + ' responded'"><b>{{ z.code }}</b>{{ z.pieces }}</span></div>
-            <ul class="dm-rows"><li v-for="c in coverage.counties" :key="c.code"><HhIcon name="mapPin" class="cx-gold" />{{ c.name || c.code }}<small>{{ c.mailed }} mailed · {{ c.responded }} responded</small><em>{{ c.pieces }}</em></li></ul></template>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="map" /></span><div><h3>Mailing Coverage</h3><p>Geographic heat map</p></div><button class="cx-btn sm dm-expand" @click="pop = 'map'"><HhIcon name="maximize" /> Expand</button></div>
+          <svg :viewBox="flView" class="dm-map dm-map-sm" role="img" aria-label="Map of letters by Florida county" @click="pop = 'map'"><path v-for="c in mapCounties" :key="c.fips" :d="c.d" :style="{ fill: c.fill }"><title>{{ c.name }} County: {{ c.pieces }} letters, {{ c.responded }} responses</title></path></svg>
+          <div v-if="coverage.counties.length" class="dm-legend"><span>Fewer</span><i></i><span>More letters</span></div>
+          <ul v-if="coverage.counties.length" class="dm-rows"><li v-for="c in coverage.counties.slice(0, 3)" :key="c.code"><HhIcon name="mapPin" class="cx-gold" />{{ c.name || c.code }}<small>{{ c.mailed }} mailed · {{ c.responded }} responded</small><em>{{ c.pieces }}</em></li></ul>
           <p v-else class="cx-muted dm-note">The map fills in when the first mailing run is built.</p>
-          <ul v-if="pillars.length" class="dm-rows dm-bysig"><li v-for="p in pillars" :key="p.pillar_code + p.touch"><HhIcon name="layers" class="cx-muted" />{{ p.pillarName }} <small>(letter {{ p.touch }})</small><em>{{ p.pieces }}</em></li></ul>
         </div>
       </div>
     </div>
 
     <div class="dm-bottom">
-      <div class="cx-panel">
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="dollar" /></span><div><h3>Performance &amp; ROI</h3><p>Spend from Company Expenses (Direct Mail) · this year</p></div></div>
-        <dl class="dm-roi"><dt>Campaign cost</dt><dd>{{ spend == null ? '—' : money(spend) }}</dd><dt>Cost per response</dt><dd>{{ spend && sumT('responses') ? money(spend / sumT('responses')) : '—' }}</dd><dt>Cost per contract</dt><dd>{{ spend && dmContracts.length ? money(spend / dmContracts.length) : '—' }}</dd><dt>Est. revenue</dt><dd>{{ money(dmRevenue) }}</dd><dt>ROI</dt><dd :class="roi && roi >= 1 ? 'cx-up' : ''">{{ roi ? roi.toFixed(1) + '×' : '—' }}</dd></dl>
-        <button class="cx-btn sm dm-sig-btn" @click="pop = 'signals'"><HhIcon name="trendingUp" /> Performance by Signal</button>
-        <p class="cx-muted dm-note">{{ spend == null ? 'Add mail spend under Company Expenses in Analytics (category "Direct Mail") to see cost and ROI.' : 'Leads count as mail leads when their source is direct mail or a QR scan.' }}</p>
-      </div>
       <Teleport to="body"><div v-if="pop === 'sigletters'" class="dm-pop-bg" @click.self="pop = ''"><div class="cx-panel dm-pop wide dm-sl" role="dialog" aria-label="Letters by signal">
         <button class="dm-pop-x" aria-label="Close" @click="pop = ''"><HhIcon name="x" /></button>
         <h3 class="dm-pop-title"><HhIcon name="layers" /> Letters by Signal – 15 Signals × 3 Letters</h3>
@@ -135,23 +121,38 @@
           <tbody><tr v-for="(s, k) in pillarStats" :key="k"><td>{{ s.name }}</td><td>{{ s.mailed }}</td><td>{{ s.scans }}</td><td>{{ s.conversions }}</td><td>{{ s.scanRate || '—' }}</td></tr></tbody></table></div>
         <button class="cx-btn sm dm-pop-x" title="Close" @click="pop = ''"><HhIcon name="x" /></button>
       </div></div></Teleport>
-      <div class="cx-panel">
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="link" /></span><div><h3>Response Tracking &amp; Attribution</h3></div></div>
-        <div class="dm-resp"><div v-for="c in channelCards" :key="c.l" :class="c.c" :title="c.t"><HhIcon :name="c.i" :size="22" /><b>{{ c.l }}</b><strong>{{ c.v }}</strong></div></div>
-        <p class="cx-muted dm-note">{{ sumT('mailed') }} mailed · {{ sumT('problems') }} returned or opted out. Calls, texts and emails count when they arrive after that property's letter was mailed.</p>
-        <template v-if="abRows.length"><h5 class="dm-h5">A/B Test Results</h5>
-          <table class="cx-table"><thead><tr><th>Letter</th><th>Version</th><th>Letters</th><th>Scanned</th><th>Responded</th></tr></thead><tbody><tr v-for="v in abRows" :key="v.touch + v.variant"><td>{{ touchName(v.touch) }}</td><td><b>{{ v.variant }}</b> <span v-if="v.best" class="cx-chip green">Ahead</span></td><td>{{ v.pieces }}</td><td>{{ v.scanned }} <small>{{ rate(v.scanned, v.mailed) }}</small></td><td>{{ v.responded }} <small>{{ rate(v.responded, v.mailed) }}</small></td></tr></tbody></table></template>
-      </div>
-      <div class="cx-panel">
+    </div>
+
+    <Teleport to="body"><div v-if="pop === 'roi'" class="dm-pop-bg" @click.self="pop = ''"><div class="cx-panel dm-pop" role="dialog" aria-label="ROI and performance">
+      <button class="cx-btn sm dm-pop-x" title="Close" @click="pop = ''"><HhIcon name="x" /></button>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="dollar" /></span><div><h3>ROI &amp; Performance</h3><p>Spend from Company Expenses (Direct Mail) · this year</p></div></div>
+        <dl class="dm-roi"><dt>Campaign cost</dt><dd>{{ spend == null ? '—' : money(spend) }}</dd><dt>Cost per response</dt><dd>{{ spend && sumT('responses') ? money(spend / sumT('responses')) : '—' }}</dd><dt>Cost per contract</dt><dd>{{ spend && dmContracts.length ? money(spend / dmContracts.length) : '—' }}</dd><dt>Est. revenue</dt><dd>{{ money(dmRevenue) }}</dd><dt>ROI</dt><dd :class="roi && roi >= 1 ? 'cx-up' : ''">{{ roi ? roi.toFixed(1) + '×' : '—' }}</dd></dl>
+        <dl class="dm-roi"><dt>Letters mailed</dt><dd>{{ sumT('mailed') }}</dd><dt>Delivered</dt><dd>{{ Math.max(0, sumT('mailed') - sumT('problems')) }}</dd><dt>Responses</dt><dd>{{ sumT('responses') }}</dd><dt>Appointments</dt><dd>{{ dmAppts.length }}</dd><dt>Contracts</dt><dd>{{ dmContracts.length }}</dd></dl>
+        <button class="cx-btn sm dm-sig-btn" @click="pop = 'signals'"><HhIcon name="trendingUp" /> Performance by Signal</button>
+        <p class="cx-muted dm-note">{{ spend == null ? 'Add mail spend under Company Expenses in Analytics (category "Direct Mail") to see cost and ROI.' : 'Leads count as mail leads when their source is direct mail or a QR scan.' }}</p>
+      
+    </div></div></Teleport>
+    <Teleport to="body"><div v-if="pop === 'auto'" class="dm-pop-bg" @click.self="pop = ''"><div class="cx-panel dm-pop" role="dialog" aria-label="Mail automations and follow-up">
+      <button class="cx-btn sm dm-pop-x" title="Close" @click="pop = ''"><HhIcon name="x" /></button>
         <div class="cx-head"><span class="cx-ico"><HhIcon name="workflow" /></span><div><h3>Automations &amp; Follow-Up</h3></div></div>
         <p class="cx-muted dm-note">What happens when somebody fills in the callback form from a letter.</p>
         <label v-for="o in followRows" :key="o.k" class="dm-sw"><span><b>{{ o.l }}</b><small>{{ o.s }}</small></span><span class="dm-switch"><input type="checkbox" :checked="follow[o.k]" :disabled="busy || !followLoaded" @change="setFollow({ [o.k]: $event.target.checked })" /><i></i></span></label>
         <label v-if="follow.assign" class="dm-fl">Assign to<select class="cx-input" :value="follow.assignTo" :disabled="busy" @change="setFollow({ assignTo: $event.target.value })"><option value="">Whoever has the fewest open leads</option><option v-for="t in team" :key="t">{{ t }}</option></select></label>
         <p v-if="follow.assign && !follow.leads && !follow.tasks" class="cx-muted dm-note">Turn on leads or tasks as well, so there is something to assign.</p>
         <button class="cx-btn sm" @click="go('/automations')">Manage Automations <HhIcon name="arrowRight" /></button>
-      </div>
-    </div>
-
+      
+    </div></div></Teleport>
+    <Teleport to="body"><div v-if="pop === 'map'" class="dm-pop-bg" @click.self="pop = ''"><div class="cx-panel dm-pop wide" role="dialog" aria-label="Mailing coverage map">
+      <button class="cx-btn sm dm-pop-x" title="Close" @click="pop = ''"><HhIcon name="x" /></button>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="map" /></span><div><h3>Geographic Heat Map – Mailing Coverage</h3><p>Statewide by county, and by property ZIP code</p></div></div>
+          <svg :viewBox="flView" class="dm-map dm-map-lg" role="img" aria-label="Map of letters by Florida county"><path v-for="c in mapCounties" :key="c.fips" :d="c.d" :style="{ fill: c.fill }"><title>{{ c.name }} County: {{ c.pieces }} letters, {{ c.responded }} responses</title></path></svg>
+          <template v-if="coverage.zips.length"><div class="dm-legend"><span>Fewer</span><i></i><span>More letters</span></div>
+            <div class="dm-zips"><span v-for="z in coverage.zips.slice(0, 60)" :key="z.code" :style="{ background: heat(z.pieces, maxZip) }" :title="z.pieces + ' letters, ' + z.scanned + ' scanned, ' + z.responded + ' responded'"><b>{{ z.code }}</b>{{ z.pieces }}</span></div>
+            <ul class="dm-rows"><li v-for="c in coverage.counties" :key="c.code"><HhIcon name="mapPin" class="cx-gold" />{{ c.name || c.code }}<small>{{ c.mailed }} mailed · {{ c.responded }} responded</small><em>{{ c.pieces }}</em></li></ul></template>
+          <p v-else class="cx-muted dm-note">The map fills in when the first mailing run is built.</p>
+          <ul v-if="pillars.length" class="dm-rows dm-bysig"><li v-for="p in pillars" :key="p.pillar_code + p.touch"><HhIcon name="layers" class="cx-muted" />{{ p.pillarName }} <small>(letter {{ p.touch }})</small><em>{{ p.pieces }}</em></li></ul>
+      
+    </div></div></Teleport>
     <Teleport to="body"><div v-show="pop === 'prod'" class="dm-pop-bg" @click.self="pop = ''"><div ref="production" class="cx-panel dm-prod dm-pop wide" role="dialog" aria-label="Production and fulfillment">
       <h3 class="dm-pop-title"><HhIcon name="printer" /> Production &amp; Fulfillment – In-House Mailing</h3>
       <p class="cx-muted dm-note">Build the run, print letters and envelopes, mark them mailed and track every piece.</p>
@@ -176,7 +177,7 @@ export default {
   name: 'DirectMailClientView',
   components: { InHouseMailing },
   emits: ['navigate'],
-  data: () => ({ sigBusy: '', status: null, runs: [], tracking: null, pillarStats: {}, auds: {}, touch: 1, runTab: 'active', leads: [], contracts: [], spend: null, flt: EMPTY(), lists: [], listId: '', audBusy: false, coverage: { counties: [], zips: [] }, follow: { assign: false, assignTo: '', tasks: false, leads: false }, followLoaded: false, team: [], notice: '', busy: false, pop: '' }),
+  data: () => ({ flowOpen: false, sigBusy: '', status: null, runs: [], tracking: null, pillarStats: {}, auds: {}, touch: 1, runTab: 'active', leads: [], contracts: [], spend: null, flt: EMPTY(), lists: [], listId: '', audBusy: false, coverage: { counties: [], zips: [] }, follow: { assign: false, assignTo: '', tasks: false, leads: false }, followLoaded: false, team: [], notice: '', busy: false, pop: '' }),
   computed: {
     aud() { return this.auds[this.touch] || null; },
     sentFilters() { return JSON.parse(JSON.stringify(this.flt)); },
@@ -207,7 +208,7 @@ export default {
       return [{ icon: 'mail', label: 'Active Campaigns', value: this.runs.filter(r => r.status !== 'MAILED').length, hi: true }, { icon: 'users', label: 'Total Mailings', value: T.totalPieces || 0 },
         { icon: 'send', label: 'Delivered', value: deliv, sub: mailed ? Math.round((deliv / mailed) * 100) + '%' : '' }, { icon: 'inbox', label: 'Responses', value: resp, sub: mailed ? ((resp / mailed) * 100).toFixed(1) + '%' : '' },
         { icon: 'users', label: 'Appointments', value: this.dmAppts.length }, { icon: 'file', label: 'Contracts', value: this.dmContracts.length },
-        { icon: 'coins', label: 'Est. Revenue', value: this.money(this.dmRevenue) }, { icon: 'trendingUp', label: 'ROI', value: this.roi ? this.roi.toFixed(1) + '×' : '—', sub: this.spend == null ? 'add mail spend' : '' }];
+        { icon: 'coins', label: 'Est. Revenue', value: this.money(this.dmRevenue) }, { icon: 'trendingUp', label: 'ROI', value: this.roi ? this.roi.toFixed(1) + '×' : '—', sub: 'Open ROI detail', pop: 'roi' }];
     },
     runTabs() { const R = this.runs; return [{ k: 'active', l: 'Active Campaigns', n: R.filter(r => r.status === 'READY' || r.status === 'PRINTED').length }, { k: 'draft', l: 'Drafts', n: R.filter(r => !['READY', 'PRINTED', 'MAILED'].includes(r.status)).length }, { k: 'done', l: 'Completed', n: R.filter(r => r.status === 'MAILED').length }]; },
     shownRuns() { const t = this.runTab; return this.runs.filter(r => (t === 'done' ? r.status === 'MAILED' : t === 'active' ? r.status === 'READY' || r.status === 'PRINTED' : !['READY', 'PRINTED', 'MAILED'].includes(r.status))); },
@@ -314,7 +315,11 @@ export default {
 .dm-kpis { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; }
 .dm-kpi { display: flex; align-items: center; gap: 10px; padding: 12px; color: var(--cx-gold); } .dm-kpi span { display: block; font-size: 12px; color: var(--cx-sub); } .dm-kpi strong { font-size: 22px; font-weight: 800; color: #fff; margin-right: 6px; } .dm-kpi small { color: #5fe59b; font-weight: 700; font-size: 12px; }
 .dm-kpi.hi { border-color: rgba(233, 196, 106, .7); }
-.dm-flow { display: grid; grid-template-columns: auto repeat(6, 1fr); gap: 6px; }
+.dm-flow-toggle { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 16px; border-radius: 12px; border: 1px solid rgba(241, 199, 91, .55); background: linear-gradient(90deg, rgba(243, 210, 124, .95), rgba(214, 164, 70, .9)); color: #1b1408; font: 700 13px 'Inter', sans-serif; cursor: pointer; text-align: left; }
+.dm-flow-toggle b { font-size: 15px; font-weight: 800; } .dm-flow-toggle span { color: #3a2a0c; font-weight: 600; } .dm-flow-toggle > .hh-icon:last-child { margin-left: auto; }
+.dm-kpi.link { cursor: pointer; } .dm-kpi.link:hover { border-color: #f1c75b; box-shadow: 0 0 0 1px rgba(241, 199, 91, .5); } .dm-kpi.link small { color: #f1c75b; }
+.dm-expand { margin-left: auto; align-self: flex-start; } .dm-map-sm { max-height: 150px !important; cursor: zoom-in; } .dm-map-lg { max-height: 62vh !important; }
+.dm-flow { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: -4px; }
 .dm-flow-lead { display: flex; align-items: center; gap: 8px; padding: 0 16px; border-radius: 12px; font-weight: 800; color: #1b1408; background: linear-gradient(180deg, #f3d27c, #d6a446); }
 .dm-flow-step { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--cx-line); background: rgba(8, 22, 46, .85); color: var(--cx-gold); cursor: pointer; text-align: left; clip-path: polygon(0 0, 93% 0, 100% 50%, 93% 100%, 0 100%); }
 .dm-flow-step b { display: block; font-size: 13px; color: #fff; } .dm-flow-step small { font-size: 11px; color: var(--cx-sub); } .dm-flow-step.done { background: linear-gradient(180deg, rgba(29, 154, 85, .35), rgba(8, 22, 46, .85)); }
@@ -341,7 +346,7 @@ export default {
 .dm-letter.ready .dm-sheet { opacity: 1; } .dm-sheet img { width: 90px; padding: 4px; border-radius: 4px; background: #0a1a36; } .dm-sheet b { font-family: 'Inter', Arial, sans-serif; font-weight: 800; letter-spacing: -.01em; font-size: 14px; }
 .dm-sheet i { display: block; height: 5px; border-radius: 3px; background: #dfe6f1; } .dm-sheet i.s { width: 60%; } .dm-sheet .hh-icon { position: absolute; right: 10px; bottom: 10px; color: #0c1a33; }
 .dm-ai .dm-emblem { width: 40px; height: 40px; } .dm-ai .cx-list li { font-size: 12.5px; } .dm-ai .cx-btn { margin-top: 10px; }
-.dm-bottom { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 12px; }
+.dm-bottom { display: contents; }
 /* Sample format (slide 23): three columns that fit the screen; long lists and the full production desk open in pop-ups */
 .dm .cx-panel { border-color: rgba(86, 160, 255, .55); box-shadow: 0 0 0 1px rgba(86, 160, 255, .1), 0 0 20px rgba(40, 120, 255, .18); }
 .dm-aud { max-height: 430px; overflow: auto; padding-right: 4px; }
@@ -358,8 +363,10 @@ export default {
 .dm-resp > div { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 12px 6px; border-radius: 12px; border: 1px solid var(--cx-line); } .dm-resp b { font-size: 12px; color: #fff; } .dm-resp strong { font-size: 22px; color: #fff; }
 .dm-resp .g { color: #5fe59b; border-color: rgba(47, 212, 122, .5); } .dm-resp .b { color: #8cc0ff; border-color: rgba(70, 150, 240, .5); } .dm-resp .p { color: #c3a8ff; border-color: rgba(150, 110, 240, .5); } .dm-resp .r { color: #ff8a85; border-color: rgba(239, 83, 80, .5); }
 .dm-prod { padding-bottom: 6px; }
+.dm-resp-panel .dm-resp > div { flex-direction: row; justify-content: center; gap: 8px; padding: 7px 8px; } .dm-resp-panel .dm-resp strong { font-size: 18px; } .dm-resp-panel .cx-head { margin-bottom: 6px; } .dm-resp-panel .dm-note { margin: 6px 0 0; }
+.dm-letters .dm-sheet { min-height: 0; height: 104px; }
 .dm-strip { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 16px; border-radius: 12px; border: 1px solid rgba(233, 196, 106, .4); font-size: 13px; color: #dbe5f5; } .dm-strip span { display: flex; gap: 6px; align-items: center; } .dm-strip .hh-icon { color: var(--cx-gold); }
-@media (max-width: 1750px) { .dm-grid { grid-template-columns: 280px minmax(0, 1fr); } .dm-list { grid-row: span 2; align-self: stretch; } .dm-right { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; align-items: start; } .dm-bottom { grid-template-columns: 1fr 1fr; } .dm-bottom > :first-child { grid-column: 1 / -1; } }
+@media (max-width: 1750px) { .dm-grid { grid-template-columns: 280px minmax(0, 1fr); } .dm-list { grid-row: span 2; align-self: stretch; } .dm-right { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; align-items: start; } }
 @media (max-width: 1400px) { .dm-kpis { grid-template-columns: repeat(4, 1fr); } .dm-flow { grid-template-columns: repeat(3, 1fr); } .dm-flow-lead { display: none; } .dm-grid { grid-template-columns: 1fr 1fr; } .dm-mid { grid-column: 1 / -1; grid-row: 1; } .dm-list { grid-row: auto; } .dm-right { grid-template-columns: 1fr; } .dm-bottom { grid-template-columns: 1fr; } }
 .dm-runs td, .dm-runs th { padding: 7px 5px; font-size: 12px; white-space: nowrap; } .dm-runs th { white-space: nowrap; }
 .dm-ctabs, .dm-ptabs { margin-bottom: 8px; } .dm-ctabs button, .dm-ptabs button { padding: 5px 10px; font-size: 12px; }

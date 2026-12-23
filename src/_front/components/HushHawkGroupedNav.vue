@@ -1,5 +1,9 @@
 <template>
   <nav class="hh-groups" aria-label="HushHawk navigation">
+    <button type="button" class="hh-nav-pin" :aria-pressed="pinned" :title="pinned ? 'Let the menu hide when not in use' : 'Keep the menu open'" @click="setPinned(!pinned)">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path v-if="pinned" d="m15 18-6-6 6-6" /><template v-else><path d="M12 17v5" /><path d="M9 10.76V6h6v4.76a2 2 0 0 0 1.11 1.79l1.78.9A2 2 0 0 1 19 15.24V16H5v-.76a2 2 0 0 1 1.11-1.79l1.78-.9A2 2 0 0 0 9 10.76z" /></template></svg>
+      {{ pinned ? 'Hide menu' : 'Pin menu open' }}
+    </button>
     <div v-for="group in visibleGroups" :key="group.label" class="hh-group" :class="{ locked: !group.items.some(isOpen) }">
       <div class="hh-group-label">{{ group.label }}</div>
       <a
@@ -15,6 +19,7 @@
         @click="isOpen(item) ? $emit('navigate', item.path, $event) : $event.preventDefault()"
       >{{ item.name }}</a>
     </div>
+    <Teleport to="body"><button v-if="!pinned" type="button" class="hh-nav-edge" aria-label="Show the menu" title="Show the menu (click to pin it open)" @mouseenter="peek(true)" @focus="peek(true)" @click="setPinned(true)"><span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></span></button></Teleport>
   </nav>
 </template>
 
@@ -29,6 +34,16 @@ export default {
     allowed: { type: Array, default: null }
   },
   emits: ['navigate'],
+  // The menu can hide to a slim gold edge so pages get the full width. Hovering or focusing the edge shows it; the choice is remembered.
+  data: () => ({ pinned: true }),
+  mounted() {
+    try { this.pinned = localStorage.getItem('hh-nav-mode') !== 'auto'; } catch (e) { /* storage blocked: stay pinned */ }
+    this.apply();
+    this.side = this.$el && this.$el.closest ? this.$el.closest('.sidebar') : null;
+    this.leave = () => this.peek(false);
+    if (this.side) this.side.addEventListener('mouseleave', this.leave);
+  },
+  beforeUnmount() { if (this.side) this.side.removeEventListener('mouseleave', this.leave); },
   computed: {
     current() {
       const p = this.activePath || (typeof window !== 'undefined' ? window.location.pathname : '/');
@@ -41,6 +56,9 @@ export default {
     }
   },
   methods: {
+    apply() { const h = document.documentElement; h.classList.toggle('hh-nav-auto', !this.pinned); if (this.pinned) h.classList.remove('hh-nav-peek'); window.dispatchEvent(new Event('resize')); },
+    setPinned(on) { this.pinned = on; try { localStorage.setItem('hh-nav-mode', on ? 'pinned' : 'auto'); } catch (e) { /* not saved */ } this.apply(); },
+    peek(on) { if (!this.pinned) document.documentElement.classList.toggle('hh-nav-peek', on); },
     isOpen(item) { return isPathOpen(item.path); },
     isActive(item) { return this.current === item.path || this.current.startsWith(item.path + '/'); }
   }
@@ -93,4 +111,16 @@ html .cx-paused, html .cx-btn.cx-paused, html li.cx-paused { opacity: .45 !impor
   background: linear-gradient(90deg, #06101f, #0d2140) !important; border-bottom: 1px solid rgba(232, 190, 92, .25) !important;
 }
 .sidebar .brand.hh-brand .hh-brand-logo { display: block; width: 100%; max-width: 200px; height: auto; }
+</style>
+
+<style>
+/* Hide-able menu: "Hide menu" retracts it to a slim gold edge; hovering or focusing the edge brings it back, clicking pins it open. */
+.sidebar nav.hh-groups .hh-nav-pin { display: none; align-items: center; gap: 6px; margin: 0 4px 6px; padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(241, 199, 91, .35); background: rgba(241, 199, 91, .08); color: #f1c75b; font: 600 11.5px 'Inter', Arial, sans-serif; cursor: pointer; }
+.sidebar nav.hh-groups .hh-nav-pin:hover { background: rgba(241, 199, 91, .18); }
+.hh-nav-edge { display: none; }
+@media (min-width: 901px) {
+  .sidebar nav.hh-groups .hh-nav-pin { display: flex; }
+  html.hh-nav-auto .hh-nav-edge { display: flex; align-items: center; position: fixed; left: 0; top: 0; bottom: 0; width: 14px; padding: 0; z-index: 999; border: 0; border-right: 1px solid rgba(241, 199, 91, .45); background: linear-gradient(90deg, #06152b, #0b2140); cursor: pointer; }
+  html.hh-nav-auto .hh-nav-edge span { display: flex; align-items: center; justify-content: center; width: 14px; height: 54px; border-radius: 0 8px 8px 0; background: linear-gradient(180deg, #f3d27c, #d6a446); color: #1b1408; }
+}
 </style>

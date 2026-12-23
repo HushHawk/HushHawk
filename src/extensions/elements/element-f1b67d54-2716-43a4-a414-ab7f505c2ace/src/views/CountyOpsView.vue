@@ -37,7 +37,9 @@
       </div>
     </div>
 
-    <CountyLeadFinder />
+    <div v-if="finder" class="co-modal" @click.self="finder = false">
+      <div class="cx-panel co-finder"><button class="cx-btn sm co-x" title="Close" @click="finder = false"><HhIcon name="x" /></button><CountyLeadFinder /></div>
+    </div>
 
     <div class="cx-row co-mid">
       <div class="co-leftcol">
@@ -69,7 +71,8 @@
         <div class="cx-panel co-scan">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="settings" /></span><div><h3>Scan Controls <small class="cx-muted">— Collect, Sync &amp; Update County Data</small></h3></div></div>
           <div class="co-scan-row">
-            <button class="cx-btn gold co-run" :disabled="scanning" @click="runScan"><HhIcon name="play" /> {{ scanning ? 'Scanning…' : 'Run County Scan' }}</button>
+            <button class="cx-btn gold co-run" :disabled="scanning" :title="scopeNote" @click="runScan"><HhIcon name="play" /> {{ scanning ? 'Scanning…' : 'Run County Scan' }}</button>
+            <button class="cx-btn co-run" title="Every parcel on the county roll, scored, ready to add to Properties" @click="finder = true"><HhIcon name="search" /> County Lead Finder</button>
             <label class="cx-field">Scan Scope<select v-model="scope" class="cx-input co-white"><option value="">All registered counties</option><option v-if="priority.length" value="priority">Priority counties only ({{ priority.length }})</option><option v-for="c in d.registry" :key="c.code" :value="c.code">{{ c.name }} ({{ num(c.records) }} records)</option></select></label>
             <label class="cx-field">Record Sources<select v-model="source" class="cx-input co-white"><option value="">All sources</option><option v-for="sname in sourceNames" :key="sname" :value="sname">{{ sname }}</option></select></label>
             <label class="cx-field">Data Type<select v-model="dataType" class="cx-input co-white"><option value="">All data types</option><option value="OWNER">Owner, value &amp; absentee checks</option><option v-for="p in pillarList" :key="p.code" :value="p.code">{{ p.name }}</option></select></label>
@@ -82,7 +85,7 @@
       <div class="cx-panel co-cats">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="library" /></span><div><h3>Signal Category Totals <small class="cx-muted">— Records Pulled from Total Dataset</small></h3><p>How the recorded signals break down by category</p></div><div class="cx-head-right"><span class="co-total">TOTAL SIGNALS: <b>{{ num(d.totalSignals) }}</b></span></div></div>
         <div class="co-cat-grid">
-          <div v-for="c in d.categories" :key="c.key" class="co-cat" :class="{ zero: !c.count }"><b><HhIcon :name="catIcon[c.key]" /> {{ c.label }}</b><strong>{{ num(c.count) }}</strong><small>{{ c.pct }}% of Total</small></div>
+          <div v-for="c in d.categories" :key="c.key" class="co-cat" :class="{ zero: !c.count }" role="button" tabindex="0" :title="'List the ' + c.label + ' records'" @click="openRecords('signals', c.codes, c.label)" @keydown.enter="openRecords('signals', c.codes, c.label)"><b><HhIcon :name="catIcon[c.key]" /> {{ c.label }}</b><strong>{{ num(c.count) }}</strong><small>{{ c.pct }}% of Total</small></div>
         </div>
         <div class="co-cat-total">Total: <b>{{ num(d.totalSignals) }} Signals</b> &nbsp;|&nbsp; <b>{{ d.totalSignals ? '100%' : '0%' }}</b> of recorded data (all categories, all counties)</div>
       </div>
@@ -122,13 +125,10 @@
           </div>
         </div>
         <div class="cx-panel light">
-          <div class="cx-head"><span class="cx-ico"><HhIcon name="library" /></span><div><h3>Data Collection Queue <small class="cx-muted">— County Data Ingest &amp; Processing</small></h3></div></div>
+          <div class="cx-head"><span class="cx-ico"><HhIcon name="library" /></span><div><h3>Data Collection Queue <small class="cx-muted">— Ingest &amp; Processing</small></h3></div>
+            <div class="cx-head-right co-send"><button class="cx-btn gold sm" title="Send the records to the outreach workspace" @click="go('/skip-tracing')"><HhIcon name="users" /> Send to Outreach Workspace</button><span>or</span><button class="cx-btn sm" @click="go('/direct-mail')"><HhIcon name="download" /> Export to Contact / Letters</button></div></div>
           <table class="cx-table light"><thead><tr><th>Task</th><th>Counties</th><th>Status</th><th>Progress</th></tr></thead>
             <tbody><tr v-for="t in queue" :key="t.task"><td><b>{{ t.task }}</b> {{ t.sub }}</td><td>{{ k.activeCounties ?? 0 }}</td><td><span class="cx-chip" :class="t.cls">{{ t.status }}</span></td><td><span class="co-bar"><i :style="{ width: t.pct + '%' }"></i></span> {{ t.pct }}%</td></tr></tbody></table>
-        </div>
-        <div class="co-send">
-          <button class="cx-btn gold" @click="go('/skip-tracing')"><HhIcon name="users" /> Send to Outreach Workspace <HhIcon name="chevronRight" /></button><span>or</span>
-          <button class="cx-btn" @click="go('/direct-mail')"><HhIcon name="download" /> Export to Contact / Letters <HhIcon name="chevronRight" /></button>
         </div>
       </div>
     </div>
@@ -160,7 +160,7 @@ export default {
   components: { CountyLeadFinder },
   data() {
     return { d: { kpis: {}, categories: [], registry: [], totalSignals: 0, lastScan: null }, error: '', q: '', all67: false, savingFocus: false, focusNote: '', scanning: false, scanNote: '',
-      countyPick: '', onlyPriority: false, scope: '', source: '', dataType: '', recs: null, recQ: '', props: null,
+      countyPick: '', onlyPriority: false, finder: false, scope: '', source: '', dataType: '', recs: null, recQ: '', props: null,
       catIcon: { FC: 'home', PRB: 'landmark', TAX: 'coins', CODE: 'building', PERMIT: 'clipboard', OWN: 'refresh', EVI: 'scale', VAC: 'houseAlert', DIV: 'users', INH: 'sprout' } };
   },
   computed: {
@@ -187,7 +187,9 @@ export default {
     recRows() {
       if (!this.recs || !this.props) return [];
       const q = this.recQ.trim().toLowerCase(), weekAgo = Date.now() - 7 * 864e5, code = this.countyPick;
+      const sig = this.recs.kind === 'signals' ? new Set(this.recs.codes) : null;
       return this.props.filter(p => (!code || p.county_code === code) && (this.recs.kind !== 'updated' || new Date(p.updated_at).getTime() >= weekAgo)
+        && (!sig || (p.events || []).some(e => sig.has(e.pillar_code) && e.verification_status !== 'REJECTED'))
         && (!q || [p.address_line1, p.city, p.parcel_raw, p.postal_code].join(' ').toLowerCase().includes(q)))
         .sort((a, b) => new Date(this.recs.kind === 'updated' ? b.updated_at : b.created_at) - new Date(this.recs.kind === 'updated' ? a.updated_at : a.created_at));
     },
@@ -205,7 +207,18 @@ export default {
     }
   },
   watch: { q() { this.scrollTop(); }, all67() { this.scrollTop(); }, countyPick(v) { if (v && !v.startsWith('x-')) this.scope = v; else if (!v) this.scope = ''; this.scrollTop(); } },
-  mounted() { this.load(); },
+  mounted() {
+    this.load();
+    // Links from the Dashboard's Live Data open straight into the matching records.
+    try {
+      const qs = new URLSearchParams(window.location.search), sig = (qs.get('signals') || '').toUpperCase().split(',').map(s => s.replace(/[^A-Z]/g, '')).filter(Boolean).slice(0, 20);
+      const county = (qs.get('county') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6);
+      if (county) this.countyPick = county;
+      if (sig.length) this.openRecords('signals', sig, (qs.get('label') || '').slice(0, 40) || 'Signal');
+      else if (qs.get('records') === 'all' || qs.get('records') === 'updated') this.openRecords(qs.get('records'));
+      if (qs.get('finder') === '1') this.finder = true;
+    } catch (e) { /* no link filter */ }
+  },
   methods: {
     async load() { try { const r = await fetch('/api/v1/county-data/overview'); const j = await r.json(); if (!r.ok) throw new Error(j.error); this.d = j; } catch (e) { this.error = 'County data could not be loaded: ' + e.message; } },
     async runScan() {
@@ -223,8 +236,8 @@ export default {
     reveal(sel) { this.$nextTick(() => { const el = this.$el && this.$el.querySelector && this.$el.querySelector(sel); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }); },
     showRegistry(kind) { this.q = ''; if (kind === 'all') { this.all67 = true; this.onlyPriority = false; this.countyPick = ''; } else { this.onlyPriority = true; this.all67 = false; } this.reveal('.co-registry'); },
     showHealth() { this.reveal('.co-health'); },
-    async openRecords(kind) {
-      this.recQ = ''; this.recs = { kind, title: kind === 'updated' ? 'Records updated in the last 7 days' : 'All records pulled', loading: !this.props };
+    async openRecords(kind, codes, label) {
+      this.recQ = ''; this.recs = { kind, codes: codes || [], title: kind === 'signals' ? (label || 'Signal') + ' records' : kind === 'updated' ? 'Records updated in the last 7 days' : 'All records pulled', loading: !this.props };
       if (!this.props) { try { const r = await fetch('/api/v1/properties?limit=2000'); const j = await r.json(); this.props = j.properties || []; } catch (e) { this.props = []; } if (this.recs) this.recs = { ...this.recs, loading: false }; }
     },
     num(n) { return n == null ? '—' : Number(n).toLocaleString('en-US'); },
@@ -304,4 +317,30 @@ button.co-kpi { text-align: left; font: inherit; cursor: pointer; border: 1px so
 .co-send { display: flex; align-items: center; gap: 10px; color: #fff; font-weight: 700; } .co-send .cx-btn { flex: 1; padding: 13px; font-size: 14px; }
 @media (max-width: 1700px) { .co-bottom { grid-template-columns: 1fr; } .co-rightcol { display: grid; grid-template-columns: 1fr 1fr; } .co-rightcol .co-send { grid-column: 1 / -1; } .co-scan-row { grid-template-columns: 1fr 1fr; } .co-scan-row > :first-child { grid-row: span 2; } }
 @media (max-width: 1400px) { .co-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .co-cat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .co-health { grid-template-columns: 1fr; } }
+.co-finder { position: relative; width: min(1500px, 96vw); max-height: 92vh; overflow: auto; padding: 14px; } .co-finder .co-x { position: absolute; top: 10px; right: 10px; z-index: 2; }
+.co-cat[role="button"] { cursor: pointer; } .co-cat[role="button"]:hover { border-color: #f1c75b; box-shadow: 0 0 0 1px rgba(241, 199, 91, .45); }
+/* Slide 9: the whole operations overview on one desktop screen; long lists scroll inside their own panels. */
+@media (min-width: 1400px) {
+  .countyops { gap: 10px !important; }
+  .co-mid, .co-bottom { gap: 10px !important; align-items: start; }
+  .co-leftcol, .co-rightcol, .co-two { gap: 10px !important; }
+  .countyops .cx-panel { padding: 10px 12px; }
+  .countyops .cx-head { margin-bottom: 6px; }
+  .co-map-body { grid-template-columns: minmax(0, .75fr) minmax(0, 1.25fr); align-items: center; }
+  .co-map-body > div:first-child { flex-direction: column; align-items: flex-start; }
+  .co-fl-svg { max-height: 150px; width: 100%; } .co-fl-key { font-size: 10px; gap: 6px; }
+  .co-prio li { padding: 3px 8px; font-size: 13px; }
+  .co-scan-row { grid-template-columns: auto auto repeat(3, minmax(0, 1fr)); }
+  .co-scan .co-scope, .co-scan .co-note { margin: 4px 0 0; font-size: 11.5px; }
+  .co-cat { padding: 6px; }
+  .co-scroll { max-height: 200px; }
+  .co-rightcol .cx-table td, .co-rightcol .cx-table th { padding-top: 4px; padding-bottom: 4px; }
+}
+@media (min-width: 1400px) {
+  .co-fl-svg { max-height: 118px; } .co-scan .co-scope { display: none; }
+  .co-rightcol .cx-table tbody td { padding-top: 2px; padding-bottom: 2px; height: 26px; }
+  .co-send { display: flex; align-items: center; gap: 5px; margin-left: auto; flex-wrap: nowrap; } .co-send span { font-size: 11px; color: #4a5a75; }
+  .co-send .cx-btn { padding: 4px 8px; font-size: 11.5px; white-space: nowrap; }
+  .cx-head:has(> .co-send) { flex-wrap: nowrap; } .cx-head:has(> .co-send) h3 small { display: none; }
+}
 </style>
