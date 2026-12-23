@@ -8,13 +8,14 @@ import { normalizeParcelMatch } from '../../../packages/crownkey/index.js';
  * Phase 2 lead finder. Reads every parcel of a county from the Florida statewide parcel data (the county property appraiser's roll as
  * filed with FL DOR), works out the signals the roll itself shows, and scores each parcel so the team gets a ranked list of likely
  * sellers. Signals here are read from the roll only; foreclosure, tax, code and probate filings come from other sources and are not
- * guessed. The state roll carries only the last two years of sales and no fiduciary names for these counties, so years of ownership
+ * guessed; tax delinquency is added from the uploaded tax collector list (taxDelinquentService). The state roll carries only the last two years of sales and no fiduciary names for these counties, so years of ownership
  * cannot be read from it. The parcels live in intel.county_parcels; the ones the team picks are added to Properties.
  */
 const FIELDS = 'OBJECTID,PARCEL_ID,PHY_ADDR1,PHY_CITY,PHY_ZIPCD,OWN_NAME,OWN_ADDR1,OWN_ADDR2,OWN_CITY,OWN_STATE,OWN_ZIPCD,FIDU_NAME,DOR_UC,JV,JV_HMSTD,ACT_YR_BLT,TOT_LVG_AR,LND_SQFOOT,SALE_PRC1,SALE_YR1,ASMNT_YR';
 
 export const PARCEL_SIGNALS = [
     { code: 'EST', label: 'Estate / Heirs Owner', weight: 30, hint: 'The owner of record is an estate or heirs, which often means an inherited house.' },
+    { code: 'TAX', label: 'Tax Delinquent', weight: 25, hint: 'The tax collector lists unpaid property taxes on this parcel (from the uploaded Delinquent Accounts report).' },
     { code: 'OOS', label: 'Out-of-State Owner', weight: 20, hint: 'The tax bill goes to an address outside Florida.' },
     { code: 'ABS', label: 'Absentee Owner', weight: 15, hint: 'The tax bill goes to another ZIP and there is no homestead exemption.' },
     { code: 'OLD', label: 'Built Before 1960', weight: 5, hint: 'An older home, more likely to need repairs.' },
@@ -166,6 +167,8 @@ export class CountyParcelService {
             }
             // Parcels the roll no longer lists (merged or split) are kept but leave the lead lists.
             await pool.query('UPDATE intel.county_parcels SET on_roll = FALSE WHERE county_code = $1 AND seen_at < $2', [code, chainStart]);
+            // The pull rewrote every parcel's signals from the roll; tax delinquency comes from the uploaded tax list, so it goes back on.
+            await import('./taxDelinquentService.js').then(m => m.TaxDelinquentService.applySignals(code)).catch(error => console.error(`[County lead finder] ${code} tax signals:`, error.message));
             await pool.query(`UPDATE intel.county_pulls SET status = 'DONE', finished_at = now(), rows_read = $2 WHERE pull_id = $1`, [pull.pull_id, read]);
             await audit(pool, { actor: 'County lead finder', action: 'COUNTY_PARCELS_PULLED', entityType: 'COUNTY_DATA', entityId: pull.pull_id, diff: { county: code, parcels: read, resumed: Boolean(resume) } }).catch(() => {});
             return { county: code, parcels: read, resumed: Boolean(resume) };

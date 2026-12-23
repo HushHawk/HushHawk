@@ -1,4 +1,4 @@
-import { Router, urlencoded } from 'express';
+import { Router, urlencoded, text as textBody } from 'express';
 import crypto from 'crypto';
 import { db } from '../store/database.js';
 import { pool, checkDatabaseHealth, withTransaction, audit, emitOutbox } from '../store/pgClient.js';
@@ -29,6 +29,7 @@ import { MetaService, META_PLATFORMS } from '../services/metaService.js';
 import { LeadClassifierService } from '../services/leadClassifierService.js';
 import { CountyRollService } from '../services/countyRollService.js';
 import { CountyParcelService, PARCEL_SIGNALS } from '../services/countyParcelService.js';
+import { TaxDelinquentService } from '../services/taxDelinquentService.js';
 import { ParcelLookupService } from '../services/parcelLookupService.js';
 import { BackupService } from '../services/backupService.js';
 import { HealthService } from '../services/healthService.js';
@@ -4810,6 +4811,30 @@ apiRouter.post('/county-parcels/add', async (req, res) => {
         const parcels = Array.isArray(req.body?.parcels) ? req.body.parcels : [];
         if (parcels.length > 100) return res.status(400).json({ error: 'Add up to 100 parcels at a time.' });
         res.json(await CountyParcelService.addToProperties(county, parcels, { actor: actorName(req) }));
+    } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+
+// Tax delinquent list: the tax collector's Delinquent Accounts report, exported by a person (the site forbids automated downloads) and
+// uploaded here in parts. Each part is plain CSV text with the header row.
+apiRouter.get('/county-parcels/tax-list', async (req, res) => {
+    try { res.json(await TaxDelinquentService.status(parcelCounty(req.query.county))); } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+apiRouter.post('/county-parcels/tax-list', async (req, res) => {
+    try { res.status(201).json(await TaxDelinquentService.start({ countyCode: parcelCounty(req.body?.county), fileName: req.body?.fileName, actor: actorName(req) })); }
+    catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+const csvBody = textBody({ type: ['text/csv', 'text/plain'], limit: '4mb' });
+apiRouter.post('/county-parcels/tax-list/:id/part', csvBody, async (req, res) => {
+    try {
+        if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(404).json({ error: 'Upload not found.' });
+        if (typeof req.body !== 'string' || !req.body.trim()) return res.status(400).json({ error: 'Send the CSV text as text/csv.' });
+        res.json(await TaxDelinquentService.addPart(req.params.id, req.body));
+    } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+apiRouter.post('/county-parcels/tax-list/:id/finish', async (req, res) => {
+    try {
+        if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(404).json({ error: 'Upload not found.' });
+        res.json(await TaxDelinquentService.finish(req.params.id, { actor: actorName(req) }));
     } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
 });
 
