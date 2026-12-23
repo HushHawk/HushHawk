@@ -75,6 +75,7 @@
           <div class="dm-letters"><div v-for="t in touches" :key="t.touch" class="dm-letter" :class="{ ready: t.letter }">
             <div class="dm-sheet"><img src="/images/brand/hushhawk-logo.png" alt="" /><b>{{ t.name }}</b><i></i><i></i><i class="s"></i><HhIcon name="scan" :size="20" /></div>
             <small>{{ t.letter ? t.letter.filename : 'No letter uploaded' }}</small><small>{{ t.envelope ? 'Envelope ready' : 'No envelope yet' }}{{ t.letterB ? ' · version B ready' : '' }}</small></div></div>
+          <button class="dm-sigbar" @click="pop = 'sigletters'"><HhIcon name="layers" /><b>15 Signals × 3 Letters</b><span>{{ sigLetterCount }} of 45 signal letters set</span><em>{{ sigLetterCount < 45 ? 'Others use the general letter' : 'All set' }}</em><HhIcon name="chevronRight" /></button>
           <div class="dm-ltools"><button class="cx-btn sm" @click="toProduction()"><HhIcon name="edit" /> Edit Letter</button><button class="cx-btn sm" @click="toProduction()"><HhIcon name="sliders" /> Customize &amp; Merge Fields</button><button class="cx-btn sm" @click="go('/hawkai')"><HhIcon name="sparkles" /> HawkAI Rewrite</button><button class="cx-btn sm" title="Upload a second version of a letter and split the run between the two" @click="toProduction(2)"><HhIcon name="layers" /> A/B Test</button><button class="cx-btn sm" @click="toProduction(2)"><HhIcon name="eye" /> Full Preview</button><button class="cx-btn sm" @click="toProduction()"><HhIcon name="download" /> Download PDF</button></div>
         </div>
         <div class="dm-mid-row">
@@ -112,6 +113,22 @@
         <button class="cx-btn sm dm-sig-btn" @click="pop = 'signals'"><HhIcon name="trendingUp" /> Performance by Signal</button>
         <p class="cx-muted dm-note">{{ spend == null ? 'Add mail spend under Company Expenses in Analytics (category "Direct Mail") to see cost and ROI.' : 'Leads count as mail leads when their source is direct mail or a QR scan.' }}</p>
       </div>
+      <Teleport to="body"><div v-if="pop === 'sigletters'" class="dm-pop-bg" @click.self="pop = ''"><div class="cx-panel dm-pop wide dm-sl" role="dialog" aria-label="Letters by signal">
+        <button class="dm-pop-x" aria-label="Close" @click="pop = ''"><HhIcon name="x" /></button>
+        <h3 class="dm-pop-title"><HhIcon name="layers" /> Letters by Signal – 15 Signals × 3 Letters</h3>
+        <p class="cx-muted dm-sl-sub">Each signal gets its own Outreach 1, 2 and 3 letter. Until one is uploaded, that signal is mailed with the general letter for the outreach. The envelope is shared.</p>
+        <div class="cx-table-wrap"><table class="cx-table dm-sl-t"><thead><tr><th>Signal</th><th v-for="t in touches" :key="t.touch">Outreach {{ t.touch }} <small>{{ t.name }}</small></th></tr></thead>
+          <tbody><tr v-for="s in sigRows" :key="s.code"><td><b>{{ s.name }}</b><small>{{ s.code }}</small></td>
+            <td v-for="(l, i) in s.letters" :key="i" :class="{ set: l }"><div class="dm-sl-cell">
+              <template v-if="l"><span class="dm-sl-ok"><HhIcon name="check" /> {{ l.filename }}</span>
+                <a class="cx-btn xs" :href="'/api/v1/direct-mail/inhouse/preview?kind=LETTER&touch=' + (i + 1) + '&pillar=' + s.code" target="_blank" rel="noopener"><HhIcon name="eye" /> Preview</a>
+                <label class="cx-btn xs"><HhIcon name="upload" /> Replace<input type="file" hidden accept="application/pdf,image/png,image/jpeg" :disabled="busy" @change="upLetter(s.code, i + 1, $event)" /></label>
+                <button class="cx-btn xs" :disabled="busy" title="Go back to the general letter" @click="dropLetter(s.code, i + 1)"><HhIcon name="x" /></button></template>
+              <template v-else><span class="cx-muted">{{ touches[i] && touches[i].letter ? 'General letter' : 'No letter yet' }}</span>
+                <label class="cx-btn xs gold"><HhIcon name="upload" /> {{ sigBusy === s.code + (i + 1) ? 'Uploading…' : 'Upload' }}<input type="file" hidden accept="application/pdf,image/png,image/jpeg" :disabled="busy" @change="upLetter(s.code, i + 1, $event)" /></label></template>
+            </div></td></tr></tbody></table></div>
+        <p v-if="notice" class="dm-msg">{{ notice }}</p>
+      </div></div></Teleport>
       <Teleport to="body"><div v-if="pop === 'signals'" class="dm-pop-bg" @click.self="pop = ''"><div class="cx-panel dm-pop" role="dialog" aria-label="Performance by signal">
         <h3 class="dm-pop-title"><HhIcon name="trendingUp" /> Performance by Signal</h3>
         <div class="cx-table-wrap"><table class="cx-table"><thead><tr><th>Signal</th><th>Mailed</th><th>QR Scans</th><th>Conversions</th><th>Scan rate</th></tr></thead>
@@ -158,7 +175,7 @@ export default {
   name: 'DirectMailClientView',
   components: { InHouseMailing },
   emits: ['navigate'],
-  data: () => ({ status: null, runs: [], tracking: null, pillarStats: {}, auds: {}, touch: 1, runTab: 'active', leads: [], contracts: [], spend: null, flt: EMPTY(), lists: [], listId: '', audBusy: false, coverage: { counties: [], zips: [] }, follow: { assign: false, assignTo: '', tasks: false, leads: false }, followLoaded: false, team: [], notice: '', busy: false, pop: '' }),
+  data: () => ({ sigBusy: '', status: null, runs: [], tracking: null, pillarStats: {}, auds: {}, touch: 1, runTab: 'active', leads: [], contracts: [], spend: null, flt: EMPTY(), lists: [], listId: '', audBusy: false, coverage: { counties: [], zips: [] }, follow: { assign: false, assignTo: '', tasks: false, leads: false }, followLoaded: false, team: [], notice: '', busy: false, pop: '' }),
   computed: {
     aud() { return this.auds[this.touch] || null; },
     sentFilters() { return JSON.parse(JSON.stringify(this.flt)); },
@@ -180,6 +197,8 @@ export default {
     },
     abRows() { const V = (this.tracking && this.tracking.variants) || [], rt = v => (v && v.mailed ? v.responded / v.mailed : 0); return V.map(v => { const o = V.find(x => x.touch === v.touch && x.variant !== v.variant); return { ...v, best: rt(v) > rt(o) }; }); },
     followRows() { return [{ k: 'assign', l: 'Auto-assign new responses to team', s: 'The new lead and task get an owner' }, { k: 'tasks', l: 'Create follow-up tasks', s: 'A call-back task due the next day' }, { k: 'leads', l: 'Move qualified leads to Seller Leads', s: 'A new seller lead with the name, phone and property' }]; },
+    sigRows() { return (this.status && this.status.signals) || []; },
+    sigLetterCount() { return this.sigRows.reduce((n, s) => n + s.letters.filter(Boolean).length, 0); },
     touches() { return (this.status && this.status.touches) || [1, 2, 3].map(t => ({ touch: t, name: 'Letter ' + t })); },
     pillars() { return (this.tracking && this.tracking.pillars) || []; },
     kpis() {
@@ -233,6 +252,23 @@ export default {
       this.loadAud(this.touch); this.loadExtras();
     },
     async send(url, method, body) { const r = await fetch('/api/v1/direct-mail/inhouse/' + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; },
+    upLetter(pillar, touch, ev) {
+      const file = ev.target.files && ev.target.files[0]; ev.target.value = '';
+      if (!file) return;
+      if (file.size > 12 * 1024 * 1024) { this.notice = 'Not saved: the file is over 12 MB.'; return; }
+      this.sigBusy = pillar + touch;
+      return this.act(async () => {
+        const signed = await this.send('templates/upload-url', 'POST', { touch, kind: 'LETTER', pillar, filename: file.name, contentType: file.type || '', size: file.size });
+        const put = await fetch(signed.upload_url, { method: 'PUT', headers: signed.headers, body: file });
+        if (!put.ok) throw new Error('The file could not be uploaded. Please try again.');
+        await this.send('templates', 'POST', { touch, kind: 'LETTER', pillar, objectKey: signed.object_key, filename: file.name, size: file.size });
+        await this.refreshRuns();
+      }, 'Letter saved for Outreach ' + touch + '.').finally(() => { this.sigBusy = ''; });
+    },
+    dropLetter(pillar, touch) {
+      if (!window.confirm('Stop using this signal\'s own Outreach ' + touch + ' letter? It goes back to the general letter. Runs already built keep theirs.')) return;
+      return this.act(async () => { await this.send('signal-letter/' + touch + '/' + pillar, 'DELETE'); await this.refreshRuns(); }, 'Back to the general letter.');
+    },
     async act(fn, ok) { this.busy = true; this.notice = ''; try { await fn(); this.notice = ok; } catch (e) { this.notice = 'Not saved: ' + e.message; } this.busy = false; },
     resetFilters() { this.flt = EMPTY(); this.listId = ''; },
     openList() { const l = this.lists.find(x => x.id === this.listId); if (!l) { this.resetFilters(); return; } const f = EMPTY(); Object.keys(f).forEach(k => { if (l.filters && l.filters[k] != null) f[k] = l.filters[k]; }); this.touch = l.touch; this.flt = f; this.notice = ''; },
@@ -311,6 +347,11 @@ export default {
 @media (max-width: 1400px) { .dm-kpis { grid-template-columns: repeat(4, 1fr); } .dm-flow { grid-template-columns: repeat(3, 1fr); } .dm-flow-lead { display: none; } .dm-grid { grid-template-columns: 1fr 1fr; } .dm-mid { grid-column: 1 / -1; grid-row: 1; } .dm-list { grid-row: auto; } .dm-right { grid-template-columns: 1fr; } .dm-bottom { grid-template-columns: 1fr; } }
 .dm-runs td, .dm-runs th { padding: 7px 5px; font-size: 12px; white-space: nowrap; } .dm-runs th { white-space: nowrap; }
 .dm-ctabs, .dm-ptabs { margin-bottom: 8px; } .dm-ctabs button, .dm-ptabs button { padding: 5px 10px; font-size: 12px; }
+.dm-sigbar { width: 100%; display: flex; align-items: center; gap: 10px; margin: 2px 0 8px; padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(241, 199, 91, .45); background: linear-gradient(90deg, rgba(241, 199, 91, .14), rgba(241, 199, 91, .03)); color: #f6e3ad; font: 600 12px 'Inter', sans-serif; cursor: pointer; text-align: left; }
+.dm-sigbar:hover { border-color: #f1c75b; } .dm-sigbar b { color: #fff; font-size: 13px; } .dm-sigbar span { color: #cfd8ea; } .dm-sigbar em { margin-left: auto; font-style: normal; color: #9fb0cc; }
+.cx-btn.xs { padding: 2px 8px; font-size: 11px; min-height: 0; } .dm-sl-sub { margin: 0 0 10px; } .dm-sl-t td, .dm-sl-t th { vertical-align: middle; } .dm-sl-t th small, .dm-sl-t td > small { display: block; font-weight: 500; color: #8fa0bd; font-size: 11px; }
+.dm-sl-t td.set { background: rgba(47, 212, 122, .06); } .dm-sl-cell { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dm-sl-ok { display: inline-flex; align-items: center; gap: 4px; color: #6fe3a3; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-ltools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .dm-roi { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; font-size: 13px; } .dm-roi dt { color: #cfd9ea; } .dm-roi dd { margin: 0; font-weight: 800; color: #fff; text-align: right; } .dm-note { font-size: 11.5px; margin: 8px 0 0; }
 </style>

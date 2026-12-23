@@ -6,7 +6,7 @@
       <a v-for="k in kpis" :key="k.label" class="cx-kpi cd-kpi" :href="k.path" :title="[k.note, k.help].filter(Boolean).join(' · ')" @click="go(k.path, $event)">
         <span class="cx-kpi-ico" :class="'cd-k-' + k.tone"><HhIcon :name="k.icon" /></span><div><strong>{{ k.value }}</strong><span>{{ k.label }}</span><small v-if="k.short" class="cd-note">{{ k.short }}</small></div>
       </a>
-      <button class="cd-livechip" :class="{ off: live && !live.ok }" :disabled="refreshing" :title="(live && !live.ok ? 'Reconnecting… ' : 'Live · ') + liveText + (refreshNote ? ' · ' + refreshNote : '') + ' · Click to read Podio now'" @click="refreshNow"><span class="cd-live-dot" :class="{ off: live && !live.ok }"></span><HhIcon name="refresh" :class="{ spin: refreshing }" /></button>
+      <Teleport defer to="#hh-live-slot"><button class="cd-livechip" :class="{ off: live && !live.ok }" :disabled="refreshing" :title="(live && !live.ok ? 'Reconnecting… ' : 'Live · ') + liveText + (refreshNote ? ' · ' + refreshNote : '') + ' · Click to read Podio now'" @click="refreshNow"><span class="cd-live-dot" :class="{ off: live && !live.ok }"></span><b>{{ refreshing ? 'Refreshing' : live && !live.ok ? 'Reconnecting' : 'Live' }}</b><HhIcon name="refresh" :class="{ spin: refreshing }" /></button></Teleport>
     </div>
 
     <div class="cx-row cd-row1">
@@ -415,8 +415,8 @@ export default {
 .cdash .cx-table th, .cdash .cx-table td { padding: 5px 7px; }
 .cd-tabs4 .cx-btn { padding: 7px 8px; }
 .cd-scroll { max-height: 190px; } .cd-scroll.short { max-height: 150px; }
-.cd-kpis { grid-template-columns: repeat(8, minmax(0, 1fr)) auto !important; }
-.cd-livechip { align-self: center; display: flex; align-items: center; gap: 6px; padding: 6px 9px; border-radius: 999px; border: 1px solid rgba(47, 212, 122, .45); background: rgba(8, 22, 46, .9); color: #c6d3e8; cursor: pointer; }
+.cd-kpis { grid-template-columns: repeat(8, minmax(0, 1fr)) !important; }
+.cd-livechip { flex: none; height: 36px; width: auto; white-space: nowrap; font: 700 12px 'Inter', sans-serif; display: flex; align-items: center; gap: 6px; padding: 6px 9px; border-radius: 999px; border: 1px solid rgba(47, 212, 122, .45); background: rgba(8, 22, 46, .9); color: #c6d3e8; cursor: pointer; }
 .cd-livechip:hover { border-color: #f1c75b; color: #fff; } .cd-livechip.off { border-color: rgba(240, 160, 60, .6); } .cd-livechip .spin { animation: cd-spin 1s linear infinite; } @keyframes cd-spin { to { transform: rotate(360deg); } }
 .cd-kpis .cx-kpi-ico { font-size: 34px !important; }
 .cd-pills { grid-template-columns: repeat(4, minmax(0, 1fr)); }

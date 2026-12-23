@@ -4269,10 +4269,11 @@ apiRouter.get('/direct-mail/inhouse/status', async (req, res) => {
         const templates = await InHouseMail.listTemplates();
         res.json({ touches: Object.entries(InHouseMail.TOUCHES).map(([n, name]) => ({
             touch: Number(n), name,
-            letter: templates.find(x => x.touch === Number(n) && x.kind === 'LETTER' && x.variant === 'A') || null,
+            letter: templates.find(x => x.touch === Number(n) && x.kind === 'LETTER' && x.variant === 'A' && !x.pillar_code) || null,
             letterB: templates.find(x => x.touch === Number(n) && x.variant === 'B') || null,
             envelope: templates.find(x => x.touch === Number(n) && x.kind === 'ENVELOPE') || null
-        })), maxPiecesPerRun: InHouseMail.MAX_PIECES_PER_RUN });
+        })), signals: InHouseMail.MAIL_SIGNALS.map(s => ({ ...s, letters: [1, 2, 3].map(t => templates.find(x => x.touch === t && x.pillar_code === s.code) || null) })),
+        maxPiecesPerRun: InHouseMail.MAX_PIECES_PER_RUN });
     } catch (err) { mailFail(res, err); }
 });
 
@@ -4299,25 +4300,31 @@ apiRouter.post('/direct-mail/inhouse/designs/apply', async (req, res) => {
 
 apiRouter.post('/direct-mail/inhouse/templates/upload-url', async (req, res) => {
     try {
-        const { touch, kind, filename, contentType, size } = req.body || {};
+        const { touch, kind, filename, contentType, size, pillar } = req.body || {};
+        const signal = String(pillar || '').toUpperCase();
+        if (signal && !InHouseMail.MAIL_SIGNALS.some(s => s.code === signal)) return res.status(400).json({ error: 'Unknown signal for a letter.' });
         if (![1, 2, 3].includes(Number(touch)) || !['LETTER', 'ENVELOPE'].includes(String(kind).toUpperCase())) return res.status(400).json({ error: 'Choose a touch (1-3) and letter or envelope.' });
         if (!['application/pdf', 'image/png', 'image/jpeg'].includes(contentType)) return res.status(400).json({ error: 'Upload a PDF, PNG or JPG.' });
         if (Number(size) > 12 * 1024 * 1024) return res.status(400).json({ error: 'The file is over 12 MB.' });
-        const presigned = await StorageService.getPresignedUploadUrl({ entityType: 'mail-templates', category: `touch-${Number(touch)}-${String(kind).toLowerCase()}`, filename: filename || 'template', contentType, fileSizeBytes: Number(size) || 0 });
+        const presigned = await StorageService.getPresignedUploadUrl({ entityType: 'mail-templates', category: `touch-${Number(touch)}-${String(kind).toLowerCase()}${signal ? `-${signal.toLowerCase()}` : ''}`, filename: filename || 'template', contentType, fileSizeBytes: Number(size) || 0 });
         res.json(presigned);
     } catch (err) { mailFail(res, err); }
 });
 
 apiRouter.post('/direct-mail/inhouse/templates', async (req, res) => {
     try {
-        const { touch, kind, variant, objectKey, filename, size } = req.body || {};
-        const row = await InHouseMail.registerTemplate({ touch, kind, variant, objectKey, filename, size, actor: actorName(req) });
-        res.status(201).json({ template: { templateId: row.template_id, touch: row.touch, kind: row.kind, variant: row.variant, filename: row.filename, pages: row.pages } });
+        const { touch, kind, variant, pillar, objectKey, filename, size } = req.body || {};
+        const row = await InHouseMail.registerTemplate({ touch, kind, variant, pillar, objectKey, filename, size, actor: actorName(req) });
+        res.status(201).json({ template: { templateId: row.template_id, touch: row.touch, kind: row.kind, variant: row.variant, pillar: row.pillar_code, filename: row.filename, pages: row.pages } });
     } catch (err) { mailFail(res, err); }
 });
 
 apiRouter.delete('/direct-mail/inhouse/letter-b/:touch', async (req, res) => {
     try { res.json(await InHouseMail.removeLetterB(req.params.touch, actorName(req))); } catch (err) { mailFail(res, err); }
+});
+
+apiRouter.delete('/direct-mail/inhouse/signal-letter/:touch/:pillar', async (req, res) => {
+    try { res.json(await InHouseMail.removeSignalLetter(req.params.touch, req.params.pillar, actorName(req))); } catch (err) { mailFail(res, err); }
 });
 
 // Target list builder: saved lists, where the mail went, and what happens when somebody answers.
@@ -4357,7 +4364,7 @@ apiRouter.get('/direct-mail/inhouse/preview', async (req, res) => {
     try {
         const kind = String(req.query.kind || 'LETTER').toUpperCase();
         if (![1, 2, 3].includes(Number(req.query.touch)) || !['LETTER', 'ENVELOPE'].includes(kind)) return res.status(400).json({ error: 'Choose a touch (1-3) and letter or envelope.' });
-        const pdf = await InHouseMail.buildPreview({ touch: req.query.touch, kind, variant: req.query.variant });
+        const pdf = await InHouseMail.buildPreview({ touch: req.query.touch, kind, variant: req.query.variant, pillar: req.query.pillar });
         res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="preview.pdf"', 'Cache-Control': 'no-store' }).send(Buffer.from(pdf));
     } catch (err) { mailFail(res, err); }
 });
@@ -4395,8 +4402,8 @@ apiRouter.get('/direct-mail/inhouse/runs/:id/download/:what', async (req, res) =
         const inline = req.query.inline === '1';
         const send = (type, name, body) => res.set({ 'Content-Type': type, 'Content-Disposition': `${inline && type === 'application/pdf' ? 'inline' : 'attachment'}; filename="${name}"`, 'Cache-Control': 'no-store' }).send(Buffer.from(body));
         if (what === 'mailing_list.csv') return send('text/csv; charset=utf-8', `${base}_mailing_list.csv`, InHouseMail.buildMailingListCsv(pieces));
-        const templates = await InHouseMail.loadRunTemplates(run);
-        if (what === 'letters.pdf') return send('application/pdf', `${base}_letters.pdf`, await InHouseMail.buildLettersPdf(pieces, templates.letter, templates.letterB));
+        const templates = await InHouseMail.loadRunTemplates(run, pieces);
+        if (what === 'letters.pdf') return send('application/pdf', `${base}_letters.pdf`, await InHouseMail.buildLettersPdf(pieces, templates.letter, templates.letterB, templates.letters));
         if (what === 'envelopes.pdf') return send('application/pdf', `${base}_envelopes.pdf`, await InHouseMail.buildEnvelopesPdf(pieces, templates.envelope));
         await audit(pool, { actor: actorName(req), action: 'MAIL_RUN_PACKAGE_DOWNLOADED', entityType: 'MAIL_RUN', entityId: id, diff: { pieces: pieces.length } });
         return send('application/zip', `${base}.zip`, await InHouseMail.buildPackage({ run, pieces, ...templates }));
