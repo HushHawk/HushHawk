@@ -2149,3 +2149,56 @@ test('contacts: a company with two contacts, two phones and emails, several segm
     assert.match((await asJson(await json('POST', `/contacts/${solo.body.id}/request-info`, { ask: ['company contacts'], maxAsks: 5 }))).body.error, /1 times/, 'a later ask cannot raise the limit');
     await assert.rejects(pool.query('UPDATE crm.seller_contacts SET info_ask_max = 9 WHERE id = $1', [solo.body.id]), 'more than 5 asks is refused by the database');
 });
+
+test('tax list upload: parts, parcel match with the R suffix, TAX signal and score, cleared accounts, events on known properties', async () => {
+    const { readReport, parseCsv } = await import('../backend/src/services/taxDelinquentService.js');
+    assert.deepEqual(parseCsv('a,"b, c","d ""e"""\n1,2,3'), [['a', 'b, c', 'd "e"'], ['1', '2', '3']]);
+    assert.throws(() => readReport('foo,bar\n1,2'), /Delinquent Accounts/);
+    const tag = String(run).replace(/\D/g, '').slice(-6).padStart(6, '0');
+    const [p1, p2, p3] = [1, 2, 3].map(i => `9${tag}00${i}`); // 10 digits, as Duval account numbers are without the dash
+    await pool.query(`INSERT INTO intel.county_parcels (county_code, parcel_id, owner_name, signals, reasons, score) VALUES
+        ('DUV', $1, 'A', '{ABS}', '{"absentee"}', 15), ('DUV', $2, 'B', '{}', '{}', 0), ('DUV', $3, 'C', '{}', '{}', 0)
+        ON CONFLICT (county_code, parcel_id) DO UPDATE SET signals = EXCLUDED.signals, reasons = EXCLUDED.reasons, score = EXCLUDED.score`, [p1 + 'R', p2 + 'R', p3 + 'R']);
+    const known = await makeProperty(p2 + 'R');
+    const head = 'roll_year,tax_year,account_number,total_tax,balance_status,balance_amount,owner_name,situs_address,certificate_number,cert_status';
+    const acct = p => `${p.slice(0, 6)}-${p.slice(6)}`;
+    const upload = async (...parts) => {
+        const start = await asJson(await json('POST', '/county-parcels/tax-list', { county: 'DUV', fileName: 'delinquent.csv' }));
+        assert.equal(start.status, 201, JSON.stringify(start.body));
+        for (const part of parts) {
+            const r = await fetch(`${base}/county-parcels/tax-list/${start.body.importId}/part`, { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: part });
+            assert.equal(r.status, 200, await r.clone().text());
+        }
+        return asJson(await json('POST', `/county-parcels/tax-list/${start.body.importId}/finish`, {}));
+    };
+    const first = await upload(`${head}\n2025,2024,${acct(p1)},900,UNPAID,"$1,250.40",A,1 X ST,,\n2025,2023,${acct(p1)},800,UNPAID,500,A,1 X ST,2024-123,SOLD`,
+        `${head}\n2025,2024,${acct(p2)},700,UNPAID,700,B,2 X ST,,\n2025,2024,999999-9999,1,PAID,0,Z,9 X ST,,`);
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.skipped, 1, 'a row with nothing owed is skipped');
+    assert.ok(first.body.matched >= 2);
+    const parcel = async id => (await pool.query("SELECT signals, reasons, score FROM intel.county_parcels WHERE county_code = 'DUV' AND parcel_id = $1", [id])).rows[0];
+    const a = await parcel(p1 + 'R');
+    assert.deepEqual(a.signals, ['ABS', 'TAX']);
+    assert.equal(a.score, 40, 'absentee 15 + tax 25');
+    assert.match(a.reasons[1], /\$1,750 owed for 2023–2024, tax certificate sold\./);
+    assert.ok((await parcel(p2 + 'R')).signals.includes('TAX'));
+    assert.deepEqual((await parcel(p3 + 'R')).signals, []);
+    const ev = await pool.query("SELECT pillar_code, filing_amount FROM core.pillar_events WHERE property_id = $1 AND pillar_code = 'TAX'", [known.property_id]);
+    assert.equal(ev.rows.length, 1, 'a property already in HushHawk gets a Tax Delinquency event');
+    assert.equal(Number(ev.rows[0].filing_amount), 700);
+    const list = await asJson(await json('GET', '/county-parcels?county=DUV&signals=TAX&q=' + p1));
+    assert.equal(list.body.rows[0].parcel_id, p1 + 'R');
+
+    // the next list no longer has p1 (paid): its signal comes off and its score drops back
+    const second = await upload(`${head}\n2026,2025,${acct(p2)},700,UNPAID,710,B,2 X ST,,`);
+    assert.ok(second.body.cleared >= 2, JSON.stringify(second.body));
+    const paid = await parcel(p1 + 'R');
+    assert.deepEqual([paid.signals, paid.reasons, paid.score], [['ABS'], ['absentee'], 15]);
+    const status = await asJson(await json('GET', '/county-parcels/tax-list?county=DUV'));
+    assert.equal(status.body.last.status, 'DONE');
+    assert.equal(status.body.openAccounts, 1);
+    const bad = await asJson(await json('POST', '/county-parcels/tax-list', { county: 'DUV' }));
+    const wrong = await fetch(`${base}/county-parcels/tax-list/${bad.body.importId}/part`, { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: 'name,amount\nx,1' });
+    assert.equal(wrong.status, 400);
+    assert.equal((await json('POST', `/county-parcels/tax-list/${bad.body.importId}/finish`, {})).status, 409, 'a failed upload cannot be finished');
+});

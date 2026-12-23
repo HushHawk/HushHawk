@@ -6,6 +6,8 @@
         <p>Ranks likely sellers from the property appraiser's roll: estate owners, out-of-state and absentee owners, older homes and vacant lots.</p></div>
       <div class="cx-head-right lf-county">
         <select v-model="county" class="cx-input" aria-label="County"><option v-for="c in counties" :key="c.code" :value="c.code">{{ c.name }} County</option></select>
+        <button class="cx-btn sm" :disabled="uploading" title="Upload the tax collector's Delinquent Accounts report (CSV) to tag tax-delinquent parcels" @click="$refs.taxFile.click()"><HhIcon name="upload" /> {{ uploading ? 'Uploading…' : 'Upload Tax List' }}</button>
+        <input ref="taxFile" type="file" accept=".csv,text/csv" hidden @change="uploadTax" />
         <button class="cx-btn sm" :disabled="!!(s && s.running) || starting" @click="pull"><HhIcon name="refresh" /> {{ s && s.parcels ? 'Refresh Parcels' : 'Pull ' + countyName + ' Parcels' }}</button>
       </div>
     </div>
@@ -26,6 +28,13 @@
       </template>
       <span v-if="s && s.pull && s.pull.status === 'FAILED' && !s.running" class="lf-err">Last pull failed: {{ s.pull.error }}</span>
       <span v-if="note" class="lf-note">{{ note }}</span>
+    </div>
+    <div class="lf-tax" role="status">
+      <HhIcon name="coins" :size="14" />
+      <template v-if="taxNote">{{ taxNote }}</template>
+      <template v-else-if="tax && tax.last && tax.last.status === 'DONE'">Tax list: <b>{{ num(tax.openAccounts) }}</b> delinquent accounts ({{ tax.owedText }} owed), <b>{{ num(tax.last.matched) }}</b> matched to parcels · uploaded {{ when(tax.last.finishedAt) }}<span v-if="tax.last.by"> by {{ tax.last.by }}</span></template>
+      <template v-else-if="tax && tax.last && tax.last.status === 'FAILED'"><span class="lf-err">Last tax list upload failed: {{ tax.last.error }}</span></template>
+      <template v-else>No tax list uploaded yet. On county-taxes.net open Reports, Real Estate, PUBLIC-Delinquent Accounts, export it as CSV and click Upload Tax List.</template>
     </div>
 
     <template v-if="s && s.parcels">
@@ -74,12 +83,23 @@
 </template>
 
 <script>
+// Splits CSV text into lines, keeping line breaks inside quoted cells, so parts can be cut between rows.
+function splitCsvLines(text) {
+  const out = []; let cur = '', quoted = false;
+  for (const ch of String(text).replace(/^\uFEFF/, '')) {
+    if (ch === '"') quoted = !quoted;
+    if (!quoted && (ch === '\n' || ch === '\r')) { if (cur.trim()) out.push(cur); cur = ''; continue; }
+    cur += ch;
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
 const PER = 50;
 export default {
   name: 'CountyLeadFinder',
   data: () => ({
     county: 'DUV', counties: [{ code: 'DUV', name: 'Duval' }, { code: 'CLY', name: 'Clay' }, { code: 'NAS', name: 'Nassau' }, { code: 'STJ', name: 'St. Johns' }, { code: 'FLAG', name: 'Flagler' }, { code: 'POL', name: 'Polk' }],
-    s: null, rows: [], total: 0, offset: 0, picked: [], type: '', min: 0, zip: '', q: '', hideAdded: false, sel: [], loading: false, adding: false, exporting: false, starting: false, note: '', timer: null, debounce: null
+    s: null, rows: [], total: 0, offset: 0, picked: [], type: '', min: 0, zip: '', q: '', hideAdded: false, sel: [], loading: false, adding: false, exporting: false, starting: false, note: '', timer: null, debounce: null, tax: null, taxNote: '', uploading: false
   }),
   computed: {
     countyName() { return (this.counties.find(c => c.code === this.county) || {}).name || this.county; },
@@ -97,14 +117,42 @@ export default {
     }
   },
   watch: {
-    county() { this.picked = []; this.type = ''; this.offset = 0; this.sel = []; this.note = ''; this.loadSummary(); },
+    county() { this.loadTax(); this.picked = []; this.type = ''; this.offset = 0; this.sel = []; this.note = ''; this.loadSummary(); },
     picked() { this.refilter(); }, type() { this.refilter(); }, min() { this.refilter(); }, hideAdded() { this.refilter(); },
     zip(v) { if (!v || /^\d{5}$/.test(v)) this.refilter(); },
     q() { clearTimeout(this.debounce); this.debounce = setTimeout(() => this.refilter(), 350); }
   },
-  mounted() { this.loadSummary(); },
+  mounted() { this.loadSummary(); this.loadTax(); },
   beforeUnmount() { clearTimeout(this.timer); clearTimeout(this.debounce); },
   methods: {
+    async loadTax() {
+      const code = this.county;
+      try { const r = await fetch('/api/v1/county-parcels/tax-list?county=' + code), j = await r.json(); if (r.ok && code === this.county) this.tax = j; } catch (e) { /* the status line stays empty */ }
+    },
+    // The report is sent in parts of a few thousand rows, each with the header row, so a 25,000-row file stays under upload size limits.
+    async uploadTax(ev) {
+      const file = ev.target.files && ev.target.files[0]; ev.target.value = '';
+      if (!file) return;
+      if (!/\.csv$/i.test(file.name)) { this.taxNote = 'Pick the CSV export of the Delinquent Accounts report.'; return; }
+      this.uploading = true; this.taxNote = 'Reading ' + file.name + '…';
+      const post = async (url, body, type) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': type || 'application/json' }, body }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; };
+      try {
+        const lines = splitCsvLines(await file.text());
+        if (lines.length < 2) throw new Error('The file is empty.');
+        const head = lines[0], body = lines.slice(1), PART = 4000;
+        const { importId } = await post('/api/v1/county-parcels/tax-list', JSON.stringify({ county: this.county, fileName: file.name }));
+        for (let i = 0; i < body.length; i += PART) {
+          this.taxNote = `Uploading rows ${(i + 1).toLocaleString()}–${Math.min(i + PART, body.length).toLocaleString()} of ${body.length.toLocaleString()}…`;
+          await post(`/api/v1/county-parcels/tax-list/${importId}/part`, [head, ...body.slice(i, i + PART)].join('\n'), 'text/csv');
+        }
+        this.taxNote = 'Matching accounts to parcels…';
+        const j = await post(`/api/v1/county-parcels/tax-list/${importId}/finish`, '{}');
+        this.taxNote = `Done: ${j.rows.toLocaleString()} accounts owe taxes, ${(j.matched || 0).toLocaleString()} matched to ${this.countyName} parcels` + (j.cleared ? `, ${j.cleared.toLocaleString()} paid since the last list` : '') + (j.skipped ? `, ${j.skipped.toLocaleString()} rows skipped (nothing owed)` : '') + '.';
+        if (!this.picked.includes('TAX')) this.picked = [...this.picked, 'TAX'];
+        await Promise.all([this.loadSummary(), this.loadTax()]);
+      } catch (e) { this.taxNote = 'Tax list upload failed: ' + e.message; this.loadTax(); }
+      this.uploading = false;
+    },
     async loadSummary() {
       clearTimeout(this.timer);
       const code = this.county;
@@ -182,6 +230,7 @@ export default {
 .lf-county { display: flex; gap: 8px; align-items: center; } .lf-county select { min-width: 150px; }
 .lf-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: #dbe5f5; }
 .lf-bar { flex: 0 0 180px; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, .12); overflow: hidden; } .lf-bar i { display: block; height: 100%; background: linear-gradient(90deg, #f8d66c, #dfa835); }
+.lf-tax { display: flex; gap: 6px; align-items: center; font-size: 12px; color: #cdd3dd; margin: -2px 0 6px; } .lf-tax b { color: #f1c75b; }
 .lf-err { color: #ff8a80; } .lf-note { color: #f1c75b; font-weight: 600; }
 .lf-signals { display: flex; flex-wrap: wrap; gap: 7px; }
 .lf-sig { display: inline-flex; gap: 7px; align-items: center; padding: 6px 11px; border-radius: 9px; border: 1px solid rgba(120, 160, 220, .45); background: rgba(9, 24, 50, .9); color: #eef3fb; font: 600 12.5px/1.2 'Inter', Arial, sans-serif; cursor: pointer; }
