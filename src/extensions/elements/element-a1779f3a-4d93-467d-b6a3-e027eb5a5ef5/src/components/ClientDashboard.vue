@@ -10,15 +10,15 @@
     </div>
     <!-- KPI strip -->
     <div class="cx-panel cx-kpis cd-kpis">
-      <a v-for="k in kpis" :key="k.label" class="cx-kpi cd-kpi" :href="k.path" :title="k.help" @click="go(k.path, $event)">
-        <span class="cx-kpi-ico"><HhIcon :name="k.icon" /></span><div><strong>{{ k.value }}</strong><span>{{ k.label }}</span><small v-if="k.note" class="cd-note">{{ k.note }}</small></div>
+      <a v-for="k in kpis" :key="k.label" class="cx-kpi cd-kpi" :href="k.path" :title="[k.note, k.help].filter(Boolean).join(' · ')" @click="go(k.path, $event)">
+        <span class="cx-kpi-ico" :class="'cd-k-' + k.tone"><HhIcon :name="k.icon" /></span><div><strong>{{ k.value }}</strong><span>{{ k.label }}</span><small v-if="k.short" class="cd-note">{{ k.short }}</small></div>
       </a>
     </div>
 
     <div class="cx-row cd-row1">
       <!-- Work these first -->
       <div class="cx-panel">
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="flame" /></span><div><h3>Work These First</h3><p>High-priority leads that need your attention now.</p></div></div>
+        <div class="cx-head"><span class="cd-badge fire" aria-hidden="true"><HhIcon name="flame" /></span><div><h3>Work These First</h3><p>High-priority leads that need your attention now.</p></div></div>
         <div class="cd-tabs4">
           <button class="cx-btn red" :class="{ sel: workTab === 'act' }" @click="workTab = 'act'"><HhIcon name="flame" /> Act Now ({{ d.work.counts.actNow }})</button>
           <button class="cx-btn" :class="{ sel: workTab === 'new' }" @click="workTab = 'new'"><span class="cx-up"><HhIcon name="plus" /></span> New Leads ({{ d.work.counts.newLeads }})</button>
@@ -27,7 +27,7 @@
         </div>
         <div v-if="workRows.length" class="cx-table-wrap">
           <table class="cx-table cd-fixed">
-            <colgroup><col style="width:10%"><col style="width:15%"><col style="width:21%"><col style="width:15%"><col style="width:16%"><col style="width:15%"><col style="width:8%"></colgroup>
+            <colgroup><col style="width:10%"><col style="width:15%"><col style="width:18%"><col style="width:14%"><col style="width:15%"><col style="width:21%"><col style="width:7%"></colgroup>
             <thead><tr><th title="Priority">Pri.</th><th>Source</th><th>Lead / Property</th><th>Owner</th><th title="Signal / Reason">Signal</th><th>Action</th><th title="Assigned to">Who</th></tr></thead>
             <tbody>
               <tr v-for="w in workShown" :key="w.id">
@@ -43,12 +43,12 @@
           </table>
         </div>
         <div v-else class="cx-empty">{{ loaded ? 'Nothing waiting here right now.' : 'Loading…' }}</div>
-        <div v-if="workRows.length > 6" class="cd-more"><button class="cx-link" @click="workAll = !workAll">{{ workAll ? 'Show fewer' : `View All (${workRows.length})` }}</button><button class="cx-link" @click="go('/seller-leads')">Open Seller Leads</button></div>
+        <div v-if="workRows.length > 5" class="cd-more"><button class="cx-link" @click="workAll = !workAll">{{ workAll ? 'Show fewer' : `View All (${workRows.length})` }}</button><button class="cx-link" @click="go('/seller-leads')">Open Seller Leads</button></div>
       </div>
 
       <!-- Deals in progress -->
       <div class="cx-panel">
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="handshake" /></span><div><h3>Deals in Progress</h3><p>Track every active deal from contract to closing.</p></div></div>
+        <div class="cx-head"><span class="cd-badge gold" aria-hidden="true"><HhIcon name="handshake" /></span><div><h3>Deals in Progress</h3><p>Track every active deal from contract to closing.</p></div></div>
         <div class="cd-deal-tiles">
           <div class="cd-dt green"><span><HhIcon name="folderOpen" /></span><b>{{ d.deals.counts.inEscrow }}</b><small>In Escrow</small></div>
           <div class="cd-dt blue"><span><HhIcon name="landmark" /></span><b>{{ d.deals.counts.inTitle }}</b><small>Dispositions</small></div>
@@ -81,7 +81,7 @@
     <div class="cx-row cd-row2">
       <!-- messages -->
       <div class="cx-panel">
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="message" /></span><div><h3>Messages &amp; Calls</h3><p>All your emails, texts and phone calls in one place.</p></div></div>
+        <div class="cx-head"><span class="cd-badge gold" aria-hidden="true"><HhIcon name="message" /></span><div><h3>Messages &amp; Calls</h3><p>All your emails, texts and phone calls in one place.</p></div></div>
         <div class="cd-tabs4 three">
           <button class="cx-btn" :class="{ gold: msgTab === '' }" @click="msgTab = ''"><HhIcon name="inbox" /> All ({{ d.messages.total }})</button>
           <button class="cx-btn" :class="{ gold: msgTab === 'email' }" @click="msgTab = 'email'"><HhIcon name="mail" /> Email ({{ d.messages.email.threads || 0 }})</button>
@@ -103,7 +103,7 @@
 
       <!-- live data -->
       <div class="cx-panel">
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="radar" /></span><div><h3>Live Data</h3><p>New property records and signals as they hit the system.</p></div></div>
+        <div class="cx-head"><span class="cd-badge gold" aria-hidden="true"><HhIcon name="radar" /></span><div><h3>Live Data</h3><p>New property records and signals as they hit the system.</p></div></div>
         <div class="cd-pills">
           <button class="cd-cat" :class="{ on: liveFilter === '' }" @click="liveFilter = ''"><HhIcon name="activity" /><span>All<b>{{ d.liveData.total }}</b></span></button>
           <button v-for="c in liveCats" :key="c.key" class="cd-cat" :class="{ on: liveFilter === c.key, empty: !c.count }" @click="liveFilter = c.key"><HhIcon :name="c.icon" /><span>{{ c.name }}<b>{{ c.count }}</b></span></button>
@@ -149,8 +149,9 @@
         <button class="cx-btn block cd-open" @click="go('/county-data')"><HhIcon name="barChart" /> View All Matches ({{ d.radar.total }}) <HhIcon name="arrowRight" /></button>
       </div>
     </div>
-    <!-- newest activity from Podio -->
-    <div class="cd-row-feed">
+    <!-- newest activity from Podio: folded by default so the dashboard fits on one screen -->
+    <button class="cd-feed-toggle" :aria-expanded="feedOpen ? 'true' : 'false'" @click="feedOpen = !feedOpen"><HhIcon :name="feedOpen ? 'chevronUp' : 'chevronDown'" /> {{ feedOpen ? 'Hide' : 'Show' }} latest messages and newest leads</button>
+    <div v-if="feedOpen" class="cd-row-feed">
       <div class="cx-panel">
         <div class="cx-head"><span class="cx-ico"><HhIcon name="messages" /></span><div><h3>Latest Messages</h3><p>Emails, texts and calls as they arrive from Podio.</p></div></div>
         <div v-if="recentMsgs.length" class="cd-feedlist">
@@ -186,7 +187,7 @@ const EMPTY = { kpis: {}, work: { counts: {}, rows: [] }, deals: { counts: {}, r
 export default {
   name: 'ClientDashboard',
   emits: ['navigate'],
-  data() { return { d: EMPTY, loaded: false, error: '', workTab: 'act', liveFilter: '', msgTab: '', leads: {}, rSort: 'score', rSignal: '', rCounty: '', workAll: false, live: null, refreshing: false, refreshNote: '', changedAt: 0, now: Date.now() }; },
+  data() { return { d: EMPTY, loaded: false, error: '', workTab: 'act', liveFilter: '', msgTab: '', leads: {}, rSort: 'score', rSignal: '', rCounty: '', workAll: false, feedOpen: false, live: null, refreshing: false, refreshNote: '', changedAt: 0, now: Date.now() }; },
   computed: {
     recentMsgs() { return ((this.d.messages || {}).recent || []).slice(0, 8); },
     newestLeads() { return (this.d.work.rows || []).slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 8); },
@@ -200,14 +201,14 @@ export default {
     kpis() {
       const k = this.d.kpis || {}; const v = x => (x === undefined || x === null ? '—' : x);
       return [
-        { label: 'Total Properties', value: v(k.totalProperties), icon: 'home', path: '/properties' },
-        { label: 'Active Deals', value: v(k.activeDeals), icon: 'upload', path: '/acquisitions' },
-        { label: 'Under Contract', value: v(k.underContract), icon: 'handshake', path: '/contracts' },
-        { label: 'In Escrow', value: v(k.inEscrow), icon: 'edit', path: '/contracts' },
-        { label: 'Dispositions', value: v(k.inTitle), icon: 'folderOpen', path: '/dispositions' },
-        { label: 'Closing (30 Days)', value: v(k.closing30), icon: 'checkCircle', path: '/contracts', note: (k.closing30By || []).map(x => `${x.count} in ${x.name}`).join(', '), help: 'Open deals with a closing date in the next 30 days. Each one is also counted in the stage named here.' },
-        { label: 'Total Value', value: k.totalValue != null ? this.money(k.totalValue) : '—', icon: 'barChart', path: '/properties' },
-        { label: 'Total Equity', value: k.totalEquity != null ? this.money(k.totalEquity) : 'Not set', icon: 'wallet', path: '/properties', note: k.totalProperties == null ? '' : k.equityKnown ? (k.equityKnown < k.totalProperties ? `${k.equityKnown} of ${k.totalProperties} have a loan balance` : 'Value minus loans') : 'Add loan balances', help: 'County value minus the loan balance. Only properties with a loan balance count: open a property, choose Edit Details and enter Loan Balance.' }
+        { label: 'Total Properties', tone: 'gold', value: v(k.totalProperties), icon: 'home', path: '/properties' },
+        { label: 'Active Deals', tone: 'green', value: v(k.activeDeals), icon: 'upload', path: '/acquisitions' },
+        { label: 'Under Contract', tone: 'gold', value: v(k.underContract), icon: 'handshake', path: '/contracts' },
+        { label: 'In Escrow', tone: 'blue', value: v(k.inEscrow), icon: 'edit', path: '/contracts' },
+        { label: 'Dispositions', tone: 'purple', value: v(k.inTitle), icon: 'folderOpen', path: '/dispositions' },
+        { label: 'Closing (30 Days)', tone: 'green', value: v(k.closing30), icon: 'checkCircle', path: '/contracts', note: (k.closing30By || []).map(x => `${x.count} in ${x.name}`).join(', '), help: 'Open deals with a closing date in the next 30 days. Each one is also counted in the stage named here.' },
+        { label: 'Total Value', tone: 'gold', value: k.totalValue != null ? this.money(k.totalValue) : '—', icon: 'barChart', path: '/properties' },
+        { label: 'Total Equity', tone: 'gold', value: k.totalEquity != null ? this.money(k.totalEquity) : 'Not set', icon: 'wallet', path: '/properties', note: k.totalProperties == null ? '' : k.equityKnown ? (k.equityKnown < k.totalProperties ? `${k.equityKnown} of ${k.totalProperties} have a loan balance` : 'Value minus loans') : 'Add loan balances', short: k.totalEquity == null && k.totalProperties != null ? 'Add loan balances' : '', help: 'County value minus the loan balance. Only properties with a loan balance count: open a property, choose Edit Details and enter Loan Balance.' }
       ];
     },
     workRows() {
@@ -216,7 +217,7 @@ export default {
       if (this.workTab === 'offer') return rows.filter(r => /OFFER/i.test(r.status));
       return rows.filter(r => r.priority !== 'Medium').concat(rows.filter(r => r.priority === 'Medium')).slice(0, 25);
     },
-    workShown() { return this.workAll ? this.workRows : this.workRows.slice(0, 6); },
+    workShown() { return this.workAll ? this.workRows : this.workRows.slice(0, 5); },
     liveCats() {
       const by = this.d.liveData.byPillar || [], find = re => by.filter(p => re.test(p.name)), sum = a => a.reduce((t, p) => t + (p.count || 0), 0);
       const base = [{ key: 'fore', name: 'Foreclosure', icon: 'gavel', re: /foreclos|lis pendens/i }, { key: 'prob', name: 'Probate', icon: 'users', re: /probate|estate|inherit/i }, { key: 'tax', name: 'Tax', icon: 'receipt', re: /tax/i },
@@ -369,7 +370,59 @@ export default {
 .cd-radar-tiles div { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; align-items: center; padding: 8px; border-radius: 9px; border: 1px solid rgba(64, 140, 230, .45); background: rgba(8, 22, 46, .9); }
 .cd-radar-tiles span { grid-row: span 2; font-size: 22px; } .cd-radar-tiles b { font-size: 22px; line-height: 1; } .cd-radar-tiles small { font-size: 12px; color: #c6d3e8; }
 .cd-sig { margin: 1px 3px 1px 0; font-size: 10.5px; }
-@media (max-width: 1700px) { .cd-row1 { grid-template-columns: 1fr; } .cd-row2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .cd-row2 > :last-child { grid-column: 1 / -1; } }
-@media (max-width: 1400px) { .cd-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* Alex's sample: bold, larger titles, bright icons, glowing card edges, everything compact so it fits on one screen. */
+.cdash .cx-row { gap: 12px; margin-bottom: 12px; }
+.cdash .cx-panel { padding: 12px 14px; }
+.cdash > .cx-row > .cx-panel, .cdash > .cd-kpis { border: 1px solid rgba(86, 160, 255, .6) !important; box-shadow: 0 0 0 1px rgba(86, 160, 255, .12), 0 0 22px rgba(40, 120, 255, .22) !important; }
+.cdash .cx-head { gap: 10px; margin-bottom: 8px; align-items: center; }
+.cdash .cx-head h3 { font-size: 22px; font-weight: 800; letter-spacing: .2px; line-height: 1.1; color: #fff; }
+.cdash .cx-head p { font-size: 12.5px; margin-top: 2px; color: #c6d3e8; }
+/* premium heading badges: metallic gradient tile, glowing icon */
+.cd-badge { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; font-size: 24px; position: relative; }
+.cd-badge.gold { color: #fff3c4; background: linear-gradient(145deg, #f7d77a 0%, #c9952c 45%, #7a5410 100%); border: 1px solid #ffe08a; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 -3px 6px rgba(0, 0, 0, .35), 0 0 14px rgba(241, 199, 91, .45); }
+.cd-badge.gold .hh-icon { color: #2a1a00; filter: drop-shadow(0 1px 0 rgba(255, 240, 190, .7)); }
+.cd-badge.fire { width: 50px; height: 50px; font-size: 30px; background: linear-gradient(160deg, #ffd25a 0%, #ff7a1a 45%, #c41f0f 100%); border: 1px solid #ffb347; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), inset 0 -4px 8px rgba(90, 0, 0, .45), 0 0 18px rgba(255, 110, 30, .85), 0 0 34px rgba(255, 60, 0, .35); animation: cd-glow 2.4s ease-in-out infinite; }
+.cd-badge.fire .hh-icon { color: #fff7d6; filter: drop-shadow(0 0 4px rgba(255, 240, 150, .95)); }
+@keyframes cd-glow { 0%, 100% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), inset 0 -4px 8px rgba(90, 0, 0, .45), 0 0 14px rgba(255, 110, 30, .7), 0 0 26px rgba(255, 60, 0, .25); } 50% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), inset 0 -4px 8px rgba(90, 0, 0, .45), 0 0 22px rgba(255, 130, 40, 1), 0 0 42px rgba(255, 60, 0, .5); } }
+@media (prefers-reduced-motion: reduce) { .cd-badge.fire { animation: none; } }
+.cd-emo { flex: none; font-size: 30px; line-height: 1; filter: drop-shadow(0 0 8px rgba(241, 199, 91, .45)); }
+.cd-emo.cd-fire { font-size: 36px; filter: drop-shadow(0 0 10px rgba(255, 110, 30, .9)) drop-shadow(0 0 3px rgba(255, 200, 80, .8)); animation: cd-flicker 2.4s ease-in-out infinite; }
+@keyframes cd-flicker { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+@media (prefers-reduced-motion: reduce) { .cd-emo.cd-fire { animation: none; } }
+.cd-kpis .cx-kpi strong { font-size: 22px; font-weight: 800; }
+.cd-kpis .cx-kpi-ico { font-size: 26px; }
+.cd-k-gold { color: #f1c75b !important; } .cd-k-green { color: #36d97f !important; } .cd-k-blue { color: #5aa7f0 !important; } .cd-k-purple { color: #b48cff !important; }
+.cd-live { padding: 5px 12px; font-size: 12.5px; margin-bottom: 10px; }
+.cdash .cx-table th, .cdash .cx-table td { padding: 5px 7px; }
+.cd-tabs4 .cx-btn { padding: 7px 8px; }
+.cd-scroll { max-height: 190px; } .cd-scroll.short { max-height: 150px; }
+.cd-feed-toggle { display: flex; align-items: center; gap: 6px; margin: 0 auto 10px; padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(86, 160, 255, .45); background: rgba(8, 22, 46, .9); color: #c6d3e8; font: 600 12.5px 'Inter', sans-serif; cursor: pointer; }
+.cd-feed-toggle:hover { border-color: #f1c75b; color: #fff; }
+/* second pass: tighter so the whole dashboard fits a laptop screen */
+.cdash .cd-live { padding: 3px 12px !important; margin-bottom: 8px; min-height: 0 !important; } .cd-live .cx-btn.sm { padding: 3px 9px; font-size: 12px; }
+.cd-kpis { padding: 8px 10px !important; margin-bottom: 10px; }
+.cd-kpis .cx-kpi { padding: 2px 8px; gap: 8px; align-items: center; }
+.cd-kpis .cx-kpi-ico { width: auto !important; height: auto !important; background: none !important; border: 0 !important; box-shadow: none !important; font-size: 30px; filter: drop-shadow(0 0 6px currentColor); }
+.cd-kpis .cx-kpi > div > span { font-size: 12px; line-height: 1.15; }
+.cd-kpis .cd-note { font-size: 10.5px; }
+.cd-fixed .cx-btn.sm { width: 100%; justify-content: center; padding: 4px 6px; font-size: 11.5px; overflow: hidden; }
+.cdash .cd-av { width: 24px; height: 24px; }
+.cd-row2 .cx-head { margin-bottom: 6px; }
+.cd-row2 .cd-tabs4 { margin-bottom: 8px; } .cd-row2 .cd-tabs4 .cx-btn { padding: 5px 6px; }
+.cd-msg-accounts { gap: 5px; } .cd-msg-counts { gap: 5px; } .cd-msg-counts button { padding: 5px 9px; }
+.cd-acct .cx-input { padding: 5px 8px; }
+.cd-pills { gap: 4px; margin-bottom: 6px; } .cd-cat { padding: 3px 6px; }
+.cd-radar { width: 48px; height: 48px; }
+.cd-radar-tiles { margin-bottom: 6px; } .cd-radar-tiles div { padding: 5px 8px; } .cd-radar-tiles b { font-size: 19px; }
+.cd-radar-filters { margin-bottom: 6px; } .cd-radar-filters .cx-input { padding: 3px 6px; }
+.cd-fixed2 td .cd-sig { display: inline-block; max-width: 48%; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cd-fixed2 td:nth-child(2) { white-space: nowrap; }
+.cd-row2 .cd-open { margin-top: auto; padding: 7px 10px; }
+.cd-row2 .cx-table-wrap { margin-bottom: 8px; }
+.cd-scroll.short { max-height: 128px; }
+@media (max-width: 1450px) { .cd-row1 { grid-template-columns: 1fr; } }
+@media (max-width: 1450px) and (min-width: 1101px) { .cd-kpis .cx-kpi { padding: 2px 4px; gap: 5px; } .cd-kpis .cx-kpi-ico { font-size: 22px; } .cd-kpis .cx-kpi strong { font-size: 18px; } .cd-kpis .cx-kpi > div > span { font-size: 11px; } }
+@media (max-width: 1300px) { .cd-row2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .cd-row2 > :last-child { grid-column: 1 / -1; } }
+@media (max-width: 1100px) { .cd-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 1000px) { .cd-row2 { grid-template-columns: 1fr; } .cd-tabs4, .cd-deal-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
