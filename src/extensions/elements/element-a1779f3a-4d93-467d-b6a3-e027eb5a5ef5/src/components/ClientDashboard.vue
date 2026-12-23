@@ -29,8 +29,8 @@
         </div>
         <div v-if="workRows.length" class="cx-table-wrap">
           <table class="cx-table cd-fixed">
-            <colgroup><col style="width:10%"><col style="width:15%"><col style="width:18%"><col style="width:14%"><col style="width:15%"><col style="width:21%"><col style="width:7%"></colgroup>
-            <thead><tr><th title="Priority">Pri.</th><th>Source</th><th>Lead / Property</th><th>Owner</th><th title="Signal / Reason">Signal</th><th>Action</th><th title="Assigned to">Who</th></tr></thead>
+            <colgroup><col style="width:10%"><col style="width:14%"><col style="width:16%"><col style="width:13%"><col style="width:17%"><col style="width:20%"><col style="width:10%"></colgroup>
+            <thead><tr><th title="Priority"><span class="cd-th-l">Priority</span><span class="cd-th-s">Pri.</span></th><th>Source</th><th>Lead / Property</th><th>Owner</th><th title="Signal / Reason"><span class="cd-th-l">Signal / Reason</span><span class="cd-th-s">Signal</span></th><th title="Next Action"><span class="cd-th-l">Next Action</span><span class="cd-th-s">Action</span></th><th title="Assigned"><span class="cd-th-l">Assigned</span><span class="cd-th-s">Who</span></th></tr></thead>
             <tbody>
               <tr v-for="w in workShown" :key="w.id">
                 <td><span class="cx-chip" :class="prioClass(w.priority)">{{ w.priority }}</span></td>
@@ -416,6 +416,7 @@ export default {
 .cd-tabs4 .cx-btn { padding: 7px 8px; }
 .cd-scroll { max-height: 190px; } .cd-scroll.short { max-height: 150px; }
 .cd-kpis { grid-template-columns: repeat(8, minmax(0, 1fr)) !important; }
+.cd-th-s { display: none; } @media (max-width: 1700px) { .cd-th-l { display: none; } .cd-th-s { display: inline; } }
 .cd-livechip { flex: none; height: 36px; width: auto; white-space: nowrap; font: 700 12px 'Inter', sans-serif; display: flex; align-items: center; gap: 6px; padding: 6px 9px; border-radius: 999px; border: 1px solid rgba(47, 212, 122, .45); background: rgba(8, 22, 46, .9); color: #c6d3e8; cursor: pointer; }
 .cd-livechip:hover { border-color: #f1c75b; color: #fff; } .cd-livechip.off { border-color: rgba(240, 160, 60, .6); } .cd-livechip .spin { animation: cd-spin 1s linear infinite; } @keyframes cd-spin { to { transform: rotate(360deg); } }
 .cd-kpis .cx-kpi-ico { font-size: 34px !important; }

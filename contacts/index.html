@@ -3,6 +3,27 @@
     <head>
         <meta charset="utf-8" />
         <script>
+            // After a deploy, a page held by the browser can still point at the old script files, which no longer exist,
+            // and stop on the loading screen. When an app script fails to load, fetch the page fresh, at most once a minute.
+            (() => {
+                const reloadOnce = () => {
+                    try {
+                        const last = Number(sessionStorage.getItem('hh-asset-reload') || 0);
+                        if (Date.now() - last < 60000) return;
+                        sessionStorage.setItem('hh-asset-reload', String(Date.now()));
+                    } catch {
+                        return;
+                    }
+                    location.reload();
+                };
+                window.addEventListener('error', event => {
+                    const el = event.target;
+                    if (el && (el.tagName === 'SCRIPT' || el.tagName === 'LINK') && /\/assets\//.test(el.src || el.href || '')) reloadOnce();
+                }, true);
+                window.addEventListener('vite:preloadError', event => { event.preventDefault(); reloadOnce(); });
+            })();
+        </script>
+        <script>
             (() => {
                 let theme;
                 try {

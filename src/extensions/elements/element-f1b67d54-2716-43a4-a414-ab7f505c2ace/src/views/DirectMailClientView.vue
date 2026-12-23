@@ -169,8 +169,9 @@ import { FL_CODE_NAMES, countyKey } from './floridaMap.js';
 import { FL_COUNTIES, FL_VIEWBOX } from './flCounties.js';
 const EMPTY = () => ({ pillars: [], excludePillars: [], counties: [], propertyTypes: [], minValue: '', maxValue: '', ownedYears: '', ownerType: '', ownerPlace: '', excludeContactedDays: '' });
 const isSet = v => (Array.isArray(v) ? v.length > 0 : v !== '' && v != null);
-const MAIN = ['ABS', 'OOS', 'FC', 'PFC', 'TAX', 'CODE', 'ML', 'PRB', 'VAC'];
-const PILLARS = { ABS: 'Absentee Owner', FC: 'Foreclosure', PFC: 'Pre-Foreclosure', TAX: 'Tax Delinquency', CODE: 'Code Violation', PRB: 'Probate / Estate', VAC: 'Vacant', DIV: 'Divorce', EVI: 'Eviction', INH: 'Inherited', OWN: 'Ownership Change', ML: 'Municipal Liens', OOS: 'Out of State Owner', TCERT: 'Tax Certificate', TDEED: 'Tax Deed' };
+// The 15 mail signals, in the same order as the letters (15 signals × 3 letters).
+const MAIN = ['FC', 'PFC', 'REO', 'TAX', 'TCERT', 'TDEED', 'PRB', 'INH', 'DIV', 'CODE', 'ML', 'EVI', 'VAC', 'OOS', 'ABS'];
+const PILLARS = { ABS: 'Absentee Owner', FC: 'Foreclosure', PFC: 'Pre-Foreclosure', TAX: 'Tax Delinquency', CODE: 'Code Violation', PRB: 'Probate / Estate', VAC: 'Vacant', DIV: 'Divorce', EVI: 'Eviction', INH: 'Inherited', OWN: 'Ownership Change', ML: 'Municipal Liens', OOS: 'Out of State Owner', TCERT: 'Tax Certificate', TDEED: 'Tax Deed', REO: 'Lender-Owned (REO)' };
 export default {
   name: 'DirectMailClientView',
   components: { InHouseMailing },
