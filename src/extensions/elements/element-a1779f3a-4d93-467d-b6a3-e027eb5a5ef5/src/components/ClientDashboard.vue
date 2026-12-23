@@ -1,29 +1,31 @@
 <template>
   <div class="cx-page cdash">
     <!-- Live line: what is arriving from Podio and when this page last changed -->
-    <div class="cx-panel cd-live">
-      <span class="cd-live-dot" :class="{ off: live && !live.ok }"></span>
-      <b>{{ live && !live.ok ? 'Reconnecting…' : 'Live' }}</b>
-      <span class="cd-live-txt">{{ liveText }}</span>
-      <span v-if="refreshNote" class="cd-live-txt" role="status">{{ refreshNote }}</span>
-      <button class="cx-btn sm" :disabled="refreshing" title="Read the newest leads and messages from Podio now" @click="refreshNow"><HhIcon name="refresh" /> {{ refreshing ? 'Refreshing…' : 'Refresh now' }}</button>
-    </div>
     <!-- KPI strip -->
     <div class="cx-panel cx-kpis cd-kpis">
       <a v-for="k in kpis" :key="k.label" class="cx-kpi cd-kpi" :href="k.path" :title="[k.note, k.help].filter(Boolean).join(' · ')" @click="go(k.path, $event)">
         <span class="cx-kpi-ico" :class="'cd-k-' + k.tone"><HhIcon :name="k.icon" /></span><div><strong>{{ k.value }}</strong><span>{{ k.label }}</span><small v-if="k.short" class="cd-note">{{ k.short }}</small></div>
       </a>
+      <button class="cd-livechip" :class="{ off: live && !live.ok }" :disabled="refreshing" :title="(live && !live.ok ? 'Reconnecting… ' : 'Live · ') + liveText + (refreshNote ? ' · ' + refreshNote : '') + ' · Click to read Podio now'" @click="refreshNow"><span class="cd-live-dot" :class="{ off: live && !live.ok }"></span><HhIcon name="refresh" :class="{ spin: refreshing }" /></button>
     </div>
 
     <div class="cx-row cd-row1">
       <!-- Work these first -->
       <div class="cx-panel">
-        <div class="cx-head"><span class="cd-badge fire" aria-hidden="true"><HhIcon name="flame" /></span><div><h3>Work These First</h3><p>High-priority leads that need your attention now.</p></div></div>
+        <div class="cx-head"><span class="cd-flame" aria-hidden="true"><svg viewBox="0 0 100 120" width="62" height="74"><defs>
+          <radialGradient id="cdFo" cx="50%" cy="82%" r="78%"><stop offset="0" stop-color="#ffd23a" /><stop offset=".45" stop-color="#ff7a00" /><stop offset=".8" stop-color="#ff3200" /><stop offset="1" stop-color="#b3120a" /></radialGradient>
+          <radialGradient id="cdFm" cx="50%" cy="85%" r="70%"><stop offset="0" stop-color="#fff3a0" /><stop offset=".5" stop-color="#ffc300" /><stop offset="1" stop-color="#ff8a00" /></radialGradient>
+          <radialGradient id="cdFc" cx="50%" cy="80%" r="60%"><stop offset="0" stop-color="#ffffff" /><stop offset=".6" stop-color="#fffbe0" /><stop offset="1" stop-color="#ffe36a" /></radialGradient></defs>
+          <path d="M50 4c6 18 30 30 33 58 3 30-15 54-33 54S14 96 17 68c2-16 10-24 13-38 6 11 9 16 14 19-2-16 0-32 6-45z" fill="url(#cdFo)" />
+          <path d="M66 40c8 10 14 20 13 34-1 10-5 18-12 23 4-10 3-19-1-28z" fill="#ffb020" opacity=".85" />
+          <path d="M51 36c4 13 20 21 21 40 1 21-10 34-22 34S27 98 28 80c1-11 7-16 9-26 4 7 6 10 10 12-1-11 0-21 4-30z" fill="url(#cdFm)" />
+          <path d="M50 66c3 9 12 13 12 25 0 11-6 17-12 17s-12-6-11-15c1-6 4-9 5-14 2 4 3 5 5 6 0-7 0-13 1-19z" fill="url(#cdFc)" />
+          <path d="M37 30c-6 10-10 18-10 30" stroke="#fff6c0" stroke-width="3" stroke-linecap="round" fill="none" opacity=".55" /></svg></span><div><h3>Work These First</h3><p>High-priority leads that need your attention now.</p></div></div>
         <div class="cd-tabs4">
-          <button class="cx-btn red" :class="{ sel: workTab === 'act' }" @click="workTab = 'act'"><HhIcon name="flame" /> Act Now ({{ d.work.counts.actNow }})</button>
-          <button class="cx-btn" :class="{ sel: workTab === 'new' }" @click="workTab = 'new'"><span class="cx-up"><HhIcon name="plus" /></span> New Leads ({{ d.work.counts.newLeads }})</button>
-          <button class="cx-btn" @click="go('/follow-ups')"><HhIcon name="refresh" /> Follow-Ups ({{ d.work.counts.followUps }})</button>
-          <button class="cx-btn" :class="{ sel: workTab === 'offer' }" @click="workTab = 'offer'"><HhIcon name="tag" /> Offer Ready ({{ d.work.counts.offerReady }})</button>
+          <button class="cx-btn red" :class="{ sel: workTab === 'act' }" @click="workTab = 'act'"><HhIcon name="flame" /> Act Now ({{ d.work.counts.actNow || 0 }})</button>
+          <button class="cx-btn" :class="{ sel: workTab === 'new' }" @click="workTab = 'new'"><span class="cx-up"><HhIcon name="plus" /></span> New Leads ({{ d.work.counts.newLeads || 0 }})</button>
+          <button class="cx-btn" @click="go('/follow-ups')"><HhIcon name="refresh" /> Follow-Ups ({{ d.work.counts.followUps || 0 }})</button>
+          <button class="cx-btn" :class="{ sel: workTab === 'offer' }" @click="workTab = 'offer'"><HhIcon name="tag" /> Offer Ready ({{ d.work.counts.offerReady || 0 }})</button>
         </div>
         <div v-if="workRows.length" class="cx-table-wrap">
           <table class="cx-table cd-fixed">
@@ -50,11 +52,11 @@
       <div class="cx-panel">
         <div class="cx-head"><span class="cd-badge gold" aria-hidden="true"><HhIcon name="handshake" /></span><div><h3>Deals in Progress</h3><p>Track every active deal from contract to closing.</p></div></div>
         <div class="cd-deal-tiles">
-          <div class="cd-dt green"><span><HhIcon name="folderOpen" /></span><b>{{ d.deals.counts.inEscrow }}</b><small>In Escrow</small></div>
-          <div class="cd-dt blue"><span><HhIcon name="landmark" /></span><b>{{ d.deals.counts.inTitle }}</b><small>Dispositions</small></div>
-          <div class="cd-dt gold"><span><HhIcon name="file" /></span><b>{{ d.deals.counts.underContract }}</b><small>Under Contract</small></div>
-          <div class="cd-dt purple"><span><HhIcon name="calendar" /></span><b>{{ d.deals.counts.closingSoon }}</b><small>Closing Soon (≤ 30 Days)</small></div>
-          <div class="cd-dt red"><span><HhIcon name="alert" /></span><b>{{ d.deals.counts.stalled }}</b><small>Stalled</small></div>
+          <div class="cd-dt green"><span><HhIcon name="folderOpen" /></span><b>{{ d.deals.counts.inEscrow || 0 }}</b><small>In Escrow</small></div>
+          <div class="cd-dt blue"><span><HhIcon name="landmark" /></span><b>{{ d.deals.counts.inTitle || 0 }}</b><small>Dispositions</small></div>
+          <div class="cd-dt gold"><span><HhIcon name="file" /></span><b>{{ d.deals.counts.underContract || 0 }}</b><small>Under Contract</small></div>
+          <div class="cd-dt purple"><span><HhIcon name="calendar" /></span><b>{{ d.deals.counts.closingSoon || 0 }}</b><small>Closing Soon (≤ 30 Days)</small></div>
+          <div class="cd-dt red"><span><HhIcon name="alert" /></span><b>{{ d.deals.counts.stalled || 0 }}</b><small>Stalled</small></div>
         </div>
         <div v-if="d.deals.rows.length" class="cx-table-wrap cd-scroll">
           <table class="cx-table cd-fixed2">
@@ -106,12 +108,13 @@
         <div class="cx-head"><span class="cd-badge gold" aria-hidden="true"><HhIcon name="radar" /></span><div><h3>Live Data</h3><p>New property records and signals as they hit the system.</p></div></div>
         <div class="cd-pills">
           <button class="cd-cat" :class="{ on: liveFilter === '' }" @click="liveFilter = ''"><HhIcon name="activity" /><span>All<b>{{ d.liveData.total }}</b></span></button>
-          <button v-for="c in liveCats" :key="c.key" class="cd-cat" :class="{ on: liveFilter === c.key, empty: !c.count }" @click="liveFilter = c.key"><HhIcon :name="c.icon" /><span>{{ c.name }}<b>{{ c.count }}</b></span></button>
+          <button v-for="c in liveCatsShown" :key="c.key" class="cd-cat" :class="{ on: liveFilter === c.key, empty: !c.count }" @click="liveFilter = c.key"><HhIcon :name="c.icon" /><span>{{ c.name }}<b>{{ c.count }}</b></span></button>
         </div>
         <div v-if="liveRows.length" class="cx-table-wrap cd-scroll short">
-          <table class="cx-table">
+          <table class="cx-table cd-fixed2">
+            <colgroup><col style="width:66%"><col style="width:34%"></colgroup>
             <thead><tr><th>Fresh Records Feed (Latest)</th><th>Date / Time</th></tr></thead>
-            <tbody><tr v-for="(r, i) in liveRows" :key="i"><td><span class="cd-feed"><HhIcon :name="catIcon(r.label)" /><span><b>{{ r.label }}</b> – {{ r.address }}{{ r.city ? ', ' + r.city : '' }}</span></span></td><td class="cx-muted cd-nowrap">{{ dateTime(r.at) }}</td></tr></tbody>
+            <tbody><tr v-for="(r, i) in liveRows" :key="i"><td><span class="cd-feed"><HhIcon :name="catIcon(r.label)" /><span><b>{{ r.label }}</b> – {{ r.address }}{{ r.city ? ', ' + r.city : '' }}</span></span></td><td class="cx-muted cd-nowrap" :title="dateTime(r.at)">{{ shortTime(r.at) }}</td></tr></tbody>
           </table>
         </div>
         <div v-else class="cx-empty">{{ loaded ? (liveFilter ? 'No records in this category yet.' : 'No recorded signals yet.') : 'Loading…' }}</div>
@@ -227,7 +230,12 @@ export default {
       other.forEach(p => cats.push({ key: p.code, name: p.name, icon: 'signal', codes: [p.code], count: p.count }));
       return cats;
     },
-    liveRows() { const f = this.d.liveData.feed || []; if (!this.liveFilter) return f; const c = this.liveCats.find(x => x.key === this.liveFilter); return c ? f.filter(r => c.codes.includes(r.code)) : []; },
+    liveCatsShown() {
+      const cats = this.liveCats; if (cats.length <= 6) return cats;
+      const top = cats.slice(0, 5), rest = cats.slice(5);
+      return [...top, { key: '__more', name: '+' + rest.length + ' Signals', icon: 'signal', codes: rest.flatMap(c => c.codes), count: rest.reduce((t, c) => t + (c.count || 0), 0) }];
+    },
+    liveRows() { const f = this.d.liveData.feed || []; if (!this.liveFilter) return f; const c = this.liveCatsShown.find(x => x.key === this.liveFilter) || this.liveCats.find(x => x.key === this.liveFilter); return c ? f.filter(r => c.codes.includes(r.code)) : []; },
     channels() { return [{ k: 'email', l: 'Email', i: 'mail' }, { k: 'text', l: 'Text', i: 'message' }, { k: 'calls', l: 'Calls', i: 'phone' }]; },
     radarSignals() { return [...new Set((this.d.radar.rows || []).flatMap(r => r.signals || []))]; },
     radarCounties() { return [...new Set((this.d.radar.rows || []).map(r => r.county).filter(Boolean))].sort(); },
@@ -295,6 +303,7 @@ export default {
     srcIcon(s) { s = String(s || ''); return /face/i.test(s) ? 'facebook' : /social|insta/i.test(s) ? 'users' : /sms|text/i.test(s) ? 'message' : /call|phone/i.test(s) ? 'phone' : /direct mail/i.test(s) ? 'inbox' : /mail/i.test(s) ? 'mail' : /podio|crm/i.test(s) ? 'database' : /web/i.test(s) ? 'globe' : 'dot'; },
     actIcon(a) { return /reply|offer/i.test(a) ? 'mail' : /text/i.test(a) ? 'message' : 'phone'; },
     date(v) { try { return new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return ''; } },
+    shortTime(v) { try { return new Date(v).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } },
     dateTime(v) { try { return new Date(v).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
   }
 };
@@ -378,6 +387,16 @@ export default {
 .cdash .cx-head h3 { font-size: 22px; font-weight: 800; letter-spacing: .2px; line-height: 1.1; color: #fff; }
 .cdash .cx-head p { font-size: 12.5px; margin-top: 2px; color: #c6d3e8; }
 /* premium heading badges: metallic gradient tile, glowing icon */
+/* big premium flame like the sample: layered gradients, glow, slow flicker */
+.cd-flame { flex: none; display: grid; place-items: center; width: 66px; height: 74px; margin: -4px 4px -6px -6px; filter: drop-shadow(0 0 6px rgba(255, 200, 60, 1)) drop-shadow(0 0 16px rgba(255, 110, 0, .95)) drop-shadow(0 0 30px rgba(255, 50, 0, .6)); transform-origin: 50% 90%; animation: cd-flick 1.8s ease-in-out infinite; }
+@keyframes cd-flick { 0%, 100% { transform: scale(1) rotate(0); } 30% { transform: scale(1.05, 1.08) rotate(-1.5deg); } 60% { transform: scale(.98, 1.03) rotate(1.2deg); } }
+@media (prefers-reduced-motion: reduce) { .cd-flame { animation: none; } }
+.cd-row1 > .cx-panel:first-child { overflow: visible; }
+.cd-row1 > .cx-panel:first-child .cx-head h3 { font-size: 25px; background: linear-gradient(180deg, #fff 30%, #ffd98a); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; }
+/* other headings: free-standing gold icons like the sample, no tile */
+.cd-badge.gold { background: none !important; border: 0 !important; box-shadow: none !important; width: 40px; height: 40px; font-size: 32px; }
+.cdash .cd-badge.gold .hh-icon { color: #ffffff !important; filter: drop-shadow(0 0 2px rgba(255, 255, 255, .9)) drop-shadow(0 0 8px rgba(241, 199, 91, .95)) drop-shadow(0 0 16px rgba(241, 160, 40, .5)) !important; }
+.cdash .cd-badge.gold svg { stroke-width: 2.4; }
 .cd-badge { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; font-size: 24px; position: relative; }
 .cd-badge.gold { color: #fff3c4; background: linear-gradient(145deg, #f7d77a 0%, #c9952c 45%, #7a5410 100%); border: 1px solid #ffe08a; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 -3px 6px rgba(0, 0, 0, .35), 0 0 14px rgba(241, 199, 91, .45); }
 .cd-badge.gold .hh-icon { color: #2a1a00; filter: drop-shadow(0 1px 0 rgba(255, 240, 190, .7)); }
@@ -396,6 +415,22 @@ export default {
 .cdash .cx-table th, .cdash .cx-table td { padding: 5px 7px; }
 .cd-tabs4 .cx-btn { padding: 7px 8px; }
 .cd-scroll { max-height: 190px; } .cd-scroll.short { max-height: 150px; }
+.cd-kpis { grid-template-columns: repeat(8, minmax(0, 1fr)) auto !important; }
+.cd-livechip { align-self: center; display: flex; align-items: center; gap: 6px; padding: 6px 9px; border-radius: 999px; border: 1px solid rgba(47, 212, 122, .45); background: rgba(8, 22, 46, .9); color: #c6d3e8; cursor: pointer; }
+.cd-livechip:hover { border-color: #f1c75b; color: #fff; } .cd-livechip.off { border-color: rgba(240, 160, 60, .6); } .cd-livechip .spin { animation: cd-spin 1s linear infinite; } @keyframes cd-spin { to { transform: rotate(360deg); } }
+.cd-kpis .cx-kpi-ico { font-size: 34px !important; }
+.cd-pills { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cd-row2 .cd-tabs4 .cx-btn { white-space: nowrap; font-size: 12px; }
+.cd-row1 .cd-scroll { max-height: 150px; }
+.cd-row2 .cx-head p, .cd-row1 .cx-head p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cd-row2 .cx-head > div { min-width: 0; }
+.cd-feed > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; min-width: 0; } .cd-feed { min-width: 0; }
+.cd-row2 .cx-table td { overflow: hidden; }
+.cd-kpis .cx-kpi > div > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cd-kpis .cx-kpi > div { min-width: 0; }
+.cd-acct { gap: 2px; } .cd-msg-counts button { padding: 4px 9px; } .cd-msg-counts span { font-size: 22px; }
+.cd-radar-tiles b { font-size: 18px; } .cd-radar-filters label > span { display: none; }
+@media (max-width: 1700px) { .cd-scroll.short { max-height: 110px; } .cd-radar { width: 40px; height: 40px; } }
 .cd-feed-toggle { display: flex; align-items: center; gap: 6px; margin: 0 auto 10px; padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(86, 160, 255, .45); background: rgba(8, 22, 46, .9); color: #c6d3e8; font: 600 12.5px 'Inter', sans-serif; cursor: pointer; }
 .cd-feed-toggle:hover { border-color: #f1c75b; color: #fff; }
 /* second pass: tighter so the whole dashboard fits a laptop screen */
@@ -420,9 +455,20 @@ export default {
 .cd-row2 .cd-open { margin-top: auto; padding: 7px 10px; }
 .cd-row2 .cx-table-wrap { margin-bottom: 8px; }
 .cd-scroll.short { max-height: 128px; }
-@media (max-width: 1450px) { .cd-row1 { grid-template-columns: 1fr; } }
+@media (max-width: 1180px) { .cd-row1 { grid-template-columns: 1fr; } }
+/* laptops: keep the sample's side-by-side layout, just denser */
+@media (max-width: 1700px) and (min-width: 1181px) {
+  .cdash .cx-head h3 { font-size: 19px; } .cdash .cx-head p { font-size: 11.5px; }
+  .cd-row1 > .cx-panel:first-child .cx-head h3 { font-size: 21px; }
+  .cd-flame { width: 60px; height: 66px; } .cd-flame svg { width: 58px; height: 68px; }
+  .cdash .cx-table { font-size: 11.5px; } .cdash .cx-table th, .cdash .cx-table td { padding: 4px 5px; }
+  .cd-tabs4 .cx-btn { padding: 5px 6px; font-size: 12px; }
+  .cd-fixed .cx-chip { font-size: 10.5px; padding: 1px 6px; }
+  .cd-dt { padding: 6px 8px; } .cd-dt b { font-size: 19px; } .cd-dt span { font-size: 20px; } .cd-dt small { font-size: 10.5px; }
+  .cd-step small { font-size: 8.5px; }
+}
 @media (max-width: 1450px) and (min-width: 1101px) { .cd-kpis .cx-kpi { padding: 2px 4px; gap: 5px; } .cd-kpis .cx-kpi-ico { font-size: 22px; } .cd-kpis .cx-kpi strong { font-size: 18px; } .cd-kpis .cx-kpi > div > span { font-size: 11px; } }
 @media (max-width: 1300px) { .cd-row2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .cd-row2 > :last-child { grid-column: 1 / -1; } }
-@media (max-width: 1100px) { .cd-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .cd-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; } }
 @media (max-width: 1000px) { .cd-row2 { grid-template-columns: 1fr; } .cd-tabs4, .cd-deal-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
