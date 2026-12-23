@@ -2114,6 +2114,8 @@ test('contacts: a company with two contacts, two phones and emails, several segm
     // incomplete profile: the ask is refused when nothing was sent, stops after a reply, and never runs past three asks
     const thin = await asJson(await json('POST', '/contacts', { name: 'Jordan', phone: num(4) }));
     assert.ok(thin.body.missing.includes('last name') && thin.body.missing.includes('email'));
+    assert.ok(!thin.body.missing.includes('first name'), 'a one-word name still counts as a first name');
+    assert.ok(!b.body.missing.includes('first name') && !b.body.missing.includes('last name'), 'a full name counts as first and last name');
     const first = await json('POST', `/contacts/${thin.body.id}/request-info`, { channel: 'TEXT' });
     assert.ok([403, 502].includes(first.status), 'no carrier in tests, so nothing is sent: ' + first.status);
     const { rows: none } = await pool.query("SELECT 1 FROM crm.contact_activity WHERE contact_id = $1 AND kind = 'INFO_REQUEST'", [thin.body.id]);
