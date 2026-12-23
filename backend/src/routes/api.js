@@ -5758,7 +5758,8 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
         const steps = d => [{ name: 'Contract', done: d.milestone_index >= 4 }, { name: 'Earnest', done: d.done.emd }, { name: 'Inspection', done: d.milestone_index >= 7 || Boolean(d.inspection_date && new Date(d.inspection_date).getTime() < now) }, { name: 'Title', done: d.done.title_search }, { name: 'Closing', done: d.milestone_index >= 11 }];
 
         // Work these first: newest sellers, most signals first. Priority is a plain rule, shown so the team can trust it.
-        const nextAction = src => /mail|email/i.test(src) ? 'Reply' : /sms|text/i.test(src) ? 'Send Text' : /call|phone|voice/i.test(src) ? 'Return Call' : /direct mail|mail/i.test(src) ? 'Send Offer' : 'Contact Now';
+        // Direct mail is checked before email, so a mailed lead gets an offer and not a reply.
+        const nextAction = src => /direct.?mail|postcard|letter/i.test(src) ? 'Send Offer' : /e-?mail/i.test(src) ? 'Reply' : /sms|text/i.test(src) ? 'Send Text' : /call|phone|voice/i.test(src) ? 'Return Call' : 'Contact Now';
         const work = leads.rows.map(l => {
             const ageH = (now - new Date(l.created_at).getTime()) / 3600000;
             const pillars = l.pillars || [];
@@ -5804,7 +5805,8 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
                 feed: events.rows.slice(0, 20).map(e => ({ code: e.pillar_code, label: pillarName(e.pillar_code), address: e.address_line1 || '—', city: e.city || '', at: e.at }))
             },
             radar: {
-                highPriority: radar.rows.filter(r => r.pillars.length >= 2).length, multipleSignals: radar.rows.filter(r => r.pillars.length >= 2).length,
+                // High priority: more than one signal, or a time-sensitive one (foreclosure, tax deed or tax sale, probate).
+                highPriority: radar.rows.filter(r => r.pillars.length >= 2 || r.pillars.some(c => ['FC', 'PFC', 'TDEED', 'TCERT', 'TAX', 'PRB'].includes(c))).length, multipleSignals: radar.rows.filter(r => r.pillars.length >= 2).length,
                 newMatches: radar.rows.filter(r => r.latest && now - new Date(r.latest).getTime() <= 30 * 86400000).length, total: radar.rows.length,
                 // Signal score: 60 + 12 for each distinct recorded signal, capped at 99. It only reflects recorded signals.
                 rows: radar.rows.slice(0, 12).map(r => ({ id: r.property_id, address: r.address_line1 || '—', city: r.city || '', county: r.county_name || '', signals: r.pillars.map(pillarName), score: Math.min(99, 60 + 12 * r.pillars.length) }))
