@@ -26,13 +26,19 @@
       <button type="button" class="cx-panel co-kpi" title="Show source health by county" @click="showHealth"><span><HhIcon name="activity" /></span><div><b>{{ k.sourceHealth != null ? k.sourceHealth + '%' : '—' }}</b><small>Source Health</small><em>(Across All Counties)</em></div></button>
     </div>
 
+    <div v-if="dataState" class="co-state" :class="dataState.kind" role="status"><HhIcon :name="dataState.icon" /><span>{{ dataState.text }}</span><button v-if="dataState.retry" class="cx-btn sm" @click="load">Try again</button></div>
+
     <div v-if="recs" class="co-modal" @click.self="recs = null">
       <div class="cx-panel co-recs">
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="database" /></span><div><h3>{{ recs.title }} ({{ recRows.length.toLocaleString() }})</h3><p class="cx-muted">{{ countyPick ? 'In ' + countyName(countyPick) : 'All counties' }}. Click a record to open it.</p></div><div class="cx-head-right"><button class="cx-btn sm" @click="recs = null"><HhIcon name="x" /></button></div></div>
-        <input v-model="recQ" class="cx-input" placeholder="Search address, parcel or city" />
-        <div class="cx-table-wrap co-recscroll"><table class="cx-table"><thead><tr><th>Address</th><th>County</th><th>Parcel</th><th>Signals</th><th>{{ recs.kind === 'updated' ? 'Updated' : 'Added' }}</th></tr></thead>
-          <tbody><tr v-for="p in recRows.slice(0, 300)" :key="p.property_id" class="co-link" @click="go('/properties?id=' + p.property_id)"><td><b>{{ p.address_line1 || p.crownKey }}</b><small class="co-cities">{{ [p.city, p.postal_code].filter(Boolean).join(', ') }}</small></td><td>{{ p.county_name || p.county_code }}</td><td>{{ p.parcel_raw }}</td><td>{{ p.events_count || 0 }}</td><td>{{ date(recs.kind === 'updated' ? p.updated_at : p.created_at) }}</td></tr>
-            <tr v-if="!recRows.length"><td colspan="5" class="cx-muted">{{ recs.loading ? 'Loading…' : 'No records here.' }}</td></tr></tbody></table></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="database" /></span><div><h3>{{ recs.title }} ({{ recRows.length.toLocaleString() }})</h3><p class="cx-muted">{{ countyPick ? 'In ' + countyName(countyPick) : 'All counties' }}. Click a record to open it, or tick records to send or export them.</p></div><div class="cx-head-right"><button class="cx-btn sm" @click="recs = null"><HhIcon name="x" /></button></div></div>
+        <div class="co-recbar"><input v-model="recQ" class="cx-input" placeholder="Search address, parcel or city" />
+          <span class="cx-muted">{{ picked.length }} selected</span>
+          <button class="cx-btn gold sm" :disabled="!picked.length || sending" @click="sendPicked"><HhIcon name="users" /> {{ sending ? 'Sending…' : 'Send selected to Outreach' }}</button>
+          <button class="cx-btn sm" :disabled="!picked.length" @click="exportPicked"><HhIcon name="download" /> Export selected</button></div>
+        <p v-if="sendNote" class="co-sendnote">{{ sendNote }}</p>
+        <div class="cx-table-wrap co-recscroll"><table class="cx-table"><thead><tr><th class="co-pick"><input type="checkbox" :checked="allPicked" :disabled="!recRows.length" aria-label="Select all shown" @change="pickAll($event.target.checked)" /></th><th>Address</th><th>County</th><th>Parcel</th><th>Signals</th><th>{{ recs.kind === 'updated' ? 'Updated' : 'Added' }}</th></tr></thead>
+          <tbody><tr v-for="p in recRows.slice(0, 300)" :key="p.property_id" class="co-link" @click="go('/properties?id=' + p.property_id)"><td class="co-pick" @click.stop><input type="checkbox" :value="p.property_id" v-model="picked" :aria-label="'Select ' + (p.address_line1 || 'record')" /></td><td><b>{{ p.address_line1 || p.crownKey }}</b><small class="co-cities">{{ [p.city, p.postal_code].filter(Boolean).join(', ') }}</small></td><td>{{ p.county_name || p.county_code }}</td><td>{{ p.parcel_raw }}</td><td>{{ p.events_count || 0 }}</td><td>{{ date(recs.kind === 'updated' ? p.updated_at : p.created_at) }}</td></tr>
+            <tr v-if="!recRows.length"><td colspan="6" class="cx-muted">{{ recs.loading ? 'Loading…' : 'No records here.' }}</td></tr></tbody></table></div>
         <p v-if="recRows.length > 300" class="cx-muted">Showing the first 300. Search to narrow the list.</p>
       </div>
     </div>
@@ -126,13 +132,12 @@
         </div>
         <div class="cx-panel light">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="library" /></span><div><h3>Data Collection Queue <small class="cx-muted">— Ingest &amp; Processing</small></h3></div>
-            <div class="cx-head-right co-send"><button class="cx-btn gold sm" title="Send the records to the outreach workspace" @click="go('/skip-tracing')"><HhIcon name="users" /> Send to Outreach Workspace</button><span>or</span><button class="cx-btn sm" @click="go('/direct-mail')"><HhIcon name="download" /> Export to Contact / Letters</button></div></div>
+            <div class="cx-head-right co-send"><button class="cx-btn gold sm" title="Send the records to the outreach workspace" @click="openRecords('all')"><HhIcon name="users" /> Send to Outreach Workspace</button><span>or</span><button class="cx-btn sm" @click="go('/direct-mail')"><HhIcon name="download" /> Export to Contact / Letters</button></div></div>
           <table class="cx-table light"><thead><tr><th>Task</th><th>Counties</th><th>Status</th><th>Progress</th></tr></thead>
             <tbody><tr v-for="t in queue" :key="t.task"><td><b>{{ t.task }}</b> {{ t.sub }}</td><td>{{ k.activeCounties ?? 0 }}</td><td><span class="cx-chip" :class="t.cls">{{ t.status }}</span></td><td><span class="co-bar"><i :style="{ width: t.pct + '%' }"></i></span> {{ t.pct }}%</td></tr></tbody></table>
         </div>
       </div>
     </div>
-    <p v-if="error" class="cx-muted">{{ error }}</p>
   </div>
 </template>
 
@@ -160,11 +165,22 @@ export default {
   components: { CountyLeadFinder },
   data() {
     return { d: { kpis: {}, categories: [], registry: [], totalSignals: 0, lastScan: null }, error: '', q: '', all67: false, savingFocus: false, focusNote: '', scanning: false, scanNote: '',
-      countyPick: '', onlyPriority: false, finder: false, scope: '', source: '', dataType: '', recs: null, recQ: '', props: null,
+      countyPick: '', onlyPriority: false, finder: false, scope: '', source: '', dataType: '', recs: null, recQ: '', props: null, loading: true, picked: [], sending: false, sendNote: '',
       catIcon: { FC: 'home', PRB: 'landmark', TAX: 'coins', CODE: 'building', PERMIT: 'clipboard', OWN: 'refresh', EVI: 'scale', VAC: 'houseAlert', DIV: 'users', INH: 'sprout' } };
   },
   computed: {
     k() { return this.d.kpis || {}; },
+    allPicked() { const shown = this.recRows.slice(0, 300); return shown.length > 0 && shown.every(p => this.picked.includes(p.property_id)); },
+    // What the numbers on this page can be trusted for: still loading, failed, out of date, or nothing collected yet.
+    dataState() {
+      if (this.loading && !this.d.registry.length) return { kind: 'info', icon: 'refresh', text: 'Loading county data…' };
+      if (this.error) return { kind: 'bad', icon: 'alert', text: this.error + ' The numbers below may be out of date.', retry: true };
+      if (!this.k.records) return { kind: 'info', icon: 'database', text: 'No county records collected yet. Run County Scan to pull the first records.' };
+      const last = this.k.lastScan ? new Date(this.k.lastScan).getTime() : 0;
+      if (!last) return { kind: 'warn', icon: 'clock', text: 'No full sync has run yet, so these records have not been refreshed.' };
+      if (Date.now() - last > 48 * 3600e3) return { kind: 'warn', icon: 'clock', text: 'Data is out of date: the last full sync was ' + this.dateTime(this.k.lastScan) + '. Run County Scan to refresh it.' };
+      return null;
+    },
     last() { return this.d.lastScan; },
     // Priority counties are the ones the team starred (saved on the server); a county with a stray record is not promoted.
     priority() { const reg = this.d.registry || []; return (this.d.focus || []).map(code => reg.find(c => c.code === code)).filter(Boolean); },
@@ -220,7 +236,31 @@ export default {
     } catch (e) { /* no link filter */ }
   },
   methods: {
-    async load() { try { const r = await fetch('/api/v1/county-data/overview'); const j = await r.json(); if (!r.ok) throw new Error(j.error); this.d = j; } catch (e) { this.error = 'County data could not be loaded: ' + e.message; } },
+    async load() {
+      this.loading = true; this.error = '';
+      try { const r = await fetch('/api/v1/county-data/overview'); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); this.d = j; }
+      catch (e) { this.error = 'County data could not be loaded: ' + e.message; }
+      this.loading = false;
+    },
+    pickAll(on) { this.picked = on ? this.recRows.slice(0, 300).map(p => p.property_id) : []; },
+    // Selected parcels join the SkipBuddy queue; a parcel already waiting there is not added twice.
+    async sendPicked() {
+      const ids = this.picked.slice(); if (!ids.length) return;
+      if (!window.confirm('Send ' + ids.length + ' record' + (ids.length === 1 ? '' : 's') + ' to the outreach workspace (SkipBuddy queue)? Nothing is sent to the owners.')) return;
+      this.sending = true; this.sendNote = '';
+      try {
+        const r = await fetch('/api/v1/county-records/push-to-skip-trace', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recordIds: ids }) }), j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+        this.sendNote = (j.pushedCount || 0) + ' added to the outreach workspace' + (j.skippedCount ? ', ' + j.skippedCount + ' were already there' : '') + '. Open SkipBuddy to work them.';
+        this.picked = [];
+      } catch (e) { this.sendNote = 'Not sent: ' + e.message; }
+      this.sending = false;
+    },
+    exportPicked() {
+      const set = new Set(this.picked), rows = (this.props || []).filter(p => set.has(p.property_id));
+      downloadCsv(`county_records_${new Date().toISOString().slice(0, 10)}.csv`, toCsv(['Address', 'City', 'ZIP', 'County', 'Parcel', 'Signals', 'Added'],
+        rows.map(p => [p.address_line1 || '', p.city || '', p.postal_code || '', p.county_name || p.county_code || '', p.parcel_raw || p.parcel || '', (p.events || []).map(e => e.pillar_code).join(' '), p.created_at || ''])));
+    },
     async runScan() {
       const codes = this.scopeCodes, where = this.scope === 'priority' ? 'the priority counties' : this.scope ? this.countyName(this.scope) : 'every registered county';
       if (this.scope === 'priority' && !codes.length) { this.scanNote = 'Star a priority county first.'; return; }
@@ -343,4 +383,12 @@ button.co-kpi { text-align: left; font: inherit; cursor: pointer; border: 1px so
   .co-send .cx-btn { padding: 4px 8px; font-size: 11.5px; white-space: nowrap; }
   .cx-head:has(> .co-send) { flex-wrap: nowrap; } .cx-head:has(> .co-send) h3 small { display: none; }
 }
+.co-state { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; border: 1px solid; }
+.co-state.info { color: #cfe0ff; border-color: rgba(86, 160, 255, .5); background: rgba(40, 90, 170, .18); }
+.co-state.warn { color: #ffe2a0; border-color: rgba(241, 199, 91, .6); background: rgba(241, 199, 91, .12); }
+.co-state.bad { color: #ffc2c2; border-color: rgba(240, 90, 90, .6); background: rgba(200, 50, 50, .15); }
+.co-state .cx-btn { margin-left: auto; }
+.co-recbar { display: flex; align-items: center; gap: 8px; } .co-recbar .cx-input { flex: 1; } .co-recbar .cx-muted { white-space: nowrap; font-size: 12px; }
+.co-sendnote { margin: 0; font-size: 12.5px; color: #8ee6b0; }
+.co-pick { width: 30px; text-align: center; } .co-pick input { width: 15px; height: 15px; cursor: pointer; accent-color: #d4af37; }
 </style>

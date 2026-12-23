@@ -12,7 +12,7 @@
 
     <div class="ct-kpis">
       <button class="cx-panel ct-kpi" @click="resetFilters"><span>Total contacts</span><strong>{{ people.length.toLocaleString('en-US') }}</strong><small>Contact pool</small></button>
-      <div class="cx-panel ct-kpi gold" :title="dealsThisMonth + ' deals linked to a contact this month'"><span>Monthly deal target</span><strong>2–5</strong><small>{{ dealsThisMonth }} sourced from the network this month</small></div>
+      <button class="cx-panel ct-kpi gold" title="This month's outreach, replies and deals from the network" @click="monthPop = true"><span>Monthly deal target</span><strong>2–5</strong><small>{{ month.sourced }} sourced from the network this month</small></button>
       <button class="cx-panel ct-kpi" :class="{ on: complete === 'missing' }" @click="complete = complete === 'missing' ? '' : 'missing'"><span>Missing details</span><strong>{{ missingCount }}</strong><small>Review incomplete profiles</small></button>
       <button class="cx-panel ct-kpi" :class="{ on: touch === 'due' }" @click="touch = touch === 'due' ? '' : 'due'"><span>Follow-ups due</span><strong>{{ dueCount }}</strong><small>Prioritize outreach</small></button>
     </div>
@@ -23,7 +23,11 @@
       <select v-model="status" class="cx-input" aria-label="Status"><option value="">Status: all</option><option>Active</option><option>Inactive</option></select>
       <select v-model="touch" class="cx-input" aria-label="Last touch"><option value="">Last touch: any</option><option value="7">Within 7 days</option><option value="30">Within 30 days</option><option value="90">Within 90 days</option><option value="old">Over 90 days</option><option value="never">Never reached</option><option value="due">Follow-up due</option></select>
       <select v-model="owner" class="cx-input" aria-label="Owner"><option value="">Owner: anyone</option><option value="__none">No owner</option><option v-for="o in owners" :key="o">{{ o }}</option></select>
-      <select v-model="complete" class="cx-input" aria-label="Completeness"><option value="">Completeness: any</option><option value="missing">Missing details</option><option value="complete">Complete</option></select>
+      <select v-model="company" class="cx-input" aria-label="Company"><option value="">Company: any</option><option value="__none">No company</option><option v-for="c in companyNames" :key="c.id" :value="c.id">{{ c.name }}</option></select>
+      <select v-model="city" class="cx-input" aria-label="Location"><option value="">Location: any</option><option v-for="c in cities" :key="c">{{ c }}</option></select>
+      <select v-model="reply" class="cx-input" aria-label="Last reply"><option value="">Last reply: any</option><option value="30">Within 30 days</option><option value="90">Within 90 days</option><option value="365">Within a year</option><option value="old">Over a year</option><option value="never">Never replied</option></select>
+      <select v-model="potential" class="cx-input" aria-label="Deal potential"><option value="">Potential: any</option><option>High</option><option>Medium</option><option>Low</option><option value="__none">Not rated</option></select>
+      <select v-model="complete" class="cx-input" aria-label="Completeness"><option value="">Details: any</option><option value="missing">Missing details</option><option value="complete">Complete</option></select>
       <button class="cx-btn sm" @click="resetFilters"><HhIcon name="refresh" /> Reset</button>
     </div>
 
@@ -53,7 +57,8 @@
             <div class="ct-p-av"><span class="ct-big-av"><img v-if="sel.photo" :src="sel.photo" alt="" />{{ sel.photo ? '' : sel.initials || initials(sel.name) }}</span>
               <label class="ct-photo">{{ sel.photo ? 'Change photo' : 'Add photo' }}<input type="file" accept="image/png,image/jpeg,image/webp" @change="setPhoto" /></label></div>
             <div class="ct-p-name"><h2>{{ sel.name || 'No name yet' }}</h2><p>{{ [sel.company, sel.role || catLabel(sel)].filter(Boolean).join(' | ') }}</p></div>
-            <span class="cx-chip" :class="statusOf(sel) === 'Inactive' ? 'gray' : statusOf(sel) ? 'green' : 'gray'">{{ statusOf(sel) || 'No status' }}</span>
+            <div class="ct-chips"><span class="cx-chip" :class="statusOf(sel) === 'Inactive' ? 'gray' : statusOf(sel) ? 'green' : 'gray'">{{ statusOf(sel) || 'No status' }}</span>
+              <span v-if="sel.opportunity" class="cx-chip" :class="{ gold: sel.opportunity === 'High', blue: sel.opportunity === 'Medium', gray: sel.opportunity === 'Low' }" title="Deal potential">{{ sel.opportunity }} potential</span></div>
           </div>
           <div class="ct-p-sec"><b>Contact details</b><button class="cx-link" @click="openForm(sel)"><HhIcon name="edit" /> Edit</button></div>
           <dl class="ct-dl">
@@ -84,7 +89,7 @@
           <div class="ct-p-btns">
             <button class="cx-btn navy sm" @click="linkDeal"><HhIcon name="link" /> Link deal</button>
             <button class="cx-btn gold sm" @click="fu = { date: tomorrow, note: 'Follow up with ' + (sel.name || 'contact') }"><HhIcon name="calendar" /> Create follow-up</button>
-            <button class="cx-btn sm" :disabled="!sel.missing || !sel.missing.length || busy" :title="sel.missing && sel.missing.length ? 'Ask for: ' + sel.missing.join(', ') : 'This profile is complete'" @click="requestInfo"><HhIcon name="send" /> Request info</button>
+            <button class="cx-btn sm" :disabled="busy || sel.optedOut || (!sel.phone && !sel.email)" :title="sel.optedOut ? 'Opted out of messages' : sel.missing && sel.missing.length ? 'Ask for: ' + sel.missing.join(', ') : 'Ask for company contacts'" @click="openRequest"><HhIcon name="send" /> Request info</button>
           </div>
           <p v-if="notice" class="ct-notice">{{ notice }}</p>
         </template>
@@ -108,6 +113,7 @@
       <div class="ct-extra"><span>Other details</span><div v-for="(x, i) in ef.extra" :key="i" class="ct-f2"><input v-model="x.label" class="cx-input" placeholder="Label (e.g. License #)" /><input v-model="x.value" class="cx-input" placeholder="Value" /></div>
         <button v-if="ef.extra.length < 6" type="button" class="cx-link" @click="ef.extra.push({ label: '', value: '' })"><HhIcon name="plus" /> Add a detail</button></div>
       <div class="ct-f3"><label>Facebook link<input v-model="ef.fb" class="cx-input" placeholder="https://facebook.com/…" /></label><label>LinkedIn link<input v-model="ef.li" class="cx-input" placeholder="https://linkedin.com/in/…" /></label><label>WhatsApp link<input v-model="ef.wa" class="cx-input" placeholder="https://wa.me/…" /></label></div>
+      <div class="ct-f2"><label>Deal potential<select v-model="ef.opportunity" class="cx-input"><option value="">Not rated</option><option>High</option><option>Medium</option><option>Low</option></select></label><span></span></div>
       <div class="ct-f2"><label>Tags (comma separated)<input v-model="ef.tagsInput" class="cx-input" /></label><label class="ct-chk"><input v-model="ef.optedOut" type="checkbox" /> Opted out of messages</label></div>
       <label>Notes<textarea v-model="ef.notes" class="cx-input" rows="2"></textarea></label>
       <p v-if="formErr" class="cx-down ct-ferr">{{ formErr }}</p>
@@ -117,14 +123,39 @@
     <!-- Full activity history with a log form -->
     <Teleport to="body"><div v-if="histPop && sel" class="ct-pop-bg" @click.self="histPop = false"><div class="cx-panel ct-pop ct-histpop" role="dialog" aria-label="Activity history">
       <h3><HhIcon name="clock" /> Activity history – {{ sel.name }}</h3>
-      <form class="ct-log" @submit.prevent="logActivity"><select v-model="lg.channel" class="cx-input"><option v-for="c in ['Call', 'Text', 'Email', 'Facebook', 'LinkedIn', 'WhatsApp', 'Meeting', 'Letter', 'Note']" :key="c">{{ c }}</option></select>
-        <select v-model="lg.direction" class="cx-input"><option value="OUTBOUND">We reached out</option><option value="INBOUND">They replied</option><option value="NOTE">Note</option></select>
+      <form class="ct-log" @submit.prevent="logActivity"><select v-model="lg.channel" class="cx-input"><optgroup label="Contact"><option v-for="c in ['Call', 'Text', 'Email', 'Facebook', 'LinkedIn', 'WhatsApp', 'Meeting', 'Letter', 'Note']" :key="c">{{ c }}</option></optgroup><optgroup label="Result"><option v-for="c in RESULTS" :key="c" :value="c">{{ RESULT_NAMES[c] }}</option></optgroup></select>
+        <input v-if="RESULTS.includes(lg.channel)" v-model="lg.deal" class="cx-input" :required="['Contract', 'Closed'].includes(lg.channel)" placeholder="Deal or property" />
+        <select v-else v-model="lg.direction" class="cx-input"><option value="OUTBOUND">We reached out</option><option value="INBOUND">They replied</option><option value="NOTE">Note</option></select>
         <input v-model="lg.date" type="date" class="cx-input" :max="today" /><input v-model="lg.note" class="cx-input" placeholder="What happened" /><input v-model="lg.outcome" class="cx-input" placeholder="Outcome" />
         <button class="cx-btn gold sm" :disabled="busy || !lg.note.trim()"><HhIcon name="plus" /> Log</button></form>
-      <ul class="ct-hist all"><li v-for="h in hist.items" :key="h.id"><b>{{ long(h.at) }}</b><span class="cx-chip" :class="h.direction === 'INBOUND' ? 'green' : h.direction === 'OUTBOUND' ? 'blue' : 'gray'">{{ h.channel }}</span>{{ histLine(h) }}<small v-if="h.by">{{ h.by }}</small></li>
+      <ul class="ct-hist all"><li v-for="h in hist.items" :key="h.id"><b>{{ long(h.at) }}</b><span class="cx-chip" :class="h.direction === 'INBOUND' ? 'green' : h.direction === 'OUTBOUND' ? 'blue' : 'gray'">{{ h.channel }}</span>{{ histLine(h) }}<a v-for="f in h.attachments || []" :key="f.url" class="ct-att" :href="f.url" target="_blank" rel="noopener"><HhIcon name="paperclip" /> {{ f.name }}</a><small v-if="h.by">{{ h.by }}</small></li>
         <li v-if="!hist.items.length" class="cx-muted">Nothing logged yet.</li></ul>
       <button class="cx-btn sm ct-pop-x" title="Close" @click="histPop = false"><HhIcon name="x" /></button>
     </div></div></Teleport>
+
+    <!-- This month's results from the network -->
+    <Teleport to="body"><div v-if="monthPop" class="ct-pop-bg" @click.self="monthPop = false"><div class="cx-panel ct-pop ct-month" role="dialog" aria-label="Network results this month">
+      <h3><HhIcon name="target" /> Network results – {{ monthName }}</h3>
+      <p class="cx-muted">Target: 2–5 deals a month sourced from the contact pool ({{ people.length.toLocaleString('en-US') }} contacts). This is a goal, not a forecast.</p>
+      <div class="ct-mbar"><i :style="{ width: Math.min(100, month.sourced / 5 * 100) + '%' }"></i><span class="lo" title="Target low end"></span><b>{{ month.sourced }} of 2–5</b></div>
+      <div class="ct-mgrid">
+        <div><span>Outreach</span><b>{{ month.outreach }}</b></div><div><span>Replies</span><b>{{ month.responses }}</b></div><div><span>Opportunities</span><b>{{ month.opportunities }}</b></div>
+        <div><span>Referrals</span><b>{{ month.referrals }}</b></div><div><span>Deals linked</span><b>{{ month.dealsLinked }}</b></div><div><span>Contracts</span><b>{{ month.contracts }}</b></div><div><span>Closed deals</span><b>{{ month.closed }}</b></div>
+      </div>
+      <p class="cx-muted">Log a result on a contact (Activity history › View all) to attribute it to that contact.</p>
+      <button class="cx-btn sm ct-pop-x" title="Close" @click="monthPop = false"><HhIcon name="x" /></button>
+    </div></div></Teleport>
+
+    <!-- Ask a contact for missing details -->
+    <Teleport to="body"><div v-if="ri && sel" class="ct-pop-bg" @click.self="ri = null"><form class="cx-panel ct-pop" role="dialog" aria-label="Request info" @submit.prevent="sendRequest">
+      <h3><HhIcon name="send" /> Request info – {{ sel.name }}</h3>
+      <fieldset class="ct-segpick"><legend>Ask for</legend><label v-for="a in ASKABLE" :key="a" :class="{ off: a !== 'company contacts' && !(sel.missing || []).includes(a) }"><input v-model="ri.ask" type="checkbox" :value="a" :disabled="a !== 'company contacts' && !(sel.missing || []).includes(a)" /> {{ a === 'company contacts' ? 'Other contacts at their company' : a.charAt(0).toUpperCase() + a.slice(1) }}</label></fieldset>
+      <div class="ct-f3"><label>Send by<select v-model="ri.channel" class="cx-input"><option v-if="sel.phone" value="TEXT">Text</option><option v-if="sel.email" value="EMAIL">Email</option></select></label>
+        <label>Asks at most<select v-model.number="ri.maxAsks" class="cx-input" :disabled="sel.infoCadence.fixed"><option v-for="n in 5" :key="n" :value="n">{{ n }}</option></select></label>
+        <label>Days between asks<input v-model.number="ri.gapDays" type="number" min="1" max="30" class="cx-input" :disabled="sel.infoCadence.fixed" /></label></div>
+      <p class="cx-muted">{{ sel.infoCadence.fixed ? 'This contact\'s schedule was set by the first ask.' : 'The schedule is set by the first ask.' }} Requests stop as soon as they reply, opt out (STOP) or the profile is complete. Each ask is logged.</p>
+      <div class="ct-pop-btns"><button type="button" class="cx-btn" @click="ri = null">Cancel</button><button class="cx-btn gold" :disabled="busy || !ri.ask.length || !ri.channel">{{ busy ? 'Sending…' : 'Send request' }}</button></div>
+    </form></div></Teleport>
 
     <!-- Company profile -->
     <Teleport to="body"><div v-if="companyPop" class="ct-pop-bg" @click.self="companyPop = null"><form class="cx-panel ct-pop" role="dialog" aria-label="Company" @submit.prevent="saveCompany">
@@ -166,16 +197,24 @@ const SEGS = [
   { key: 'buyer', label: 'Buyers / investors', re: /buyer|investor/i },
   { key: 'contractor', label: 'Contractors / vendors', re: /contractor|vendor/i },
   { key: 'title', label: 'Title / closing', re: /title|closing|escrow/i },
+  { key: 'pm', label: 'Property managers', re: /property manag/i },
+  { key: 'appraiser', label: 'Appraisers / inspectors', re: /apprais|inspector/i },
   { key: 'other', label: 'Other professionals' }
 ];
+// Results that count toward the monthly network target, and what the contact can be asked for.
+const RESULTS = ['Opportunity', 'Referral', 'Deal', 'Contract', 'Closed'];
+const RESULT_NAMES = { Opportunity: 'Opportunity found', Referral: 'Referral received', Deal: 'Deal linked', Contract: 'Under contract', Closed: 'Deal closed' };
+const ASKABLE = ['first name', 'last name', 'business name', 'email', 'phone', 'company contacts'];
+const cityOf = addr => { const p = String(addr || '').split(',').map(x => x.trim()).filter(Boolean); const c = p.length >= 3 ? p[p.length - 2] : p.length === 2 ? p[1] : ''; return c.replace(/\b[A-Z]{2}\b\s*\d{0,5}$/, '').replace(/\d{5}(-\d{4})?/, '').trim(); };
 const TYPES = ['Seller', 'Owner', 'Cash Buyer', 'Investor', 'Realtor', 'Broker', 'Lender', 'Loan Officer', 'Legal', 'Title', 'Client', 'Wholesaler', 'Contractor', 'Vendor', 'Property Manager', 'Appraiser', 'Partner', 'Other'];
 const ymd = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 export default {
   name: 'ContactsClientView',
   emits: ['navigate'],
-  data: () => ({ SEGS, TYPES, contacts: [], companies: [], loaded: false, q: '', seg: 'all', status: '', touch: '', owner: '', complete: '', sort: 'outreach', page: 1, per: 7,
+  data: () => ({ SEGS, TYPES, RESULTS, RESULT_NAMES, ASKABLE, contacts: [], companies: [], loaded: false, q: '', seg: 'all', status: '', touch: '', owner: '', complete: '', company: '', city: '', reply: '', potential: '', sort: 'outreach', page: 1, per: 7,
+    month: { outreach: 0, responses: 0, opportunities: 0, referrals: 0, dealsLinked: 0, contracts: 0, closed: 0, sourced: 0 }, monthPop: false, ri: null,
     sel: null, notice: '', busy: false, ef: null, formErr: '', hist: { items: [], loading: false }, histPop: false, companyPop: null, fu: null,
-    lg: { channel: 'Call', direction: 'OUTBOUND', date: '', note: '', outcome: '' } }),
+    lg: { channel: 'Call', direction: 'OUTBOUND', date: '', note: '', outcome: '', deal: '' } }),
   computed: {
     today() { return ymd(new Date()); },
     tomorrow() { return ymd(new Date(Date.now() + 864e5)); },
@@ -184,7 +223,10 @@ export default {
     owners() { return [...new Set(this.contacts.map(c => c.owner).filter(Boolean))].sort(); },
     missingCount() { return this.people.filter(c => c.missing && c.missing.length).length; },
     dueCount() { return this.people.filter(c => c.nextFollowUp && c.nextFollowUp <= this.today).length; },
-    dealsThisMonth() { return this.contacts.reduce((t, c) => t + (c.dealsThisMonth || 0), 0); },
+    // One entry per company record, so "Example Law" and "EXAMPLE LAW" are the same firm.
+    companyNames() { const used = new Set(this.people.map(c => c.companyId).filter(Boolean)); return this.companies.filter(c => used.has(c.id)).sort((a, b) => a.name.localeCompare(b.name)); },
+    cities() { return [...new Set(this.people.map(c => this.cityOf(c)).filter(Boolean))].sort((a, b) => a.localeCompare(b)); },
+    monthName() { return new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'America/New_York' }); },
     filtered() {
       const q = this.q.trim().toLowerCase(), s = SEGS.find(x => x.key === this.seg) || SEGS[0], now = Date.now();
       const rows = (q ? this.contacts : this.people).filter(c => {
@@ -193,6 +235,13 @@ export default {
         if (this.owner && (this.owner === '__none' ? c.owner : c.owner !== this.owner)) return false;
         if (this.complete === 'missing' && !(c.missing && c.missing.length)) return false;
         if (this.complete === 'complete' && c.missing && c.missing.length) return false;
+        if (this.company && (this.company === '__none' ? c.companyId : c.companyId !== this.company)) return false;
+        if (this.city && this.cityOf(c) !== this.city) return false;
+        if (this.potential && (this.potential === '__none' ? c.opportunity : c.opportunity !== this.potential)) return false;
+        const rd = c.lastReply ? (now - new Date(c.lastReply)) / 864e5 : Infinity;
+        if (this.reply === 'never' && c.lastReply) return false;
+        if (this.reply === 'old' && !(c.lastReply && rd > 365)) return false;
+        if (/^\d+$/.test(this.reply) && rd > Number(this.reply)) return false;
         const last = c.lastOutreach || c.lastReply ? Math.max(new Date(c.lastOutreach || 0), new Date(c.lastReply || 0)) : 0, days = last ? (now - last) / 864e5 : Infinity;
         if (this.touch === 'due' && !(c.nextFollowUp && c.nextFollowUp <= this.today)) return false;
         if (this.touch === 'never' && last) return false;
@@ -217,7 +266,7 @@ export default {
       return [linked.join(', '), open.length ? open.join(' / ') + ' available to connect' : ''].filter(Boolean).join(' | ') || 'None linked';
     }
   },
-  watch: { q() { this.page = 1; }, seg() { this.page = 1; }, status() { this.page = 1; }, touch() { this.page = 1; }, owner() { this.page = 1; }, complete() { this.page = 1; }, sort() { this.page = 1; },
+  watch: { q() { this.page = 1; }, seg() { this.page = 1; }, status() { this.page = 1; }, touch() { this.page = 1; }, owner() { this.page = 1; }, complete() { this.page = 1; }, company() { this.page = 1; }, city() { this.page = 1; }, reply() { this.page = 1; }, potential() { this.page = 1; }, sort() { this.page = 1; },
     filtered(v) { if (!this.sel || !v.some(c => c.id === this.sel.id)) this.pick(v[0] || null); } },
   async mounted() {
     const qs = new URLSearchParams(window.location.search);
@@ -251,7 +300,8 @@ export default {
     short(v) { const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}), timeZone: 'America/New_York' }); },
     long(v) { const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }); },
     histLine(h) {
-      const what = h.kind === 'INFO_REQUEST' ? 'Info request' : h.kind === 'DEAL_LINK' ? 'Deal linked: ' + (h.deal || '') : h.kind === 'TASK' ? 'Task' : (h.direction === 'INBOUND' ? h.channel + ' received' : h.direction === 'OUTBOUND' ? 'Outbound ' + h.channel.toLowerCase() : h.channel);
+      const res = { OPPORTUNITY: 'Opportunity found', REFERRAL: 'Referral received', CONTRACT: 'Under contract', CLOSED_DEAL: 'Deal closed' }[h.kind];
+      const what = h.kind === 'INFO_REQUEST' ? 'Info request' : h.kind === 'DEAL_LINK' ? 'Deal linked: ' + (h.deal || '') : res ? res + (h.deal ? ': ' + h.deal : '') : h.kind === 'TASK' ? 'Task' : (h.direction === 'INBOUND' ? h.channel + ' received' : h.direction === 'OUTBOUND' ? 'Outbound ' + h.channel.toLowerCase() : h.channel);
       return [what, h.text].filter(Boolean).join(': ') + (h.outcome && h.kind !== 'TASK' ? ' (' + h.outcome + ')' : '');
     },
     async api(url, method = 'GET', body) {
@@ -262,6 +312,7 @@ export default {
       let j = null; try { j = await this.api('/api/v1/contacts'); } catch (e) { if (this.loaded) return; }
       const openId = this.sel && this.sel.id;
       this.contacts = (j && j.contacts) || []; this.companies = (j && j.companies) || []; this.loaded = true;
+      if (j && j.month) this.month = j.month;
       this.sel = (openId && this.contacts.find(x => x.id === openId)) || this.sel;
     },
     async pick(c) {
@@ -271,9 +322,31 @@ export default {
     },
     async refreshSel() { await this.load(); if (this.sel) await this.pick(this.contacts.find(c => c.id === this.sel.id) || this.sel); },
     async log(channel, note, extra = {}) { try { await this.api('/api/v1/contacts/' + encodeURIComponent(this.sel.id) + '/activity', 'POST', { channel, direction: 'OUTBOUND', note, ...extra }); } catch (e) { /* logging is best effort */ } this.refreshSel(); },
-    resetFilters() { this.q = ''; this.seg = 'all'; this.status = ''; this.touch = ''; this.owner = ''; this.complete = ''; },
+    resetFilters() { this.q = ''; this.seg = 'all'; this.status = ''; this.touch = ''; this.owner = ''; this.complete = ''; this.company = ''; this.city = ''; this.reply = ''; this.potential = ''; },
+    cityOf(c) { return cityOf(c.office || this.companyOf(c).office_address || ''); },
+    openRequest() {
+      const s = this.sel, c = s.infoCadence || { max: 3, gapDays: 3 };
+      this.ri = { ask: (s.missing || []).filter(m => ASKABLE.includes(m)), channel: s.phone ? 'TEXT' : 'EMAIL', maxAsks: c.max, gapDays: c.gapDays };
+      if (!this.ri.ask.length && s.companyId) this.ri.ask = ['company contacts'];
+    },
+    async sendRequest() {
+      const s = this.sel, f = this.ri; this.busy = true; this.notice = '';
+      try { const r = await this.api('/api/v1/contacts/' + encodeURIComponent(s.id) + '/request-info', 'POST', { channel: f.channel, ask: f.ask, maxAsks: f.maxAsks, gapDays: f.gapDays }); this.ri = null; this.notice = 'Request sent (' + r.ask + ' of ' + r.of + ', every ' + r.gapDays + ' days).'; await this.refreshSel(); }
+      catch (e) { this.notice = e.message; this.ri = null; } this.busy = false;
+    },
     callNow() { dial(this.sel.phone); this.log('Call', 'Called ' + this.sel.phone); },
-    emailNow() { window.location.href = 'mailto:' + this.sel.email; this.log('Email', 'Opened an email to ' + this.sel.email); },
+    // Sends from HushHawk when email is set up; otherwise offers the user's own mail app.
+    async emailNow() {
+      const s = this.sel, subject = window.prompt('Email subject to ' + s.name + ' (' + s.email + '):'); if (!subject || !subject.trim()) return;
+      const body = window.prompt('Message:'); if (!body || !body.trim()) return;
+      this.busy = true; this.notice = '';
+      try { await this.api('/api/v1/outreach-actions/emails/send', 'POST', { recipientName: s.name, email: s.email, subject: subject.trim(), body: body.trim() }); this.notice = 'Email sent.'; await this.log('Email', subject.trim().slice(0, 200), { outcome: 'SENT' }); }
+      catch (e) {
+        if (window.confirm('The email was not sent from HushHawk (' + e.message + '). Open it in your own mail app instead?')) { window.location.href = 'mailto:' + s.email + '?subject=' + encodeURIComponent(subject.trim()) + '&body=' + encodeURIComponent(body.trim()); this.log('Email', 'Opened an email: ' + subject.trim().slice(0, 150)); }
+        else this.notice = 'Email not sent: ' + e.message;
+      }
+      this.busy = false;
+    },
     social(k) {
       const s = this.sel, link = s.socials && s.socials[k] && s.socials[k].url, wa = k === 'whatsapp' && !link && s.phone ? 'https://wa.me/' + (s.phone.replace(/\D/g, '').length === 10 ? '1' : '') + s.phone.replace(/\D/g, '') : '';
       const url = link || wa, name = { facebook: 'Facebook', linkedin: 'LinkedIn', whatsapp: 'WhatsApp' }[k];
@@ -307,22 +380,22 @@ export default {
     },
     logActivity() {
       const l = this.lg; this.busy = true;
-      this.api('/api/v1/contacts/' + encodeURIComponent(this.sel.id) + '/activity', 'POST', { channel: l.channel, direction: l.direction, note: l.note.trim(), outcome: l.outcome.trim(), at: l.date ? l.date + 'T12:00:00-05:00' : undefined })
-        .then(() => { this.lg = { ...l, note: '', outcome: '' }; return this.refreshSel(); }).catch(e => { this.notice = e.message; }).finally(() => { this.busy = false; });
+      this.api('/api/v1/contacts/' + encodeURIComponent(this.sel.id) + '/activity', 'POST', { channel: l.channel, direction: l.direction, note: l.note.trim(), outcome: l.outcome.trim(), deal: (l.deal || '').trim(), at: l.date ? l.date + 'T12:00:00-05:00' : undefined })
+        .then(() => { this.lg = { ...l, note: '', outcome: '', deal: '' }; return this.refreshSel(); }).catch(e => { this.notice = e.message; }).finally(() => { this.busy = false; });
     },
     openForm(c) {
       this.formErr = '';
       const s = (c && c.socials) || {};
       this.ef = c ? { id: c.id, name: c.name, firstName: c.firstName || (c.lastName ? '' : (c.name || '').split(' ')[0]), lastName: c.lastName || (c.firstName ? '' : (c.name || '').split(' ').slice(1).join(' ')), role: c.role, company: c.company,
         type: c.type || 'Other', relStatus: c.relStatus, owner: c.owner, segments: [...(c.segments || [])], phone: c.phone, phone2: c.phone2, email: c.email, email2: c.email2, office: c.office,
-        extra: (c.extra || []).map(x => ({ ...x })), fb: s.facebook ? s.facebook.url : '', li: s.linkedin ? s.linkedin.url : '', wa: s.whatsapp ? s.whatsapp.url : '', tagsInput: (c.tags || []).join(', '), optedOut: c.optedOut, notes: c.notes }
-        : { firstName: '', lastName: '', role: '', company: '', type: 'Realtor', relStatus: 'Active', owner: '', segments: [], phone: '', phone2: '', email: '', email2: '', office: '', extra: [], fb: '', li: '', wa: '', tagsInput: '', optedOut: false, notes: '' };
+        extra: (c.extra || []).map(x => ({ ...x })), fb: s.facebook ? s.facebook.url : '', li: s.linkedin ? s.linkedin.url : '', wa: s.whatsapp ? s.whatsapp.url : '', tagsInput: (c.tags || []).join(', '), optedOut: c.optedOut, notes: c.notes, opportunity: c.opportunity || '' }
+        : { firstName: '', lastName: '', role: '', company: '', type: 'Realtor', relStatus: 'Active', owner: '', segments: [], phone: '', phone2: '', email: '', email2: '', office: '', extra: [], fb: '', li: '', wa: '', tagsInput: '', optedOut: false, opportunity: '', notes: '' };
     },
     async saveForm() {
       const f = this.ef, socials = {}; this.formErr = '';
       [['facebook', f.fb], ['linkedin', f.li], ['whatsapp', f.wa]].forEach(([k, v]) => { if (String(v || '').trim()) socials[k] = { url: String(v).trim() }; });
       const body = { firstName: f.firstName, lastName: f.lastName, name: [f.firstName, f.lastName].map(x => String(x || '').trim()).filter(Boolean).join(' ') || f.name, role: f.role, company: f.company, type: f.type, relStatus: f.relStatus, owner: f.owner,
-        segments: f.segments, phone: f.phone, phone2: f.phone2, email: f.email, email2: f.email2, office: f.office, extra: f.extra, socials, tagsInput: f.tagsInput, optedOut: f.optedOut, notes: f.notes };
+        segments: f.segments, phone: f.phone, phone2: f.phone2, email: f.email, email2: f.email2, office: f.office, extra: f.extra, socials, tagsInput: f.tagsInput, optedOut: f.optedOut, notes: f.notes, opportunity: f.opportunity || '' };
       if (!body.name) { this.formErr = 'Add a first or last name.'; return; }
       this.busy = true;
       try {
@@ -366,7 +439,7 @@ export default {
 .ct-kpi { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 14px; padding: 10px 16px; border-left: 4px solid #3e84de !important; text-align: left; cursor: pointer; color: #fff; font: inherit; }
 .ct-kpi.gold { border-left-color: #f1c75b !important; cursor: default; } .ct-kpi.on { box-shadow: 0 0 0 1px #f1c75b; }
 .ct-kpi span { grid-column: 1 / -1; font-size: 12.5px; font-weight: 700; color: #cfe0ff; } .ct-kpi strong { font-size: 28px; font-weight: 800; line-height: 1.1; } .ct-kpi small { font-size: 12px; color: #9fb3d4; }
-.ct-filters { display: grid; grid-template-columns: minmax(240px, 1fr) repeat(5, 150px) auto; gap: 8px; padding: 8px 12px; align-items: center; }
+.ct-filters { display: grid; grid-template-columns: minmax(200px, 1fr) repeat(9, 136px) auto; gap: 8px; padding: 8px 12px; align-items: center; }
 .ct-filters .cx-input { height: 34px; padding: 4px 8px; font-size: 12.5px; }
 .ct-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 10px; background: #fff; color: #33445e; } .ct-search input { flex: 1; height: 34px; border: 0; outline: none; background: transparent !important; font: 500 13px 'Inter', sans-serif; color: #13213a; }
 .ct-grid { display: grid; grid-template-columns: 230px minmax(0, 1fr) minmax(380px, 1.05fr); gap: 10px; min-height: 0; height: calc(100vh - 440px); min-height: 480px; }
@@ -415,4 +488,15 @@ export default {
 .ct-co-h { color: #fff; font-size: 13px; } .ct-co-list { list-style: none; margin: 0; padding: 0; max-height: 200px; overflow: auto; } .ct-co-list li { display: flex; gap: 8px; align-items: baseline; padding: 6px 4px; border-bottom: 1px solid var(--cx-line); color: #dbe5f5; font-size: 12.5px; cursor: pointer; } .ct-co-list small { margin-left: auto; color: #9fb3d4; }
 @media (max-width: 1500px) { .ct-filters { grid-template-columns: 1fr repeat(3, 130px); } .ct-grid { grid-template-columns: 200px minmax(0, 1fr) minmax(340px, 1fr); } .ct-chan { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 1100px) { .ct-grid { grid-template-columns: 1fr; height: auto; } .ct-kpis { grid-template-columns: 1fr 1fr; } .ct-log { grid-template-columns: 1fr 1fr; } }
+.ct-chips { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.ct-att { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; font-size: 11.5px; color: #8cc0ff; }
+.ct-segpick label.off { opacity: .45; }
+.ct-month { width: 560px; max-width: 94vw; }
+.ct-mbar { position: relative; height: 26px; border-radius: 13px; background: rgba(255, 255, 255, .08); overflow: hidden; margin: 6px 0 12px; }
+.ct-mbar i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #b8932f, #f1c75b); border-radius: 13px; }
+.ct-mbar .lo { position: absolute; top: 0; bottom: 0; left: 40%; width: 2px; background: rgba(255, 255, 255, .55); }
+.ct-mbar b { position: relative; display: block; text-align: center; line-height: 26px; font-size: 12.5px; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+.ct-mgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.ct-mgrid div { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid rgba(241, 199, 91, .35); border-radius: 10px; }
+.ct-mgrid span { font-size: 11px; color: #9fb0cc; } .ct-mgrid b { font-size: 20px; color: #fff; }
 </style>

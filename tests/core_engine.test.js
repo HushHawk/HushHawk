@@ -2129,4 +2129,23 @@ test('contacts: a company with two contacts, two phones and emails, several segm
     assert.match((await asJson(await json('POST', `/contacts/${thin.body.id}/request-info`, {}))).body.error, /3 times/);
     await json('PATCH', '/contacts/' + thin.body.id, { optedOut: true });
     assert.match((await asJson(await json('POST', `/contacts/${thin.body.id}/request-info`, {}))).body.error, /opted out/);
+    // deal potential is stored and checked; results this month count toward the 2-5 target and show in the month totals
+    assert.equal((await json('PATCH', '/contacts/' + a.body.id, { opportunity: 'Huge' })).status, 400);
+    assert.equal((await asJson(await json('PATCH', '/contacts/' + a.body.id, { opportunity: 'High' }))).body.opportunity, 'High');
+    assert.equal((await json('POST', `/contacts/${a.body.id}/activity`, { channel: 'Contract' })).status, 400, 'a contract names its deal');
+    for (const ch of ['Opportunity', 'Referral']) assert.equal((await json('POST', `/contacts/${a.body.id}/activity`, { channel: ch, note: ch })).status, 201);
+    assert.equal((await json('POST', `/contacts/${a.body.id}/activity`, { channel: 'Contract', deal: '9 Example Ct' })).status, 201);
+    const after = (await asJson(await json('GET', '/contacts'))).body;
+    assert.ok(after.month.opportunities >= 1 && after.month.referrals >= 1 && after.month.contracts >= 1 && after.month.dealsLinked >= 1, JSON.stringify(after.month));
+    assert.equal(after.contacts.find(c => c.id === a.body.id).dealsThisMonth, 1);
+    assert.deepEqual(after.month.target, { min: 2, max: 5 });
+
+    // the ask cadence is set by the first ask and bounded: a new contact asks for company contacts with a 1-ask limit
+    const solo = await asJson(await json('POST', '/contacts', { firstName: 'Sam', lastName: 'Chen', company: firm, type: 'Legal', phone: num(5), email: `sam-${tag}@example.test` }));
+    assert.equal(solo.body.infoCadence.fixed, false);
+    assert.match((await asJson(await json('POST', `/contacts/${solo.body.id}/request-info`, { ask: ['email'] }))).body.error, /already on file/);
+    await pool.query("UPDATE crm.seller_contacts SET info_ask_max = 1, info_ask_gap_days = 7 WHERE id = $1", [solo.body.id]);
+    await pool.query("INSERT INTO crm.contact_activity (contact_id, at, channel, direction, kind, outcome) VALUES ($1, now() - interval '30 days', 'Text', 'OUTBOUND', 'INFO_REQUEST', 'SENT')", [solo.body.id]);
+    assert.match((await asJson(await json('POST', `/contacts/${solo.body.id}/request-info`, { ask: ['company contacts'], maxAsks: 5 }))).body.error, /1 times/, 'a later ask cannot raise the limit');
+    await assert.rejects(pool.query('UPDATE crm.seller_contacts SET info_ask_max = 9 WHERE id = $1', [solo.body.id]), 'more than 5 asks is refused by the database');
 });

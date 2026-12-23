@@ -144,11 +144,13 @@
     </div></div></Teleport>
     <Teleport to="body"><div v-if="pop === 'map'" class="dm-pop-bg" @click.self="pop = ''"><div class="cx-panel dm-pop wide" role="dialog" aria-label="Mailing coverage map">
       <button class="cx-btn sm dm-pop-x" title="Close" @click="pop = ''"><HhIcon name="x" /></button>
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="map" /></span><div><h3>Geographic Heat Map – Mailing Coverage</h3><p>Statewide by county, and by property ZIP code</p></div></div>
-          <svg :viewBox="flView" class="dm-map dm-map-lg" role="img" aria-label="Map of letters by Florida county"><path v-for="c in mapCounties" :key="c.fips" :d="c.d" :style="{ fill: c.fill }"><title>{{ c.name }} County: {{ c.pieces }} letters, {{ c.responded }} responses</title></path></svg>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="map" /></span><div><h3>Geographic Heat Map – Mailing Coverage</h3><p>Statewide, county, city and ZIP code views</p></div>
+          <div class="cx-head-right dm-mapviews" role="tablist"><button v-for="t in [['state', 'Statewide'], ['county', 'County'], ['city', 'City'], ['zip', 'ZIP code']]" :key="t[0]" class="cx-btn sm" :class="{ gold: mapView === t[0] }" role="tab" :aria-selected="mapView === t[0]" @click="mapView = t[0]">{{ t[1] }}</button></div></div>
+          <svg v-if="mapView === 'state'" :viewBox="flView" class="dm-map dm-map-lg" role="img" aria-label="Map of letters by Florida county"><path v-for="c in mapCounties" :key="c.fips" :d="c.d" :style="{ fill: c.fill }"><title>{{ c.name }} County: {{ c.pieces }} letters, {{ c.responded }} responses</title></path></svg>
           <template v-if="coverage.zips.length"><div class="dm-legend"><span>Fewer</span><i></i><span>More letters</span></div>
-            <div class="dm-zips"><span v-for="z in coverage.zips.slice(0, 60)" :key="z.code" :style="{ background: heat(z.pieces, maxZip) }" :title="z.pieces + ' letters, ' + z.scanned + ' scanned, ' + z.responded + ' responded'"><b>{{ z.code }}</b>{{ z.pieces }}</span></div>
-            <ul class="dm-rows"><li v-for="c in coverage.counties" :key="c.code"><HhIcon name="mapPin" class="cx-gold" />{{ c.name || c.code }}<small>{{ c.mailed }} mailed · {{ c.responded }} responded</small><em>{{ c.pieces }}</em></li></ul></template>
+            <div v-if="mapView === 'city'" class="dm-zips dm-cities"><span v-for="z in (coverage.cities || [])" :key="z.code" :style="{ background: heat(z.pieces, maxCity) }" :title="z.pieces + ' letters, ' + z.scanned + ' scanned, ' + z.responded + ' responded'"><b>{{ z.code }}</b>{{ z.pieces }}</span><p v-if="!(coverage.cities || []).length" class="cx-muted">No city on the mailed properties yet.</p></div>
+            <div v-if="mapView === 'zip' || mapView === 'state'" class="dm-zips"><span v-for="z in coverage.zips.slice(0, 60)" :key="z.code" :style="{ background: heat(z.pieces, maxZip) }" :title="z.pieces + ' letters, ' + z.scanned + ' scanned, ' + z.responded + ' responded'"><b>{{ z.code }}</b>{{ z.pieces }}</span></div>
+            <ul v-if="mapView === 'county' || mapView === 'state'" class="dm-rows"><li v-for="c in coverage.counties" :key="c.code"><HhIcon name="mapPin" class="cx-gold" />{{ c.name || c.code }}<small>{{ c.mailed }} mailed · {{ c.responded }} responded</small><em>{{ c.pieces }}</em></li></ul></template>
           <p v-else class="cx-muted dm-note">The map fills in when the first mailing run is built.</p>
           <ul v-if="pillars.length" class="dm-rows dm-bysig"><li v-for="p in pillars" :key="p.pillar_code + p.touch"><HhIcon name="layers" class="cx-muted" />{{ p.pillarName }} <small>(letter {{ p.touch }})</small><em>{{ p.pieces }}</em></li></ul>
       
@@ -177,7 +179,7 @@ export default {
   name: 'DirectMailClientView',
   components: { InHouseMailing },
   emits: ['navigate'],
-  data: () => ({ flowOpen: false, sigBusy: '', status: null, runs: [], tracking: null, pillarStats: {}, auds: {}, touch: 1, runTab: 'active', leads: [], contracts: [], spend: null, flt: EMPTY(), lists: [], listId: '', audBusy: false, coverage: { counties: [], zips: [] }, follow: { assign: false, assignTo: '', tasks: false, leads: false }, followLoaded: false, team: [], notice: '', busy: false, pop: '' }),
+  data: () => ({ flowOpen: false, sigBusy: '', status: null, runs: [], tracking: null, pillarStats: {}, auds: {}, touch: 1, runTab: 'active', leads: [], contracts: [], spend: null, flt: EMPTY(), lists: [], listId: '', audBusy: false, coverage: { counties: [], zips: [], cities: [] }, mapView: 'state', follow: { assign: false, assignTo: '', tasks: false, leads: false }, followLoaded: false, team: [], notice: '', busy: false, pop: '' }),
   computed: {
     aud() { return this.auds[this.touch] || null; },
     sentFilters() { return JSON.parse(JSON.stringify(this.flt)); },
@@ -185,6 +187,7 @@ export default {
     choices() { return (this.aud && this.aud.choices) || { counties: [], propertyTypes: [], signals: [] }; },
     signalChoices() { const have = this.choices.signals, n = k => (have.find(x => x.key === k) || { count: 0 }).count; return [...MAIN, ...have.map(x => x.key).filter(k => !MAIN.includes(k))].map(key => ({ key, label: PILLARS[key] || key, count: n(key) })); },
     maxZip() { return Math.max(1, ...this.coverage.zips.map(z => z.pieces)); },
+    maxCity() { return Math.max(1, ...(this.coverage.cities || []).map(z => z.pieces)); },
     flView: () => FL_VIEWBOX,
     // Real county outlines (U.S. Census), shaded by how many letters went to each county.
     mapCounties() {
@@ -384,4 +387,5 @@ export default {
 .dm-right .dm-resp-panel .dm-note { font-size: 11px; line-height: 1.35; }
 .dm-right .dm-resp-panel .cx-table { display: block; overflow-x: auto; font-size: 11px; }
 .dm-ltools ~ .dm-h5 { margin: 10px 0 4px; }
+.dm-mapviews { display: flex; gap: 6px; } .dm-cities span b { white-space: nowrap; }
 </style>

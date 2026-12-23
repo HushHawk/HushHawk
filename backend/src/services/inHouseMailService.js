@@ -637,8 +637,8 @@ export async function coverage() {
                 count(*) FILTER (WHERE EXISTS (SELECT 1 FROM core.direct_mail_scans s WHERE s.piece_id = m.piece_id AND s.cta_converted))::int AS responded
            FROM core.direct_mail_pieces m LEFT JOIN core.properties p USING (property_id) LEFT JOIN ref.counties c ON c.county_code = m.county_code
           WHERE m.touch IS NOT NULL AND ${key} IS NOT NULL GROUP BY 1${extra ? ', 2' : ''} ORDER BY pieces DESC LIMIT 60`);
-    const [counties, zips] = await Promise.all([query('m.county_code', ', c.county_name AS name'), query('left(p.postal_code, 5)')]);
-    return { counties: counties.rows, zips: zips.rows };
+    const [counties, zips, cities] = await Promise.all([query('m.county_code', ', c.county_name AS name'), query('left(p.postal_code, 5)'), query("initcap(nullif(trim(p.city), ''))")]);
+    return { counties: counties.rows, zips: zips.rows, cities: cities.rows };
 }
 
 // ---------- saved target lists ----------
