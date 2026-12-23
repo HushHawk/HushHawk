@@ -3704,8 +3704,10 @@ const contactDto = (row, act = {}) => {
     };
 };
 // What a contact is still missing, so the team can ask for it.
-const contactMissing = c => [!c.firstName && !c.lastName && !c.name ? 'name' : null, !c.firstName ? 'first name' : null, !c.lastName ? 'last name' : null,
-    !c.phone ? 'phone' : null, !c.email ? 'email' : null, /agent|realtor|broker|lender|loan|legal|attorney|law|title|wholesal|contractor|vendor/i.test([c.type, ...(c.segments || [])].join(' ')) && !c.company ? 'business name' : null].filter(Boolean);
+// A full name like "John Smith" counts as first and last name even when the two fields were never filled in separately.
+const contactMissing = c => { const parts = String(c.name || '').trim().split(/\s+/).filter(Boolean); return [!c.firstName && !c.lastName && !parts.length ? 'name' : null,
+    !c.firstName && !parts.length ? 'first name' : null, !c.lastName && parts.length < 2 ? 'last name' : null,
+    !c.phone ? 'phone' : null, !c.email ? 'email' : null, /agent|realtor|broker|lender|loan|legal|attorney|law|title|wholesal|contractor|vendor/i.test([c.type, ...(c.segments || [])].join(' ')) && !c.company ? 'business name' : null].filter(Boolean); };
 
 // Last outreach and last reply for every contact: its own history plus the inbox threads that share one of its phones or emails.
 async function contactActivitySummary(ids = null) {
