@@ -609,7 +609,8 @@ export default {
 .cm-bar { align-items: center; gap: 8px; padding: 8px 12px; }
 .cm-bar label { flex-direction: row; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; white-space: nowrap; color: #e8eefa; }
 .cm-bar label .hh-icon { display: inline-block; color: var(--cx-gold); }
-.cm-bar { flex-wrap: nowrap; overflow-x: auto; } .cm-bar .cx-input { width: auto; max-width: 128px; padding: 5px 8px; font-size: 12.5px; }
+.cm-bar { flex-wrap: wrap; overflow: visible; row-gap: 6px; } .cm-bar > * { flex: 0 0 auto; } .cm-bar-sp { flex: 1 1 0 !important; }
+.cm-bar label > .cx-input { flex: 0 0 auto; width: 140px !important; min-width: 0; max-width: 140px; padding: 5px 8px; font-size: 12.5px; height: 32px; box-sizing: border-box; text-overflow: ellipsis; }
 .cm-actions { flex-wrap: nowrap; overflow-x: auto; } .cm-actions .cx-btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
 .cm-tl-tabs { flex-wrap: nowrap; overflow-x: auto; } .cm-tl-tabs button { white-space: nowrap; flex: 1 1 auto; padding: 6px 8px; font-size: 12px; }
 .cm-tl li small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

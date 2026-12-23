@@ -2034,3 +2034,42 @@ test('Zoho Calendar connects in the account\'s own region, reads events in 31-da
         delete process.env.ZOHO_CLIENT_ID; delete process.env.ZOHO_CLIENT_SECRET;
     }
 });
+
+test('each of the 15 signals can have its own Outreach 1-3 letter; a signal without one uses the general letter', async () => {
+    const Mail = await import('../backend/src/services/inHouseMailService.js');
+    const { PDFDocument } = await import('pdf-lib');
+    assert.equal(Mail.MAIL_SIGNALS.length, 15);
+    assert.ok(['DIV', 'REO', 'FC', 'ABS'].every(c => Mail.MAIL_SIGNALS.some(s => s.code === c)));
+    const page = async (w, h) => { const d = await PDFDocument.create(); d.addPage([w, h]).drawText('ART', { x: 20, y: h - 40 }); return Buffer.from(await d.save()); };
+    const art = { letter: await page(612, 792), env: await page(684, 297) };
+    const originalLoad = Mail.templateStore.load; Mail.templateStore.load = async key => (key.includes('env') ? art.env : art.letter);
+    try {
+        const tag = crypto.randomUUID().slice(0, 8);
+        const general = await Mail.registerTemplate({ touch: 2, kind: 'LETTER', objectKey: `mail-templates/${tag}-general.pdf`, filename: 'general.pdf', actor: 't' });
+        const fc = await Mail.registerTemplate({ touch: 2, kind: 'LETTER', pillar: 'fc', objectKey: `mail-templates/${tag}-fc.pdf`, filename: 'foreclosure T2.pdf', actor: 't' });
+        assert.equal(fc.pillar_code, 'FC');
+        await assert.rejects(Mail.registerTemplate({ touch: 2, kind: 'ENVELOPE', pillar: 'FC', objectKey: `mail-templates/${tag}-env.pdf`, filename: 'e.pdf', actor: 't' }), /Only a letter/);
+        await assert.rejects(Mail.registerTemplate({ touch: 2, kind: 'LETTER', pillar: 'NOPE', objectKey: `mail-templates/${tag}-x.pdf`, filename: 'x.pdf', actor: 't' }), /Unknown signal/);
+        // the signal letter does not replace the general one, and the general one does not replace the signal letter
+        const active = await Mail.activeTemplates(2);
+        assert.equal(active.letter.template_id, general.template_id);
+        assert.equal(active.signalLetters.FC.template_id, fc.template_id);
+
+        const status = (await asJson(await json('GET', '/direct-mail/inhouse/status'))).body;
+        assert.equal(status.signals.length, 15);
+        assert.equal(status.signals.find(s => s.code === 'FC').letters[1].filename, 'foreclosure T2.pdf');
+        assert.equal(status.touches.find(t => t.touch === 2).letter.filename, 'general.pdf');
+        const pv = await json('GET', '/direct-mail/inhouse/preview?touch=2&kind=LETTER&pillar=FC'); assert.equal(pv.status, 200, await pv.clone().text());
+
+        // printing: a foreclosure piece gets the foreclosure letter, a probate piece the general one
+        const signal = { bytes: art.letter, placement: {} }, plain = { bytes: await page(500, 700), placement: {} };
+        const piece = (pillar, letterTemplateId) => ({ pillar, pillarName: pillar, letterTemplateId, ownerName: 'O', mailing: { street: 'S', city: 'C', state: 'FL', zip: '32000', lines: ['S', 'C, FL 32000'] }, crownKey: 'K', mailpieceId: 'HH-1', token: 'T', touch: 2, trackingUrl: 'https://x/y' });
+        const pdf = await PDFDocument.load(await Mail.buildLettersPdf([piece('FC', fc.template_id), piece('PRB', null)], plain, null, { [fc.template_id]: signal }));
+        assert.deepEqual(pdf.getPages().map(p => Math.round(p.getWidth())), [612, 500]);
+        await assert.rejects(Mail.buildLettersPdf([piece('PRB', null)], null, null, {}), /no letter for PRB/);
+
+        assert.equal((await json('DELETE', '/direct-mail/inhouse/signal-letter/2/FC')).status, 200);
+        assert.equal((await Mail.activeTemplates(2)).signalLetters.FC, undefined);
+        assert.equal((await json('DELETE', '/direct-mail/inhouse/signal-letter/2/FC')).status, 404);
+    } finally { Mail.templateStore.load = originalLoad; }
+});

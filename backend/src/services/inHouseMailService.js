@@ -19,9 +19,17 @@ import { buildEnvelopeDesign, buildLetterDesign, normalizeIdentity, DESIGN_PLACE
 export const TOUCHES = { 1: 'First outreach', 2: 'Follow-up', 3: 'Final courtesy' };
 export const MAX_PIECES_PER_RUN = 1500;
 // The pillar that decides how a property is filed when it has more than one signal (most urgent first).
-const PILLAR_PRIORITY = ['FC', 'PFC', 'TAX', 'TCERT', 'TDEED', 'PRB', 'INH', 'CODE', 'ML', 'EVI', 'VAC', 'OOS', 'ABS'];
+const PILLAR_PRIORITY = ['FC', 'PFC', 'REO', 'TAX', 'TCERT', 'TDEED', 'PRB', 'INH', 'DIV', 'CODE', 'ML', 'EVI', 'VAC', 'OOS', 'ABS'];
 const PILLAR_LABELS = { FC: 'Foreclosure', PFC: 'Pre-Foreclosure', TAX: 'Tax Delinquency', TCERT: 'Tax Certificate', TDEED: 'Tax Deed', CODE: 'Code Violation', PRB: 'Probate / Estate',
-    INH: 'Inherited', VAC: 'Vacant Property', ML: 'Municipal Lien', EVI: 'Eviction', ABS: 'Absentee Owner', OOS: 'Out-of-State Owner' };
+    INH: 'Inherited', VAC: 'Vacant Property', ML: 'Municipal Lien', EVI: 'Eviction', ABS: 'Absentee Owner', OOS: 'Out-of-State Owner', DIV: 'Divorce', REO: 'Lender-Owned (REO)' };
+/** The 15 signals that mail goes out for. Each can have its own Outreach 1, 2 and 3 letter (45 in all). */
+export const MAIL_SIGNALS = PILLAR_PRIORITY.map(code => ({ code, name: PILLAR_LABELS[code] }));
+const signalCode = value => {
+    const code = String(value || '').trim().toUpperCase();
+    if (!code) return null;
+    if (!PILLAR_PRIORITY.includes(code)) throw new HttpError(400, 'Unknown signal for a letter.');
+    return code;
+};
 const IN = 72; // PDF points per inch
 const DEFAULT_ENVELOPE = { widthIn: 9.5, heightIn: 4.125 };
 const LETTER_PAGE = { widthIn: 8.5, heightIn: 11 };
@@ -211,8 +219,9 @@ export async function inspectTemplate(buf) {
     throw new HttpError(400, 'The file must be a PDF, PNG or JPG.');
 }
 
-export async function registerTemplate({ touch, kind, variant = 'A', objectKey, filename, size, actor }) {
-    touch = Number(touch); kind = String(kind || '').toUpperCase(); variant = String(variant || 'A').toUpperCase();
+export async function registerTemplate({ touch, kind, variant = 'A', pillar = null, objectKey, filename, size, actor }) {
+    touch = Number(touch); kind = String(kind || '').toUpperCase(); variant = String(variant || 'A').toUpperCase(); pillar = signalCode(pillar);
+    if (pillar && (kind !== 'LETTER' || variant !== 'A')) throw new HttpError(400, 'Only a letter can be set for a signal.');
     if (variant !== 'A' && !(variant === 'B' && kind === 'LETTER')) throw new HttpError(400, 'Only a letter can have a version B.');
     if (![1, 2, 3].includes(touch) || !['LETTER', 'ENVELOPE'].includes(kind)) throw new HttpError(400, 'Choose a touch (1-3) and letter or envelope.');
     if (!objectKey || !String(objectKey).startsWith('mail-templates/')) throw new HttpError(400, 'The file was not uploaded to the template area.');
@@ -220,20 +229,20 @@ export async function registerTemplate({ touch, kind, variant = 'A', objectKey, 
     try { buf = await templateStore.load(objectKey); } catch (error) { throw new HttpError(400, `The uploaded file could not be read: ${error.message}`); }
     const info = await inspectTemplate(buf).catch(error => { throw error instanceof HttpError ? error : new HttpError(400, `That PDF could not be opened (${error.message}). If it is password-protected, remove the password and upload it again.`); });
     return withTransaction(async client => {
-        // Version B starts with letter A's placement, so the only difference in the test is the letter itself.
-        const { rows: [a] } = variant === 'B' ? await client.query("SELECT placement FROM crm.mail_templates WHERE touch = $1 AND kind = 'LETTER' AND variant = 'A' AND active", [touch]) : { rows: [] };
+        // Version B and signal letters start with the general letter's placement, so the name and address print in the same place.
+        const { rows: [a] } = variant === 'B' || pillar ? await client.query("SELECT placement FROM crm.mail_templates WHERE touch = $1 AND kind = 'LETTER' AND variant = 'A' AND pillar_code IS NULL AND active", [touch]) : { rows: [] };
         const placement = a?.placement || {};
-        await client.query('UPDATE crm.mail_templates SET active = FALSE WHERE touch = $1 AND kind = $2 AND variant = $3 AND active', [touch, kind, variant]);
+        await client.query('UPDATE crm.mail_templates SET active = FALSE WHERE touch = $1 AND kind = $2 AND variant = $3 AND pillar_code IS NOT DISTINCT FROM $4 AND active', [touch, kind, variant, pillar]);
         const { rows: [row] } = await client.query(
-            `INSERT INTO crm.mail_templates (touch, kind, filename, content_type, object_key, size_bytes, pages, uploaded_by, variant, placement)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`, [touch, kind, String(filename || 'file').slice(0, 200), info.type, objectKey, Number(size) || buf.length, info.pages, actor || null, variant, JSON.stringify(placement)]);
-        await audit(client, { actor, action: 'MAIL_TEMPLATE_UPLOADED', entityType: 'MAIL_TEMPLATE', entityId: row.template_id, diff: { touch, kind, variant, filename: row.filename, pages: info.pages } });
+            `INSERT INTO crm.mail_templates (touch, kind, filename, content_type, object_key, size_bytes, pages, uploaded_by, variant, placement, pillar_code)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`, [touch, kind, String(filename || 'file').slice(0, 200), info.type, objectKey, Number(size) || buf.length, info.pages, actor || null, variant, JSON.stringify(placement), pillar]);
+        await audit(client, { actor, action: 'MAIL_TEMPLATE_UPLOADED', entityType: 'MAIL_TEMPLATE', entityId: row.template_id, diff: { touch, kind, variant, pillar, filename: row.filename, pages: info.pages } });
         return row;
     });
 }
 
 export async function listTemplates() {
-    const { rows } = await pool.query('SELECT template_id, touch, kind, variant, filename, content_type, pages, placement, uploaded_by, created_at FROM crm.mail_templates WHERE active ORDER BY touch, kind, variant');
+    const { rows } = await pool.query('SELECT template_id, touch, kind, variant, pillar_code, filename, content_type, pages, placement, uploaded_by, created_at FROM crm.mail_templates WHERE active ORDER BY touch, kind, variant, pillar_code NULLS FIRST');
     return rows;
 }
 
@@ -242,6 +251,16 @@ export async function removeLetterB(touch, actor) {
     const { rows: [row] } = await pool.query("UPDATE crm.mail_templates SET active = FALSE WHERE touch = $1 AND kind = 'LETTER' AND variant = 'B' AND active RETURNING template_id", [Number(touch) || 0]);
     if (!row) throw new HttpError(404, 'This letter has no version B.');
     await audit(pool, { actor, action: 'MAIL_LETTER_B_REMOVED', entityType: 'MAIL_TEMPLATE', entityId: row.template_id, diff: { touch: Number(touch) } });
+    return { ok: true };
+}
+
+/** Takes a signal's own letter off: that signal goes back to the general letter for this outreach. Runs already built keep theirs. */
+export async function removeSignalLetter(touch, pillar, actor) {
+    const code = signalCode(pillar);
+    if (!code) throw new HttpError(400, 'Choose a signal.');
+    const { rows: [row] } = await pool.query("UPDATE crm.mail_templates SET active = FALSE WHERE touch = $1 AND kind = 'LETTER' AND variant = 'A' AND pillar_code = $2 AND active RETURNING template_id", [Number(touch) || 0, code]);
+    if (!row) throw new HttpError(404, 'This signal has no letter of its own for that outreach.');
+    await audit(pool, { actor, action: 'MAIL_SIGNAL_LETTER_REMOVED', entityType: 'MAIL_TEMPLATE', entityId: row.template_id, diff: { touch: Number(touch), pillar: code } });
     return { ok: true };
 }
 
@@ -328,14 +347,18 @@ export async function buildEnvelopesPdf(pieces, envelope) {
 }
 
 /** `letterB` is only needed for an A/B run: each piece is printed on its own version of the letter. */
-export async function buildLettersPdf(pieces, letter, letterB = null) {
+export async function buildLettersPdf(pieces, letter, letterB = null, letters = {}) {
     const doc = await PDFDocument.create();
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const prepare = async source => { const info = await inspectTemplate(source.bytes); return { info, size: artSize(info, LETTER_PAGE), art: await embedArt(doc, source.bytes, info), placement: source.placement || {} }; };
-    const versions = { A: await prepare(letter), B: letterB ? await prepare(letterB) : null };
+    const versions = { A: letter ? await prepare(letter) : null, B: letterB ? await prepare(letterB) : null };
+    const own = {};
+    for (const [id, source] of Object.entries(letters || {})) own[id] = await prepare(source);
     for (const piece of pieces) {
-        const { info, size, art, placement } = (piece.variant === 'B' && versions.B) || versions.A;
+        const version = (piece.variant === 'B' && versions.B) || (piece.letterTemplateId && own[piece.letterTemplateId]) || versions.A;
+        if (!version) throw new HttpError(409, `There is no letter for ${piece.pillarName || 'this signal'}.`);
+        const { info, size, art, placement } = version;
         const fontPt = placement.fontPt || 11;
         for (let i = 0; i < info.pages; i++) {
             const page = doc.addPage([size.width, size.height]);
@@ -375,8 +398,8 @@ export function buildMailingListCsv(pieces) {
 }
 
 /** The whole package for one run: list + letters + envelopes, all in the same order. */
-export async function buildPackage({ run, pieces, letter, letterB = null, envelope }) {
-    const [lettersPdf, envelopesPdf] = await Promise.all([buildLettersPdf(pieces, letter, letterB), buildEnvelopesPdf(pieces, envelope)]);
+export async function buildPackage({ run, pieces, letter, letterB = null, letters = {}, envelope }) {
+    const [lettersPdf, envelopesPdf] = await Promise.all([buildLettersPdf(pieces, letter, letterB, letters), buildEnvelopesPdf(pieces, envelope)]);
     const folder = `${run.run_code}_T${run.touch}`;
     const readme = [
         `HushHawk mailing run ${run.run_code}`,
@@ -408,13 +431,14 @@ export function trackingOrigin() {
 
 export async function activeTemplates(touch) {
     const { rows } = await pool.query('SELECT * FROM crm.mail_templates WHERE touch = $1 AND active', [touch]);
-    return { letter: rows.find(r => r.kind === 'LETTER' && r.variant === 'A') || null, letterB: rows.find(r => r.kind === 'LETTER' && r.variant === 'B') || null, envelope: rows.find(r => r.kind === 'ENVELOPE') || null };
+    const signalLetters = Object.fromEntries(rows.filter(r => r.pillar_code).map(r => [r.pillar_code, r]));
+    return { signalLetters, letter: rows.find(r => r.kind === 'LETTER' && r.variant === 'A' && !r.pillar_code) || null, letterB: rows.find(r => r.kind === 'LETTER' && r.variant === 'B') || null, envelope: rows.find(r => r.kind === 'ENVELOPE') || null };
 }
 
 export async function createRun({ touch, pillars = [], gapDays = 14, includePossible = false, limit = MAX_PIECES_PER_RUN, propertyIds = null, label = '', filters = {}, abTest = false, actor }) {
     touch = Number(touch);
     const templates = await activeTemplates(touch);
-    if (!templates.letter || !templates.envelope) {
+    if ((!templates.letter && !Object.keys(templates.signalLetters).length) || !templates.envelope) {
         throw new HttpError(409, `Upload the ${TOUCHES[touch] || 'touch'} letter and its matching envelope first.`);
     }
     if (abTest && !templates.letterB) throw new HttpError(409, 'Upload version B of this letter before starting an A/B test.');
@@ -425,6 +449,9 @@ export async function createRun({ touch, pillars = [], gapDays = 14, includePoss
     chosen = chosen.slice(0, cap);
     if (abTest && chosen.length === 1) throw new HttpError(409, 'An A/B test needs at least two pieces.');
     if (!chosen.length) throw new HttpError(409, 'Nobody is eligible for this touch right now.');
+    const letterFor = pillar => templates.signalLetters[pillar] || templates.letter;
+    const missing = [...new Set(chosen.filter(p => !letterFor(p.pillar)).map(p => p.pillarName))];
+    if (missing.length) throw new HttpError(409, `Upload the ${TOUCHES[touch]} letter for ${missing.join(', ')} (or a general letter) first.`);
 
     const origin = trackingOrigin();
     return withTransaction(async client => {
@@ -433,7 +460,7 @@ export async function createRun({ touch, pillars = [], gapDays = 14, includePoss
         await client.query(
             `INSERT INTO crm.mail_runs (run_id, run_code, touch, label, letter_template_id, envelope_template_id, piece_count, options, created_by, letter_b_template_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-            [runId, runCode, touch, String(label || '').slice(0, 120) || null, templates.letter.template_id, templates.envelope.template_id, chosen.length,
+            [runId, runCode, touch, String(label || '').slice(0, 120) || null, templates.letter?.template_id || null, templates.envelope.template_id, chosen.length,
                 JSON.stringify({ pillars, gapDays, includePossible, filters: audience.filters, abTest: Boolean(abTest) }), actor || null, abTest ? templates.letterB.template_id : null]);
         for (const [index, piece] of chosen.entries()) {
             const { rows: [{ n }] } = await client.query("SELECT nextval('crm.mail_piece_seq') AS n");
@@ -448,11 +475,12 @@ export async function createRun({ touch, pillars = [], gapDays = 14, includePoss
             }
             await client.query(
                 `INSERT INTO core.direct_mail_pieces (piece_id, batch_code, crown_key, county_code, pillar_code, property_id, address, owner_name, qr_tracking_url, status,
-                                                      run_id, touch, mailpiece_id, token, mailing_address, parcel, variant)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'PRINTED', $10, $11, $12, $13, $14, $15, $16)`,
+                                                      run_id, touch, mailpiece_id, token, mailing_address, parcel, variant, letter_template_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'PRINTED', $10, $11, $12, $13, $14, $15, $16, $17)`,
                 [pieceId, runCode, piece.crownKey, piece.countyCode, piece.pillar, piece.propertyId, piece.propertyAddress || 'Address unavailable', piece.ownerName, trackingUrl,
                     runId, touch, mailpieceId, token, piece.mailing.lines.join(', '), piece.parcel,
-                    abTest ? (index % 2 ? 'B' : 'A') : null]); // sorted by signal, so every signal is split evenly
+                    // A/B splits only pieces on the general letter; sorted by signal, so every signal is split evenly
+                    abTest && !templates.signalLetters[piece.pillar] ? (index % 2 ? 'B' : 'A') : null, letterFor(piece.pillar).template_id]);
         }
         await audit(client, { actor, action: 'MAIL_RUN_CREATED', entityType: 'MAIL_RUN', entityId: runId, diff: { runCode, touch, pieces: chosen.length, pillars, gapDays, abTest: Boolean(abTest) } });
         return { runId, runCode, touch, pieceCount: chosen.length };
@@ -462,24 +490,27 @@ export async function createRun({ touch, pillars = [], gapDays = 14, includePoss
 /** Pieces of a run as the producers need them, in packing order. */
 export async function loadRunPieces(runId) {
     const { rows } = await pool.query(
-        `SELECT m.piece_id, m.mailpiece_id, m.token, m.touch, m.crown_key, m.county_code, m.pillar_code, m.parcel, m.owner_name, m.mailing_address, m.address, m.qr_tracking_url, m.variant
+        `SELECT m.piece_id, m.mailpiece_id, m.token, m.touch, m.crown_key, m.county_code, m.pillar_code, m.parcel, m.owner_name, m.mailing_address, m.address, m.qr_tracking_url, m.variant, m.letter_template_id
          FROM core.direct_mail_pieces m WHERE m.run_id = $1`, [runId]);
     const order = code => { const i = PILLAR_PRIORITY.indexOf(code); return i < 0 ? 99 : i; };
     return rows.map(r => {
         const mailing = parseMailingAddress(r.mailing_address) || { street: r.mailing_address, city: '', state: '', zip: '', lines: [r.mailing_address] };
         return { pieceId: r.piece_id, mailpieceId: r.mailpiece_id, token: r.token, touch: r.touch, crownKey: r.crown_key, countyCode: r.county_code, pillar: r.pillar_code, pillarName: pillarLabel(r.pillar_code),
-            parcel: r.parcel, ownerName: r.owner_name, mailing, propertyAddress: r.address, trackingUrl: r.qr_tracking_url, variant: r.variant };
+            parcel: r.parcel, ownerName: r.owner_name, mailing, propertyAddress: r.address, trackingUrl: r.qr_tracking_url, variant: r.variant, letterTemplateId: r.letter_template_id };
     }).sort((a, b) => order(a.pillar) - order(b.pillar) || a.crownKey.localeCompare(b.crownKey) || a.mailpieceId.localeCompare(b.mailpieceId));
 }
 
-export async function loadRunTemplates(run) {
-    const { rows } = await pool.query('SELECT * FROM crm.mail_templates WHERE template_id = ANY($1::uuid[])', [[run.letter_template_id, run.envelope_template_id, run.letter_b_template_id].filter(Boolean)]);
+export async function loadRunTemplates(run, pieces = []) {
+    const own = [...new Set(pieces.map(p => p.letterTemplateId).filter(id => id && id !== run.letter_template_id))];
+    const { rows } = await pool.query('SELECT * FROM crm.mail_templates WHERE template_id = ANY($1::uuid[])', [[run.letter_template_id, run.envelope_template_id, run.letter_b_template_id, ...own].filter(Boolean)]);
     const letterRow = rows.find(r => r.template_id === run.letter_template_id), envelopeRow = rows.find(r => r.template_id === run.envelope_template_id);
-    if (!letterRow || !envelopeRow) throw new HttpError(409, 'The templates for this run are missing.');
+    if ((run.letter_template_id && !letterRow) || !envelopeRow || own.some(id => !rows.find(r => r.template_id === id))) throw new HttpError(409, 'The templates for this run are missing.');
     const bRow = run.letter_b_template_id ? rows.find(r => r.template_id === run.letter_b_template_id) : null;
     if (run.letter_b_template_id && !bRow) throw new HttpError(409, 'Version B of the letter for this run is missing.');
-    const [letterBytes, envelopeBytes, bBytes] = await Promise.all([templateStore.load(letterRow.object_key), templateStore.load(envelopeRow.object_key), bRow ? templateStore.load(bRow.object_key) : null]);
-    return { letter: { bytes: letterBytes, placement: letterRow.placement }, letterB: bRow ? { bytes: bBytes, placement: bRow.placement } : null, envelope: { bytes: envelopeBytes, placement: envelopeRow.placement } };
+    const [letterBytes, envelopeBytes, bBytes] = await Promise.all([letterRow ? templateStore.load(letterRow.object_key) : null, templateStore.load(envelopeRow.object_key), bRow ? templateStore.load(bRow.object_key) : null]);
+    const letters = {};
+    for (const id of own) { const row = rows.find(r => r.template_id === id); letters[id] = { bytes: await templateStore.load(row.object_key), placement: row.placement }; }
+    return { letters, letter: letterRow ? { bytes: letterBytes, placement: letterRow.placement } : null, letterB: bRow ? { bytes: bBytes, placement: bRow.placement } : null, envelope: { bytes: envelopeBytes, placement: envelopeRow.placement } };
 }
 
 export async function markMailed(runId, actor) {
@@ -539,12 +570,13 @@ export async function trackingSummary() {
 }
 
 /** One sample page so the placement can be checked before a real run. Uses the first eligible owner, or clearly marked placeholder text. */
-export async function buildPreview({ touch, kind, variant = 'A' }) {
+export async function buildPreview({ touch, kind, variant = 'A', pillar = null }) {
     const templates = await activeTemplates(Number(touch));
-    const row = kind === 'ENVELOPE' ? templates.envelope : variant === 'B' ? templates.letterB : templates.letter;
+    const code = signalCode(pillar);
+    const row = kind === 'ENVELOPE' ? templates.envelope : code ? templates.signalLetters[code] : variant === 'B' ? templates.letterB : templates.letter;
     if (!row) throw new HttpError(404, 'Upload that template first.');
     const bytes = await templateStore.load(row.object_key);
-    const audience = await buildAudience({ touch }).catch(() => null);
+    const audience = await buildAudience({ touch, pillars: code ? [code] : [] }).catch(() => null);
     const first = audience?.eligible?.[0];
     const sample = first
         ? { ...first, mailpieceId: 'PREVIEW', token: `T${touch}-PREV`, touch: Number(touch), trackingUrl: `${trackingOrigin()}/api/v1/track/qr/${encodeURIComponent(first.crownKey)}` }

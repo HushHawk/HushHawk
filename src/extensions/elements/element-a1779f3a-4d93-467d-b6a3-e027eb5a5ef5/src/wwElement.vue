@@ -50,6 +50,7 @@
         <span class="clock-label">ET (Jacksonville):</span>
         <strong class="font-mono">{{ currentTime }}</strong>
       </div>
+      <span id="hh-live-slot" class="hh-live-slot"></span>
 
       <a href="/properties" class="btn-topbar-properties" @click="guard" title="Manage Properties &amp; Field Photos">
         <span class="icon" v-html="icons.house"></span>
