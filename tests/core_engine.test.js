@@ -2249,8 +2249,8 @@ test('Webex: a meeting saved with Webex gets a Webex link from the connected Web
         assert.equal(made.body.meetingUrl, 'https://elite.webex.com/meet/j.php?MTID=abc');
         assert.equal(made.body.webexMeetingId, 'wx-1');
         assert.equal(sent.auth, 'Bearer wx-token');
-        // 2:30 PM New York in January is 19:30 UTC; 45 minutes long
-        assert.deepEqual([sent.body.start, sent.body.end], ['2027-01-15T19:30:00.000Z', '2027-01-15T20:15:00.000Z']);
+        // Webex takes New York wall-clock time next to the timezone (a UTC time is refused); 45 minutes long
+        assert.deepEqual([sent.body.start, sent.body.end, sent.body.timezone], ['2027-01-15 14:30:00', '2027-01-15 15:15:00', 'America/New_York']);
     } finally { CalendarSync.accessToken = real.token; globalThis.fetch = real.fetch; }
     // Webex is a meeting service: it never lists calendar events or takes pushed appointments
     assert.deepEqual(await CalendarSync.events('webex', {}), []);

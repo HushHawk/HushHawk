@@ -507,9 +507,10 @@ export const CalendarSync = {
         const token = await CalendarSync.accessToken('webex');
         const tz = timeZone || env('OUTREACH_TIMEZONE') || 'America/New_York';
         const minutes = Math.min(Math.max(Number(durationMinutes) || 60, 10), 600);
+        // Webex wants the wall-clock time in the meeting's timezone ("2027-01-15 14:30:00") next to that timezone; a UTC time is refused.
         const start = date ? zonedToUtc(toLocalIso(date, time), tz) : new Date(Date.now() + 2 * 60000);
         const end = new Date(start.getTime() + minutes * 60000);
-        const body = { title: String(title || 'Meeting').slice(0, 128), agenda: [notes, 'Scheduled from HushHawk'].filter(Boolean).join('\n').slice(0, 1300), start: start.toISOString(), end: end.toISOString(), timezone: tz };
+        const body = { title: String(title || 'Meeting').slice(0, 128), agenda: [notes, 'Scheduled from HushHawk'].filter(Boolean).join('\n').slice(0, 1300), start: wallClock(start, tz), end: wallClock(end, tz), timezone: tz };
         const b = await readJson(await fetch('https://webexapis.com/v1/meetings', {
             method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) }), 'Webex');
         if (!b?.webLink) throw new HttpError(502, 'Webex saved the meeting but did not return a join link.');
@@ -563,6 +564,11 @@ export function parseZohoTime(s) {
     return new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${off}`).toISOString();
 }
 /** "2026-12-10T14:30:00" read as wall-clock time in timeZone -> the real moment (Date). */
+/** A moment as wall-clock time in a timezone: "2027-01-15 14:30:00". */
+export function wallClock(d, timeZone) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(d)).map(x => [x.type, x.value]));
+    return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
+}
 export function zonedToUtc(localIso, timeZone) {
     const guess = new Date(localIso + 'Z');
     const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(guess).map(x => [x.type, x.value]));
