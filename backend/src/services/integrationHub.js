@@ -310,6 +310,14 @@ const CAL = {
         scope: 'ZohoCalendar.calendar.READ,ZohoCalendar.event.ALL',
         extra: { access_type: 'offline', prompt: 'consent' },
         id: () => env('ZOHO_CLIENT_ID'), secret: () => env('ZOHO_CLIENT_SECRET')
+    },
+    // Webex is a meeting service, not a calendar: the connection is used only to create Webex meetings.
+    webex: {
+        label: 'Webex', vars: ['WEBEX_CLIENT_ID', 'WEBEX_CLIENT_SECRET'], video: true,
+        authUrl: 'https://webexapis.com/v1/authorize', tokenUrl: 'https://webexapis.com/v1/access_token',
+        scope: 'spark:people_read meeting:schedules_read meeting:schedules_write',
+        extra: {},
+        id: () => env('WEBEX_CLIENT_ID'), secret: () => env('WEBEX_CLIENT_SECRET')
     }
 };
 
@@ -432,12 +440,17 @@ export const CalendarSync = {
             const b = await readJson(await fetch('https://www.googleapis.com/calendar/v3/calendars/primary', { headers: { Authorization: `Bearer ${token}` } }), 'Google Calendar');
             return b?.id || null;
         }
+        if (p === 'webex') {
+            const b = await readJson(await fetch('https://webexapis.com/v1/people/me', { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000) }), 'Webex');
+            return (b?.emails || [])[0] || b?.displayName || null;
+        }
         const b = await readJson(await fetch('https://graph.microsoft.com/v1.0/me', { headers: { Authorization: `Bearer ${token}` } }), 'Microsoft 365');
         return b?.mail || b?.userPrincipalName || null;
     },
 
     /** Events between two ISO dates, shaped like the HushHawk calendar. */
     async events(p, { from, to }) {
+        if (CAL[p]?.video) return [];
         if (p === 'zoho') return CalendarSync.zohoEvents(new Date(from || Date.now() - 7 * 864e5), new Date(to || Date.now() + 60 * 864e5));
         const token = await CalendarSync.accessToken(p);
         const start = new Date(from || Date.now() - 7 * 864e5).toISOString();
@@ -489,8 +502,23 @@ export const CalendarSync = {
         return { joinUrl, externalId: b.id, calendarLink: b.htmlLink || null };
     },
 
+    /** Schedules a Webex meeting on the connected Webex account and returns its join link. With no date it starts in two minutes. */
+    async createWebex({ title, date, time, durationMinutes = 60, notes = '', timeZone } = {}) {
+        const token = await CalendarSync.accessToken('webex');
+        const tz = timeZone || env('OUTREACH_TIMEZONE') || 'America/New_York';
+        const minutes = Math.min(Math.max(Number(durationMinutes) || 60, 10), 600);
+        const start = date ? zonedToUtc(toLocalIso(date, time), tz) : new Date(Date.now() + 2 * 60000);
+        const end = new Date(start.getTime() + minutes * 60000);
+        const body = { title: String(title || 'Meeting').slice(0, 128), agenda: [notes, 'Scheduled from HushHawk'].filter(Boolean).join('\n').slice(0, 1300), start: start.toISOString(), end: end.toISOString(), timezone: tz };
+        const b = await readJson(await fetch('https://webexapis.com/v1/meetings', {
+            method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) }), 'Webex');
+        if (!b?.webLink) throw new HttpError(502, 'Webex saved the meeting but did not return a join link.');
+        return { joinUrl: b.webLink, externalId: b.id || null, meetingNumber: b.meetingNumber || null };
+    },
+
     /** Pushes a HushHawk appointment ({title,date,time,address,notes}) to the connected calendar. */
     async push(p, ev, timeZone) {
+        if (CAL[p]?.video) throw new HttpError(400, `${CAL[p].label} makes meetings; it has no calendar to add events to.`);
         if (p === 'zoho') {
             const tz = timeZone || env('OUTREACH_TIMEZONE') || 'America/New_York';
             const desc = [ev.notes, ev.contactName && `Contact: ${ev.contactName}`, ev.phone && `Phone: ${ev.phone}`, 'Added from HushHawk'].filter(Boolean).join('\n');

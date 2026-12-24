@@ -126,7 +126,7 @@
         <p v-if="znote" class="vm-note">{{ znote }}</p>
       </div>
     </div>
-    <EventForm v-if="form" meeting :event="form.event" :booked="events" :zoom="zoomOn" :meet="meetOn" @close="form = null" @saved="onSaved" />
+    <EventForm v-if="form" meeting :event="form.event" :booked="events" :zoom="zoomOn" :meet="meetOn" :webex="Boolean(webex.connected)" @close="form = null" @saved="onSaved" />
     <div v-if="transcript" class="vm-modal" @click.self="transcript = null">
       <div class="cx-panel vm-form wide"><div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>{{ transcript.topic }}</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="transcript = null"><HhIcon name="x" /></button></div></div><pre class="vm-transcript">{{ transcript.text }}</pre></div>
     </div>
@@ -146,7 +146,7 @@ export default {
   data() {
     return {
       loaded: false, events: [], selected: null, dev: { cam: 'Not checked', mic: 'Not checked' }, tab: 'Upcoming Meetings', htab: 'All Meetings',
-      caps: {}, meetOn: false, recs: [], recsLoaded: false, form: null, note: '', zbusy: false, znote: '', transcript: null, summary: null, actions: [],
+      caps: {}, meetOn: false, webex: {}, recs: [], recsLoaded: false, form: null, note: '', zbusy: false, znote: '', transcript: null, summary: null, actions: [],
       tabs: ['Upcoming Meetings', 'Meeting History', 'Recordings & Notes', 'Settings'],
       platforms: [
         { name: 'Zoom', icon: 'video', primary: true, badge: 'Primary', badgeClass: 'gold', note: 'Opens zoom.us. Sign in with the team Gmail (Sign in with Google).', url: 'https://zoom.us/start' },
@@ -181,6 +181,9 @@ export default {
     rangeLabel() { const s = this.startOfToday, e = new Date(s.getTime() + 6 * 86400000); const f = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); return `${f(s)} – ${f(e)}, ${e.getFullYear()}`; }
   },
   async mounted() {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('synced') === 'webex') this.note = 'Webex is connected. Choose Webex as the meeting app when you schedule a meeting.';
+    else if (q.get('sync_error')) this.note = 'Webex did not connect: ' + q.get('sync_error');
     this.loadCaps();
     try { const r = await fetch('/api/v1/calendar'); if (r.ok) this.events = (await r.json()).events || []; } catch (e) { /* empty state */ }
     this.loaded = true;
@@ -206,14 +209,25 @@ export default {
       this.open(`https://meet.jit.si/EliteHomesUSA-${id}`);
     },
     joinByLink() { const url = window.prompt('Paste the meeting link (Zoom, Google Meet, Teams, Webex, Jitsi…):'); if (url && /^https:\/\//i.test(url.trim())) this.open(url.trim()); },
-    pick(p) { if (p.name === 'Zoom' && this.zoomOn) this.zoomNow(); else if (p.jitsi) this.startNow(); else if (p.url) this.open(p.url); },
+    pick(p) { if (p.name === 'Cisco Webex' && this.webex.configured && !this.webex.connected) this.connectWebex(); else if (p.name === 'Zoom' && this.zoomOn) this.zoomNow(); else if (p.jitsi) this.startNow(); else if (p.url) this.open(p.url); },
+    async connectWebex() {
+      try { const j = await this.api('/api/v1/calendar-sync/webex/connect-url'); if (j.url) window.location.href = j.url; }
+      catch (e) { this.note = 'Webex: ' + e.message; }
+    },
     fmtDay(v) { const d = new Date(v); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); },
     async api(url, opts) { const r = await fetch(url, opts); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; },
     async loadCaps() {
       this.caps = await loadCaps();
       const z = this.platforms.find(p => p.name === 'Zoom');
       // Google Meet links are made through the Google Calendar connection (Calendar page, Connect Google).
-      try { const g = ((await this.api('/api/v1/calendar-sync/status')).providers || {}).google || {}; this.meetOn = Boolean(g.connected); } catch (e) { this.meetOn = false; }
+      let st = {};
+      try { st = (await this.api('/api/v1/calendar-sync/status')).providers || {}; } catch (e) { st = {}; }
+      this.meetOn = Boolean((st.google || {}).connected);
+      // Webex meetings are made through the Webex connection (an administrator connects it once from the Webex tile).
+      this.webex = st.webex || {};
+      const wx = this.platforms.find(p => p.name === 'Cisco Webex');
+      if (this.webex.connected) { wx.badge = 'Connected'; wx.badgeClass = 'green'; wx.note = 'Meetings you schedule here can get a Webex link' + (this.webex.account ? ' from ' + this.webex.account : ''); }
+      else if (this.webex.configured) { wx.badge = 'Connect'; wx.badgeClass = ''; wx.note = 'Click to connect the team Webex account (administrator), so scheduled meetings get a Webex link'; }
       const gm = this.platforms.find(p => p.name === 'Google Meet');
       if (this.meetOn) { gm.badge = 'Connected'; gm.note = 'Meetings you schedule here get a Google Meet link from the team Google Calendar'; }
       else { gm.badge = 'Team Gmail'; gm.note = 'Opens Google Meet. Connect Google Calendar on the Calendar page so scheduled meetings get a Meet link automatically'; }

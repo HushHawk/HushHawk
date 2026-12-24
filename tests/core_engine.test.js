@@ -2230,3 +2230,33 @@ test('Google Meet: a meeting saved with Google Meet gets a Meet link from the co
     assert.ok(off.status >= 400, JSON.stringify(off.body));
     assert.match(off.body.error, /Google Calendar/);
 });
+
+test('Webex: a meeting saved with Webex gets a Webex link from the connected Webex account', async () => {
+    const { CalendarSync } = await import('../backend/src/services/integrationHub.js');
+    const real = { token: CalendarSync.accessToken, fetch: globalThis.fetch };
+    let sent = null;
+    CalendarSync.accessToken = async p => (p === 'webex' ? 'wx-token' : real.token(p));
+    globalThis.fetch = async (url, init) => {
+        if (String(url) === 'https://webexapis.com/v1/meetings') {
+            sent = { body: JSON.parse(init.body), auth: new Headers(init.headers).get('authorization') };
+            return new Response(JSON.stringify({ id: 'wx-1', meetingNumber: '2551234567', webLink: 'https://elite.webex.com/meet/j.php?MTID=abc' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return real.fetch(url, init);
+    };
+    try {
+        const made = await asJson(await json('POST', '/calendar', { title: `Webex ${run}`, date: '2027-01-15', time: '2:30 PM', type: 'Video Meeting', meetingApp: 'webex', durationMinutes: 45 }));
+        assert.equal(made.status, 201, JSON.stringify(made.body));
+        assert.equal(made.body.meetingUrl, 'https://elite.webex.com/meet/j.php?MTID=abc');
+        assert.equal(made.body.webexMeetingId, 'wx-1');
+        assert.equal(sent.auth, 'Bearer wx-token');
+        // 2:30 PM New York in January is 19:30 UTC; 45 minutes long
+        assert.deepEqual([sent.body.start, sent.body.end], ['2027-01-15T19:30:00.000Z', '2027-01-15T20:15:00.000Z']);
+    } finally { CalendarSync.accessToken = real.token; globalThis.fetch = real.fetch; }
+    // Webex is a meeting service: it never lists calendar events or takes pushed appointments
+    assert.deepEqual(await CalendarSync.events('webex', {}), []);
+    await assert.rejects(() => CalendarSync.push('webex', { title: 'x', date: '2027-01-15' }), /makes meetings/);
+    // without a Webex connection the save is refused with a clear message
+    const off = await asJson(await json('POST', '/calendar', { title: `Webex off ${run}`, date: '2027-01-15', time: '3 PM', meetingApp: 'webex' }));
+    assert.ok(off.status >= 400, JSON.stringify(off.body));
+    assert.match(off.body.error, /Webex/);
+});
