@@ -67,7 +67,7 @@
             <header><b>{{ d.wd }}</b><small>{{ d.label }}</small></header>
             <div class="allday"><button v-for="e in d.allDay" :key="e.id" class="cal-ev wrap" :class="e.kind" :title="e.title" @click="sel = e"><span><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</span></button></div>
             <div class="cal-slots"><i v-for="h in hours" :key="h"></i>
-              <button v-for="e in d.timed" :key="e.id" class="cal-ev abs" :class="[e.kind, { on: sel && sel.id === e.id }]" :style="{ top: (e.min - hours[0] * 60) * px + 'px', height: Math.max(28, e.dur * px - 2) + 'px' }" :title="e.title + ' · ' + e.time" @click="sel = e"><b><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</b><small>{{ e.time }}</small></button></div>
+              <button v-for="e in d.timed" :key="e.id" class="cal-ev abs" :class="[e.kind, { on: sel && sel.id === e.id }]" :style="{ top: (e.min - hours[0] * 60) * px + 'px', minHeight: Math.max(28, e.dur * px - 2) + 'px' }" :title="e.title + ' · ' + e.time" @click="sel = e"><b><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</b><small>{{ e.time }}</small></button></div>
           </div>
         </div>
         <div v-else-if="mode === 'month'" class="cal-month">
@@ -368,4 +368,8 @@ export default {
 .cal-link-form { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(220px, 3fr) auto; gap: 8px; align-items: end; } .cal-link-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #cbd5e1; min-width: 0; }
 .cal-link-help { font-size: 12.5px; color: #cbd5e1; } .cal-link-help summary { cursor: pointer; color: #e9c46a; } .cal-link-help ul { margin: 6px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; } .cal-link-help p { margin: 4px 0 0; font-size: 12px; }
 @media (max-width: 760px) { .cal-link-form { grid-template-columns: 1fr; } }
+
+/* Event text is never cut off: a timed card grows to fit its whole title and time, and month cells wrap instead of trimming. */
+.cal-ev.abs { white-space: normal; overflow: visible; height: auto; z-index: 1; overflow-wrap: anywhere; } .cal-ev.abs b { overflow: visible; } .cal-ev.abs:hover, .cal-ev.abs.on { z-index: 3; box-shadow: 0 4px 12px rgba(12, 26, 51, .18); }
+.cal-mday .cal-ev { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: anywhere; line-height: 1.25; }
 </style>
