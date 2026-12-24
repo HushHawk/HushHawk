@@ -1831,7 +1831,7 @@ test('appointments: nothing is sent unless sending is on, times are Eastern, and
     assert.equal((await json('POST', '/calendar', { title: 'x', date, time, sendChannels: ['email'] })).status, 400, 'no address to send to');
     // No provider in tests: the failure is kept on the event, not hidden.
     const sent = await asJson(await json('POST', '/calendar', { title: `Loud ${run}`, date, time, contactEmail: 'ann@example.test', sendChannels: ['email'], type: 'Video Meeting', meetingApp: 'jitsi', rep: 'Test Admin', reminders: [60, 15], clientReminders: true }));
-    assert.equal(sent.body.sends[0].status, 'FAILED'); assert.match(sent.body.meetingUrl, /^https:\/\/meet\.jit\.si\/HushHawk-[0-9a-f]{12}$/);
+    assert.equal(sent.body.sends[0].status, 'FAILED'); assert.match(sent.body.meetingUrl, /^https:\/\/meet\.jit\.si\/EliteHomesUSA-[0-9a-f]{12}$/);
     assert.equal((await fetch(`${base}/track/invite/${sent.body.inviteToken}`, { headers: { authorization: '' } })).status, 200);
 
     db.data.crm.calendar_events.find(e => e.id === sent.body.id).reminders_set_at = new Date(Date.now() - 2 * 86400000).toISOString();
