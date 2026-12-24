@@ -1,6 +1,8 @@
 <template>
   <span class="pv-logo" :style="{ width: size + 'px', height: size + 'px' }" :title="label" role="img" :aria-label="label">
     <img v-if="key === 'hushhawk'" src="/images/brand/hushhawk-mark.png" alt="" />
+    <!-- Elite Homes USA's own room: a gold monogram until the company logo file is added -->
+    <svg v-else-if="key === 'elite'" viewBox="0 0 48 48" :width="size" :height="size" aria-hidden="true"><rect width="48" height="48" rx="11" fill="#101b30" stroke="#f1c75b" stroke-width="2" /><text x="24" y="31" text-anchor="middle" font-family="Georgia, serif" font-size="20" font-weight="700" fill="#f1c75b">EH</text></svg>
     <!-- The companies' own logo files, taken from their websites, in public/icons/meeting. -->
     <img v-else-if="file" :src="'/icons/meeting/' + file" :class="['pv-official', 'pv-' + key]" alt="" />
     <svg v-else viewBox="0 0 48 48" :width="size" :height="size" aria-hidden="true">
@@ -16,6 +18,7 @@ const FILES = { zoom: 'zoom.png', meet: 'meet.png', goto: 'goto.png', teams: 'te
 export function providerKey(name) {
   const n = String(name || '').toLowerCase();
   if (/hushhawk/.test(n)) return 'hushhawk';
+  if (/^elite/.test(n)) return 'elite';
   if (/zoom/.test(n)) return 'zoom';
   if (/meet\.google|google meet/.test(n)) return 'meet';
   if (/goto/.test(n)) return 'goto';

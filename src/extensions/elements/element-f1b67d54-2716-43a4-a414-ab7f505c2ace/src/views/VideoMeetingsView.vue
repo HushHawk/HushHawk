@@ -149,15 +149,15 @@ export default {
       caps: {}, recs: [], recsLoaded: false, form: null, note: '', zbusy: false, znote: '', transcript: null, summary: null, actions: [],
       tabs: ['Upcoming Meetings', 'Meeting History', 'Recordings & Notes', 'Settings'],
       platforms: [
-        { name: 'Zoom', icon: 'video', primary: true, badge: 'Primary', badgeClass: 'gold', note: 'Opens zoom.us', url: 'https://zoom.us/start' },
-        { name: 'Google Meet', icon: 'video', note: 'Opens Google Meet', url: 'https://meet.google.com/new' },
-        { name: 'GoTo Meeting', icon: 'globe', note: 'Opens GoTo Meeting', url: 'https://meet.goto.com/' },
-        { name: 'Microsoft Teams', icon: 'users', note: 'Opens Microsoft Teams', url: 'https://teams.microsoft.com/' },
-        { name: 'Cisco Webex', icon: 'signal', note: 'Opens Webex', url: 'https://web.webex.com/' },
-        { name: 'RingCentral®', icon: 'phone', note: 'Opens RingCentral', url: 'https://v.ringcentral.com/' },
-        { name: 'Slack Huddles', icon: 'message', note: 'Opens Slack', url: 'https://app.slack.com/' },
+        { name: 'Zoom', icon: 'video', primary: true, badge: 'Primary', badgeClass: 'gold', note: 'Opens zoom.us. Sign in with the team Gmail (Sign in with Google).', url: 'https://zoom.us/start' },
+        { name: 'Google Meet', icon: 'video', badge: 'Team Gmail', badgeClass: 'green', note: 'Opens Google Meet on the team Gmail account', url: 'https://meet.google.com/new' },
+        { name: 'GoTo Meeting', icon: 'globe', badge: 'Pricing pending', badgeClass: 'gray', note: 'Paid service: GoTo sales is sending pricing', url: 'https://meet.goto.com/' },
+        { name: 'Microsoft Teams', icon: 'users', note: 'Opens Teams. Sign in with the team Gmail; Microsoft emails a sign-in code to it', url: 'https://teams.microsoft.com/' },
+        { name: 'Cisco Webex', icon: 'signal', note: 'Opens Webex. Sign in with the team Gmail', url: 'https://web.webex.com/' },
+        { name: 'RingCentral®', icon: 'phone', badge: 'Paid plan needed', badgeClass: 'red', note: 'No free plan: RingCentral needs a monthly subscription before it can be used', url: 'https://v.ringcentral.com/' },
+        { name: 'Slack Huddles', icon: 'message', note: 'Opens Slack. Sign in with the team Gmail', url: 'https://app.slack.com/' },
         { name: 'Jitsi Meet', icon: 'shield', badge: 'Works now', badgeClass: 'green', note: 'Starts a private room right away, no account needed', jitsi: true },
-        { name: 'HushHawk Meeting Room™', icon: 'emblem', dark: true, badge: 'Works now', badgeClass: 'green', note: 'Starts a private HushHawk room right away (runs on Jitsi)', jitsi: true }
+        { name: 'Elite Meeting Room', icon: 'emblem', dark: true, badge: 'Works now', badgeClass: 'green', note: 'Starts a private Elite Homes USA room right away (runs on Jitsi)', jitsi: true }
       ]
     };
   },
@@ -203,7 +203,7 @@ export default {
     open(url) { if (url && /^https?:\/\//.test(url)) window.open(url, '_blank', 'noopener'); },
     startNow() {
       const id = Array.from(crypto.getRandomValues(new Uint8Array(6))).map(b => b.toString(16).padStart(2, '0')).join('');
-      this.open(`https://meet.jit.si/HushHawk-${id}`);
+      this.open(`https://meet.jit.si/EliteHomesUSA-${id}`);
     },
     joinByLink() { const url = window.prompt('Paste the meeting link (Zoom, Google Meet, Teams, Webex, Jitsi…):'); if (url && /^https:\/\//i.test(url.trim())) this.open(url.trim()); },
     pick(p) { if (p.name === 'Zoom' && this.zoomOn) this.zoomNow(); else if (p.jitsi) this.startNow(); else if (p.url) this.open(p.url); },
@@ -212,7 +212,7 @@ export default {
     async loadCaps() {
       this.caps = await loadCaps();
       const z = this.platforms.find(p => p.name === 'Zoom');
-      if (this.zoomOn) { z.badge = 'Connected'; z.badgeClass = 'green'; z.note = 'Starts a Zoom meeting on the company account'; this.loadRecs(); } else { z.note = 'Opens zoom.us'; }
+      if (this.zoomOn) { z.badge = 'Connected'; z.badgeClass = 'green'; z.note = 'Starts a Zoom meeting on the company account'; this.loadRecs(); } else { z.note = 'Opens zoom.us. Sign in with the team Gmail (Sign in with Google).'; }
     },
     async loadRecs() { try { this.recs = (await this.api('/api/v1/meetings/zoom/recordings')).recordings || []; } catch (e) { this.znote = 'Zoom recordings: ' + e.message; } this.recsLoaded = true; },
     async zoomNow() {
@@ -299,7 +299,7 @@ export default {
 .vm-platform.dark { background: linear-gradient(180deg, #123a73, #0b2550); color: #fff; border-color: #3e84de; }
 .vm-p-ico { font-size: 28px; line-height: 1; }
 .vm-badge { padding: 2px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 800; }
-.vm-badge.gold { background: #f1c75b; color: #1a1407; } .vm-badge.green { background: #1d9a55; color: #fff; } .vm-badge.blue { background: #2a6fc9; color: #fff; }
+.vm-badge.gold { background: #f1c75b; color: #1a1407; } .vm-badge.green { background: #1d9a55; color: #fff; } .vm-badge.blue { background: #2a6fc9; color: #fff; } .vm-badge.red { background: #c0392b; color: #fff; } .vm-badge.gray { background: #5b6678; color: #fff; }
 .vm-tabs { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .vm-tabs button { flex: 1; min-width: 160px; padding: 11px 14px; border-radius: 10px; border: 1px solid rgba(64, 140, 230, .55); background: #0b1d3d; color: #fff; font: 800 15px 'Inter', Arial, sans-serif; cursor: pointer; }
 .vm-tabs button.on { background: linear-gradient(180deg, #f8d66c, #dfa835); color: #18130a; border-color: #f1c75b; }
