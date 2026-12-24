@@ -1,5 +1,6 @@
 <template>
   <div class="cx-page cal" ref="root" :class="{ full }">
+    <div v-if="hov && hov.link" class="cal-pop" :class="{ up: hovUp }" :style="{ left: hovX + 'px', top: hovY + 'px' }" @mouseenter="hoverKeep" @mouseleave="hoverOff"><b>{{ hov.title }}</b><small>{{ dayLabel(hov.t) }}{{ hov.time ? ' · ' + hov.time : '' }}</small><a class="cal-join" :href="hov.link" target="_blank" rel="noopener" @click="hov = null"><HhIcon name="video" /> {{ joinLabel(hov) }}</a><button class="cx-btn sm" @click="pickEv(hov)"><HhIcon name="info" /> Details</button></div>
     <div class="cx-panel cx-titlebar">
       <span class="cx-title-ico"><HhIcon name="calendar" /></span>
       <div><h1>Calendar &amp; Scheduling</h1><p>Company calendar · appointments · deadlines · closings · reminders</p></div>
@@ -57,6 +58,9 @@
           <ul class="cx-list"><li><HhIcon :name="conflicts ? 'alert' : 'checkCircle'" :class="conflicts ? 'cx-down' : 'cx-up'" /> {{ conflicts ? conflicts + ' time conflict' + (conflicts > 1 ? 's' : '') + ' this week' : 'No conflicts this week' }}</li><li><HhIcon name="checkCircle" class="cx-up" /> {{ weekDeadlines }} deadline{{ weekDeadlines === 1 ? '' : 's' }} this week</li><li><HhIcon name="checkCircle" class="cx-up" /> {{ overdueItems.length }} overdue item{{ overdueItems.length === 1 ? '' : 's' }}</li></ul>
           <button class="cx-btn gold block" @click="recs = !recs">{{ recs ? 'Hide' : 'View' }} Recommendations ({{ advice.length }}) <HhIcon :name="recs ? 'chevronUp' : 'chevronRight'" /></button>
           <ul v-if="recs" class="cal-advice"><li v-for="a in advice" :key="a.t"><span>{{ a.t }}</span><button v-if="a.e" class="cx-btn sm" @click="pick(a.e.t); sel = a.e">Show</button><button v-else-if="a.go" class="cx-btn sm" @click="go(a.go)">Open</button></li></ul></div>
+        <div class="cx-panel cal-next"><div class="cx-head"><span class="cx-ico"><HhIcon name="video" /></span><div><h3>Next Meetings</h3></div></div>
+          <ul v-if="nextMeetings.length" class="cal-next-list"><li v-for="e in nextMeetings" :key="e.id"><button class="cal-next-t" @click="pick(e.t); pickEv(e)"><b>{{ e.title }}</b><small>{{ dayLabel(e.t) }}{{ e.time ? ' · ' + e.time : '' }}</small></button><a v-if="e.link" class="cal-join sm" :href="e.link" target="_blank" rel="noopener"><HhIcon name="video" /> {{ joinLabel(e) }}</a></li></ul>
+          <p v-else class="cal-next-none">No meetings in the next 14 days. <button class="cx-btn sm" @click="openNew()"><HhIcon name="plus" /> Schedule one</button></p></div>
       </div>
 
       <div class="cx-panel light cal-main">
@@ -65,39 +69,39 @@
           <div class="cal-hours"><span class="corner"></span><span class="allday">All day</span><span v-for="h in hours" :key="h">{{ hourLabel(h) }}</span></div>
           <div v-for="d in cols" :key="d.t" class="cal-day" :class="{ today: d.today }" @dblclick="openNew(d.iso)">
             <header><b>{{ d.wd }}</b><small>{{ d.label }}</small></header>
-            <div class="allday"><button v-for="e in d.allDay" :key="e.id" class="cal-ev wrap" :class="e.kind" :title="e.title" @click="sel = e"><span><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</span></button></div>
+            <div class="allday"><button v-for="e in d.allDay" :key="e.id" class="cal-ev wrap" :class="e.kind" :title="e.title" @click="pickEv(e)" @mouseenter="hoverOn(e, $event)" @mouseleave="hoverOff"><span><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</span></button></div>
             <div class="cal-slots"><i v-for="h in hours" :key="h"></i>
-              <button v-for="e in d.timed" :key="e.id" class="cal-ev abs" :class="[e.kind, { on: sel && sel.id === e.id }]" :style="{ top: (e.min - hours[0] * 60) * px + 'px', minHeight: Math.max(28, e.dur * px - 2) + 'px' }" :title="e.title + ' · ' + e.time" @click="sel = e"><b><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</b><small>{{ e.time }}</small></button></div>
+              <button v-for="e in d.timed" :key="e.id" class="cal-ev abs" :class="[e.kind, { on: sel && sel.id === e.id }]" :style="{ top: (e.min - hours[0] * 60) * px + 'px', minHeight: Math.max(28, e.dur * px - 2) + 'px' }" :title="e.title + ' · ' + e.time" @click="pickEv(e)" @mouseenter="hoverOn(e, $event)" @mouseleave="hoverOff"><b><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</b><small>{{ e.time }}</small></button></div>
           </div>
         </div>
         <div v-else-if="mode === 'month'" class="cal-month">
           <span v-for="d in ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']" :key="d" class="h">{{ d }}</span>
           <div v-for="d in monthGrid" :key="d.t" class="cal-mday" :class="{ out: !d.in, today: d.today }" @dblclick="openNew(new Date(d.t).toISOString().slice(0, 10))">
             <b @click="pick(d.t); mode = 'day'">{{ d.n }}</b>
-            <button v-for="e in d.items.slice(0, 3)" :key="e.id" class="cal-ev" :class="e.kind" :title="e.title" @click="sel = e"><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</button>
+            <button v-for="e in d.items.slice(0, 3)" :key="e.id" class="cal-ev" :class="e.kind" :title="e.title" @click="pickEv(e)" @mouseenter="hoverOn(e, $event)" @mouseleave="hoverOff"><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</button>
             <em v-if="d.items.length > 3" @click="pick(d.t); mode = 'day'">+{{ d.items.length - 3 }} more</em>
           </div>
         </div>
         <div v-else-if="mode === 'timeline'" class="cal-tl">
           <div v-for="g in timeline" :key="g.t" class="cal-tl-day"><b>{{ dayLabel(g.t) }}</b>
-            <ul><li v-for="e in g.items" :key="e.id" :class="e.kind" @click="sel = e"><i></i><span>{{ e.time || 'All day' }}</span><em><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</em><small>{{ e.where || kindName(e.kind) }}{{ e.who ? ' · ' + e.who : '' }}</small></li></ul></div>
+            <ul><li v-for="e in g.items" :key="e.id" :class="e.kind" @click="pickEv(e)"><i></i><span>{{ e.time || 'All day' }}</span><em><HhIcon :name="kindIcon(e.kind)" /> {{ e.title }}</em><small>{{ e.where || kindName(e.kind) }}{{ e.who ? ' · ' + e.who : '' }}</small></li></ul></div>
           <p v-if="!timeline.length" class="cx-muted">Nothing in the next 30 days.</p>
         </div>
-        <ul v-else class="cal-agenda"><li v-for="e in upcoming30" :key="e.id" @click="sel = e"><i :class="e.kind"></i><b>{{ dayLabel(e.t) }}</b><span>{{ e.time || 'All day' }}</span><em>{{ e.title }}</em><small>{{ e.where }}</small></li><li v-if="!upcoming30.length" class="cx-muted">Nothing in the next 30 days.</li></ul>
+        <ul v-else class="cal-agenda"><li v-for="e in upcoming30" :key="e.id" @click="pickEv(e)"><i :class="e.kind"></i><b>{{ dayLabel(e.t) }}</b><span>{{ e.time || 'All day' }}</span><em>{{ e.title }}</em><small>{{ e.where }}</small></li><li v-if="!upcoming30.length" class="cx-muted">Nothing in the next 30 days.</li></ul>
         <div class="cal-glance"><span><HhIcon name="barChart" /> This week at a glance</span><b>{{ wk('appt') }}</b> Appointments <b>{{ wk('deadline') }}</b> Deadlines <b>{{ wk('closing') }}</b> Closings <b>{{ wk('task') }}</b> Tasks</div>
       </div>
 
       <div class="cal-side">
         <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="bell" /></span><div><h3>Upcoming Events &amp; Reminders</h3></div></div>
           <div class="cx-tabs flat cal-up-tabs"><button :class="{ on: upTab === 7 }" @click="upTab = 7">Next 7 Days</button><button :class="{ on: upTab === 30 }" @click="upTab = 30">Next 30 Days</button><button :class="{ on: upTab === 0 }" class="red" @click="upTab = 0">Overdue ({{ overdueItems.length }})</button></div>
-          <ul class="cal-up"><li v-for="e in upList.slice(0, 6)" :key="e.id" @click="sel = e"><HhIcon :name="kindIcon(e.kind)" :class="e.kind" /><div><b>{{ e.title }}</b><small>{{ e.where || kindName(e.kind) }}</small></div><span>{{ dayLabel(e.t) }}<small>{{ e.time }}</small></span></li><li v-if="!upList.length" class="cx-muted">Nothing here.</li></ul>
+          <ul class="cal-up"><li v-for="e in upList.slice(0, 6)" :key="e.id" @click="pickEv(e)"><HhIcon :name="kindIcon(e.kind)" :class="e.kind" /><div><b>{{ e.title }}</b><small>{{ e.where || kindName(e.kind) }}</small></div><span>{{ dayLabel(e.t) }}<small>{{ e.time }}</small></span></li><li v-if="!upList.length" class="cx-muted">Nothing here.</li></ul>
           <button class="cx-btn sm block" @click="mode = 'agenda'">View All Upcoming Events ({{ upcoming30.length }}) <HhIcon name="arrowRight" /></button></div>
-        <div class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="calendar" /></span><div><h3>Selected Event Details</h3></div></div>
+        <div ref="details" class="cx-panel light"><div class="cx-head"><span class="cx-ico"><HhIcon name="calendar" /></span><div><h3>Selected Event Details</h3></div></div>
           <div v-if="!sel" class="cx-empty">Click an event to see its details.</div>
           <template v-else>
             <div class="cal-sel" :class="sel.kind"><b>{{ sel.title }}</b><small>{{ sel.where || kindName(sel.kind) }}</small></div>
-            <dl class="cal-dl"><dt><HhIcon name="user" /> Responsible</dt><dd>{{ sel.who || '—' }}</dd><dt><HhIcon name="calendar" /> Date &amp; Time</dt><dd>{{ dayLabel(sel.t) }}{{ sel.time ? ' · ' + sel.time : '' }}</dd><dt><HhIcon name="tag" /> Type</dt><dd>{{ kindName(sel.kind) }}</dd><template v-if="sel.raw"><dt v-if="sel.raw.contactName"><HhIcon name="users" /> Client</dt><dd v-if="sel.raw.contactName">{{ [sel.raw.contactName, sel.raw.contactEmail, sel.raw.phone].filter(Boolean).join(' · ') }}</dd><dt v-if="(sel.raw.reminders || []).length"><HhIcon name="bell" /> Reminder</dt><dd v-if="(sel.raw.reminders || []).length">{{ sel.raw.reminders.map(minutesText).join(', ') }} before</dd><dt v-if="sentLine(sel.raw)"><HhIcon name="send" /> Client told</dt><dd v-if="sentLine(sel.raw)" :class="sentLine(sel.raw).ok ? 'cal-ok' : 'cal-bad'">{{ sentLine(sel.raw).text }}</dd></template><dt v-if="sel.notes"><HhIcon name="info" /> Notes</dt><dd v-if="sel.notes">{{ sel.notes }}</dd></dl>
-            <div class="cal-sel-btns"><button class="cx-btn sm" @click="go(sel.kind === 'closing' || sel.kind === 'deadline' ? '/contracts' : '/acquisitions')"><HhIcon name="home" /> View Deal</button><button class="cx-btn sm" @click="go('/tasks')"><HhIcon name="checkSquare" /> View Tasks</button><button v-if="sel.src === 'event'" class="cx-btn sm" :disabled="busy" @click="openEdit(sel)"><HhIcon name="edit" /> Edit Event</button><button v-for="p in syncButtons.filter(x => x.connected && sel.src === 'event')" :key="p.k" class="cx-btn sm" :disabled="busy || pushedTo(sel, p.k)" :title="pushedTo(sel, p.k) ? 'Already added' : 'Add this event to ' + p.l" @click="push(sel, p)"><HhIcon :name="pushedTo(sel, p.k) ? 'check' : 'upload'" /> {{ pushedTo(sel, p.k) ? 'In ' + p.short : 'Add to ' + p.short }}</button><a v-if="sel.link" class="cx-btn sm" :href="sel.link" target="_blank" rel="noopener"><HhIcon name="arrowUpRight" /> Open</a><button v-if="sel.src === 'event'" class="cx-btn sm red" :disabled="busy" @click="remove(sel)"><HhIcon name="trash" /> Delete</button></div>
+            <a v-if="sel.link" class="cal-join" :href="sel.link" target="_blank" rel="noopener"><HhIcon name="video" /> {{ joinLabel(sel) }} <small>{{ sel.link.replace(/^https?:\/\//, '') }}</small></a><dl class="cal-dl"><dt><HhIcon name="user" /> Responsible</dt><dd>{{ sel.who || '—' }}</dd><dt><HhIcon name="calendar" /> Date &amp; Time</dt><dd>{{ dayLabel(sel.t) }}{{ sel.time ? ' · ' + sel.time : '' }}</dd><dt><HhIcon name="tag" /> Type</dt><dd>{{ kindName(sel.kind) }}</dd><template v-if="sel.raw"><dt v-if="sel.raw.contactName"><HhIcon name="users" /> Client</dt><dd v-if="sel.raw.contactName">{{ [sel.raw.contactName, sel.raw.contactEmail, sel.raw.phone].filter(Boolean).join(' · ') }}</dd><dt v-if="(sel.raw.reminders || []).length"><HhIcon name="bell" /> Reminder</dt><dd v-if="(sel.raw.reminders || []).length">{{ sel.raw.reminders.map(minutesText).join(', ') }} before</dd><dt v-if="sentLine(sel.raw)"><HhIcon name="send" /> Client told</dt><dd v-if="sentLine(sel.raw)" :class="sentLine(sel.raw).ok ? 'cal-ok' : 'cal-bad'">{{ sentLine(sel.raw).text }}</dd></template><dt v-if="sel.notes"><HhIcon name="info" /> Notes</dt><dd v-if="sel.notes">{{ sel.notes }}</dd></dl>
+            <div class="cal-sel-btns"><button class="cx-btn sm" @click="go(sel.kind === 'closing' || sel.kind === 'deadline' ? '/contracts' : '/acquisitions')"><HhIcon name="home" /> View Deal</button><button class="cx-btn sm" @click="go('/tasks')"><HhIcon name="checkSquare" /> View Tasks</button><button v-if="sel.src === 'event'" class="cx-btn sm" :disabled="busy" @click="openEdit(sel)"><HhIcon name="edit" /> Edit Event</button><button v-for="p in syncButtons.filter(x => x.connected && sel.src === 'event')" :key="p.k" class="cx-btn sm" :disabled="busy || pushedTo(sel, p.k)" :title="pushedTo(sel, p.k) ? 'Already added' : 'Add this event to ' + p.l" @click="push(sel, p)"><HhIcon :name="pushedTo(sel, p.k) ? 'check' : 'upload'" /> {{ pushedTo(sel, p.k) ? 'In ' + p.short : 'Add to ' + p.short }}</button><button v-if="sel.src === 'event'" class="cx-btn sm red" :disabled="busy" @click="remove(sel)"><HhIcon name="trash" /> Delete</button></div>
           </template>
         </div>
       </div>
@@ -125,7 +129,7 @@ export default {
   name: 'CalendarClientView',
   components: { EventForm },
   emits: ['navigate'],
-  data: () => ({ D, events: [], tasks: [], contracts: [], me: '', focus: 0, weekStart: 0, month: 0, mode: 'week', scope: 'company', shown: KINDS.map(k => k.k), upTab: 7, sel: null, form: null, notice: '', busy: false, sync: {}, ext: [], links: [], showLinks: false, linkForm: { name: '', url: '' }, px: 0.9, showMine: true, recs: false, full: false }),
+  data: () => ({ D, events: [], tasks: [], contracts: [], me: '', focus: 0, weekStart: 0, month: 0, mode: 'week', scope: 'company', shown: KINDS.map(k => k.k), upTab: 7, sel: null, form: null, notice: '', busy: false, sync: {}, ext: [], links: [], showLinks: false, linkForm: { name: '', url: '' }, px: 0.9, showMine: true, recs: false, full: false, hov: null, hovX: 0, hovY: 0, hovT: 0, hovUp: true }),
   computed: {
     kinds() { return KINDS; },
     syncButtons() {
@@ -187,6 +191,7 @@ export default {
     },
     inWeek() { return this.visible.filter(e => e.t >= this.weekStart && e.t < this.weekStart + 7 * D); },
     overdueItems() { const n = sod(Date.now()); return this.all.filter(e => e.t < n && e.src !== 'event' && e.kind !== 'closing').sort((a, b) => a.t - b.t); },
+    nextMeetings() { const now = Date.now(), n = sod(now); return this.all.filter(e => e.t >= n && e.t < n + 14 * D && (e.link || e.kind === 'meeting') && (e.t + ((e.min == null ? 1440 : e.min + (e.dur || 60)) * 6e4)) > now).sort((a, b) => a.t - b.t || (a.min || 0) - (b.min || 0)).slice(0, 4); },
     upcoming30() { const n = sod(Date.now()); return this.visible.filter(e => e.t >= n && e.t < n + 30 * D).sort((a, b) => a.t - b.t || (a.min || 0) - (b.min || 0)); },
     upList() { const n = sod(Date.now()); return this.upTab === 0 ? this.overdueItems : this.all.filter(e => e.t >= n && e.t < n + this.upTab * D).sort((a, b) => a.t - b.t); },
     conflicts() { let c = 0; this.weekDays.forEach(d => { const t = d.timed.slice().sort((a, b) => a.min - b.min); for (let i = 1; i < t.length; i++) if (t[i].min < t[i - 1].min + t[i - 1].dur) c++; }); return c; },
@@ -208,7 +213,7 @@ export default {
     if (qs.get('sync_error')) this.notice = 'Calendar not connected: ' + qs.get('sync_error');
     this.loadSync();
   },
-  beforeUnmount() { document.removeEventListener('fullscreenchange', this.onFull); },
+  beforeUnmount() { document.removeEventListener('fullscreenchange', this.onFull); clearTimeout(this.hovT); },
   methods: {
     isMine(e) { return Boolean(this.me) && people(e.who).some(n => n.toLowerCase() === this.me.toLowerCase()); },
     sentLine, minutesText,
@@ -272,7 +277,12 @@ export default {
       try { const r = await fetch('/api/v1/calendar-sync/' + p.k + '/disconnect', { method: 'POST' }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); this.notice = p.l + ' disconnected.'; await this.loadSync(); } catch (e) { this.notice = 'Not disconnected: ' + e.message; }
       this.busy = false;
     },
-    pushedTo(e, k) { return Boolean(e.synced && e.synced[k]); },
+    pushedTo(e, k) { return Boolean((e.synced && e.synced[k]) || (k === 'google' && e.raw && e.raw.googleEventId)); },
+    pickEv(e) { this.sel = e; this.hov = null; this.$nextTick(() => { const el = this.$refs.details; if (!el || !el.scrollIntoView) return; const r = el.getBoundingClientRect(); if (r.top >= 0 && r.bottom <= window.innerHeight) return; const y0 = r.top; el.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => { if (Math.abs(el.getBoundingClientRect().top - y0) < 2) el.scrollIntoView({ block: 'center' }); }, 350); }); },
+    hoverOn(e, ev) { clearTimeout(this.hovT); if (!e.link) { this.hov = null; return; } const r = ev.currentTarget.getBoundingClientRect(), w = 240; this.hovX = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)); this.hovY = r.top > 150 ? r.top - 6 : r.bottom + 6; this.hovUp = r.top > 150; this.hov = e; },
+    hoverKeep() { clearTimeout(this.hovT); },
+    hoverOff() { clearTimeout(this.hovT); this.hovT = setTimeout(() => { this.hov = null; }, 250); },
+    joinLabel(e) { const app = (e.raw && e.raw.meetingApp) || '', u = String(e.link || ''); const n = app === 'meet' || /meet\.google\.com/.test(u) ? 'Google Meet' : app === 'zoom' || /zoom\.us/.test(u) ? 'Zoom' : /jit\.si/.test(u) ? 'Elite Room' : /teams\.microsoft/.test(u) ? 'Teams' : /webex/.test(u) ? 'Webex' : 'Meeting'; return 'Join ' + n; },
     async push(e, p) {
       this.busy = true;
       try { const r = await fetch('/api/v1/calendar-sync/' + p.k + '/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventId: e.rid, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); this.notice = '"' + e.title + '" added to ' + p.l + '.'; await this.load(); this.sel = this.all.find(x => x.id === e.id) || null; } catch (err) { this.notice = 'Not added: ' + err.message; }
@@ -372,4 +382,16 @@ export default {
 /* Event text is never cut off: a timed card grows to fit its whole title and time, and month cells wrap instead of trimming. */
 .cal-ev.abs { white-space: normal; overflow: visible; height: auto; z-index: 1; overflow-wrap: anywhere; } .cal-ev.abs b { overflow: visible; } .cal-ev.abs:hover, .cal-ev.abs.on { z-index: 3; box-shadow: 0 4px 12px rgba(12, 26, 51, .18); }
 .cal-mday .cal-ev { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: anywhere; line-height: 1.25; }
+
+.cal-join { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; padding: 10px 12px; border-radius: 10px; background: linear-gradient(90deg, #d6a446, #e9c46a); color: #0c1a33; font: 700 13px 'Inter', sans-serif; text-decoration: none; } .cal-join:hover { filter: brightness(1.05); } .cal-join small { font-weight: 500; font-size: 11.5px; color: #3a3020; overflow-wrap: anywhere; }
+
+/* Hover card on a meeting: Join right away, or jump to its details. */
+.cal-pop { position: fixed; z-index: 60; width: 240px; box-sizing: border-box; padding: 10px; border-radius: 12px; background: #fff; border: 1px solid #d6e0ee; box-shadow: 0 10px 28px rgba(12, 26, 51, .25); display: flex; flex-direction: column; gap: 6px; } .cal-pop.up { transform: translateY(-100%); }
+.cal-pop > b { font: 700 13px 'Inter', sans-serif; color: #0c1a33; overflow-wrap: anywhere; } .cal-pop > small { font-size: 11.5px; color: #4a5a75; } .cal-pop .cal-join { margin: 2px 0 0; justify-content: center; } .cal-pop .cx-btn { justify-content: center; }
+
+/* Left column: Next Meetings fills the space under HawkAI Scheduling. */
+.cal-next { flex: 1 1 0; min-height: 120px; overflow: auto; display: flex; flex-direction: column; gap: 8px; } .cal-next > .cx-btn.block { margin-top: auto; justify-content: center; }
+.cal-next-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; } .cal-next-list li { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(148, 163, 184, .22); }
+.cal-next-t { display: flex; flex-direction: column; gap: 2px; border: 0; padding: 0; background: none; text-align: left; cursor: pointer; color: inherit; } .cal-next-t b { font: 700 12.5px 'Inter', sans-serif; overflow-wrap: anywhere; } .cal-next-t small { font-size: 11.5px; opacity: .75; }
+.cal-join.sm { margin: 0; padding: 6px 10px; font-size: 12px; justify-content: center; } .cal-next-none { margin: 0; font-size: 12.5px; opacity: .75; }
 </style>
