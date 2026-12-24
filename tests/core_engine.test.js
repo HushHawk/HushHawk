@@ -2261,6 +2261,55 @@ test('Webex: a meeting saved with Webex gets a Webex link from the connected Web
     assert.match(off.body.error, /Webex/);
 });
 
+test('Slack: a scheduled video meeting is posted to the team channel, with a 15-minute reminder sent once; nothing posts without a webhook', async () => {
+    const { Slack } = await import('../backend/src/services/slackService.js');
+    const { AppointmentService } = await import('../backend/src/services/appointmentService.js');
+    const real = { fetch: globalThis.fetch, hook: process.env.SLACK_WEBHOOK_URL };
+    const posts = [];
+    globalThis.fetch = async (url, init) => {
+        if (String(url).startsWith('https://hooks.slack.com/')) { posts.push(JSON.parse(init.body).text); return new Response('ok', { status: 200 }); }
+        return real.fetch(url, init);
+    };
+    try {
+        // no webhook: nothing is posted and the check says what to set
+        delete process.env.SLACK_WEBHOOK_URL;
+        await assert.rejects(() => Slack.test(), /SLACK_WEBHOOK_URL/);
+        const quiet = await asJson(await json('POST', '/calendar', { title: `Quiet ${run}`, date: '2027-02-01', time: '10:00 AM', meetingUrl: 'https://meet.jit.si/EliteHomesUSA-abc', meetingApp: 'jitsi' }));
+        assert.equal(quiet.status, 201, JSON.stringify(quiet.body));
+        await new Promise(r => setTimeout(r, 50));
+        assert.equal(posts.length, 0);
+        // a webhook that is not Slack's is refused
+        process.env.SLACK_WEBHOOK_URL = 'https://example.com/hook';
+        assert.equal(Slack.configured(), false);
+        process.env.SLACK_WEBHOOK_URL = 'https://hooks.slack.com/services/T000/B000/xyz';
+        assert.match(await Slack.test(), /webhook is set/);
+        // a video meeting is announced with its join link; markup in the title cannot make its own link
+        const made = await asJson(await json('POST', '/calendar', { title: `Walkthrough <https://evil.test|click> ${run}`, date: '2027-02-01', time: '2:30 PM', meetingUrl: 'https://meet.jit.si/EliteHomesUSA-def', meetingApp: 'jitsi', rep: 'Dejon Ellis' }));
+        assert.equal(made.status, 201, JSON.stringify(made.body));
+        await new Promise(r => setTimeout(r, 50));
+        assert.equal(posts.length, 1);
+        assert.match(posts[0], /New meeting/);
+        assert.match(posts[0], /Mon, Feb 1 at 2:30 PM ET/);
+        assert.match(posts[0], /<https:\/\/meet\.jit\.si\/EliteHomesUSA-[\w-]+\|Join on Elite Meeting Room>/); // the server names the Elite room itself
+        assert.doesNotMatch(posts[0], /<https:\/\/evil/);
+        // a meeting with no link is not posted
+        await asJson(await json('POST', '/calendar', { title: `No link ${run}`, date: '2027-02-01', time: '3 PM' }));
+        await new Promise(r => setTimeout(r, 50));
+        assert.equal(posts.length, 1);
+        // 15 minutes before: one reminder, and only once even if the timer runs again
+        const at = new Date('2027-02-01T19:30:00Z'); // 2:30 PM New York
+        posts.length = 0;
+        await AppointmentService.runReminders(new Date(at.getTime() - 14 * 60000));
+        await AppointmentService.runReminders(new Date(at.getTime() - 13 * 60000));
+        const mine = posts.filter(t => t.includes(run) && t.includes('Walkthrough'));
+        assert.equal(mine.length, 1, JSON.stringify(posts));
+        assert.match(mine[0], /Starting in 15 minutes/);
+    } finally {
+        globalThis.fetch = real.fetch;
+        if (real.hook === undefined) delete process.env.SLACK_WEBHOOK_URL; else process.env.SLACK_WEBHOOK_URL = real.hook;
+    }
+});
+
 test('Webex: the sign-in return address works without a HushHawk session and sends problems back to Video Meetings', async () => {
     // Webex returns the browser here with only code and state; the login check must let it through like Google's.
     const r = await fetch(base + '/calendar-sync/webex/callback?code=x&state=not-a-real-state', { headers: { authorization: '' }, redirect: 'manual' });

@@ -41,6 +41,7 @@ import { AutomationService, DEFAULT_INACTIVE_DAYS } from '../services/automation
 import { CompsService } from '../services/compsService.js';
 import { CountyFilesService } from '../services/countyFilesService.js';
 import { AppointmentService, composeMessage, easternInstant, cleanMinutes } from '../services/appointmentService.js';
+import { Slack, SLACK_REMINDER_MINUTES } from '../services/slackService.js';
 import { readable, isInternalAlert, alertDetails } from '../services/emailContent.js';
 import { isAutomatedSender } from '../services/leadClassifierService.js';
 import { teamMembers, nextOwner } from '../services/teamDirectory.js';
@@ -5670,6 +5671,8 @@ apiRouter.post('/calendar', async (req, res) => {
             SELECT p.property_id, (SELECT lead_id FROM core.leads WHERE property_id = p.property_id ORDER BY created_at DESC LIMIT 1), 'MEETING', 'OUTBOUND', $2, 'SCHEDULED', $3, now() FROM core.properties p WHERE p.property_id = $1`,
             [event.propertyId, actorName(req), `${event.title} on ${event.dateString} at ${event.time}${event.contactName ? ' with ' + event.contactName : ''}`]).catch(e => console.error('[Calendar] property history not saved:', e.message));
         if (channels.length) await AppointmentService.notify(event, { kind: 'new', channels, sender: await senderOf(req), user: req.user });
+        // Video meetings are posted to the team Slack channel (when SLACK_WEBHOOK_URL is set). This never blocks the save.
+        Slack.announce(event, easternInstant(date, time)).catch(() => {});
         db.logAudit({ actor: actorName(req), action: 'CALENDAR_EVENT_CREATED', entityType: 'CALENDAR_EVENT', entityId: event.id, redactedDiff: { title: event.title, date } });
         res.status(201).json(event);
     } catch (err) {
@@ -6615,6 +6618,7 @@ const INTEGRATION_TESTS = {
     esign: { name: 'E-signature', run: () => ESign.test() },
     ocr: { name: 'AWS Textract', run: () => Ocr.test() },
     zoom: { name: 'Zoom', run: () => Zoom.test() },
+    slack: { name: 'Slack', run: () => Slack.test() },
     calendar: {
         name: 'Calendar sync',
         run: async () => {
@@ -6644,6 +6648,16 @@ async function runIntegrationTest(key) {
         return { key, name: test.name, ok: false, status: 'error', statusText: e.message, latencyMs: Date.now() - t0 };
     }
 }
+
+// Sends one test message to the team Slack channel (administrators only), so the channel can be checked on purpose.
+apiRouter.post('/integrations/slack/send-test', async (req, res) => {
+    try {
+        const user = await requireAdminSession(req);
+        if (!Slack.configured()) throw new HttpError(409, 'Set SLACK_WEBHOOK_URL on the server first.');
+        await Slack.post(`:white_check_mark: HushHawk is connected to this channel. New video meetings and ${SLACK_REMINDER_MINUTES}-minute reminders will be posted here. (Test sent by ${String(user.name || 'an administrator').replace(/[<>|]/g, ' ')})`);
+        res.json({ ok: true });
+    } catch (err) { sendHttpError(res, err); }
+});
 
 apiRouter.post('/integrations/test-all', async (req, res) => {
     const results = await Promise.all(Object.keys(INTEGRATION_TESTS).map(runIntegrationTest));

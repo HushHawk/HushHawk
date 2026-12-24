@@ -5,6 +5,7 @@ import { DeliveryService } from './deliveryService.js';
 import { ComplianceService } from './complianceService.js';
 import { logOutbound } from './conversationLog.js';
 import { teamMembers, splitPeople } from './teamDirectory.js';
+import { Slack, SLACK_REMINDER_MINUTES } from './slackService.js';
 
 /**
  * Appointment and meeting messages, and reminders.
@@ -114,7 +115,8 @@ export class AppointmentService {
         let members = null;
         for (const event of db.data.crm.calendar_events) {
             const team = cleanMinutes(event.reminders), client = event.clientReminders ? [1440, 30] : [];
-            if (event.completed || (!team.length && !client.length)) continue;
+            const slack = Slack.configured() && Slack.wants(event) ? [SLACK_REMINDER_MINUTES] : [];
+            if (event.completed || (!team.length && !client.length && !slack.length)) continue;
             for (const date of occurrenceDates(event, from, to)) {
                 const at = easternInstant(date, event.time); if (!at) continue;
                 const due = n => { const t = at.getTime() - n * MIN; return now.getTime() >= t && now < at && new Date(event.reminders_set_at || event.created_at).getTime() <= t; };
@@ -133,6 +135,12 @@ export class AppointmentService {
                         if (event.remindBy === 'text' && who?.phone) also = await DeliveryService.text({ to: who.phone, message: `${body}${event.meetingUrl ? '\nJoin: ' + event.meetingUrl : ''}` }).catch(e => ({ success: false, error: e.message }));
                         await done(key, { bell: true, also: also ? { ok: Boolean(also.success), error: also.error || null } : null }); out.team++;
                     }
+                }
+                // The team Slack channel gets one reminder before each video meeting.
+                if (slack.some(due) && await claim(`slack|${SLACK_REMINDER_MINUTES}`)) {
+                    const r = await Slack.post(Slack.message(event, at, 'reminder')).catch(e => ({ ok: false, error: e.message }));
+                    if (!r.ok) console.error('[Slack] reminder not posted:', r.error);
+                    await done(`slack|${SLACK_REMINDER_MINUTES}`, r); out.slack = (out.slack || 0) + 1;
                 }
                 const clientDue = client.filter(due);
                 if (clientDue.length) {
