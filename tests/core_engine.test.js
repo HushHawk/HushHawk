@@ -2260,3 +2260,10 @@ test('Webex: a meeting saved with Webex gets a Webex link from the connected Web
     assert.ok(off.status >= 400, JSON.stringify(off.body));
     assert.match(off.body.error, /Webex/);
 });
+
+test('Webex: the sign-in return address works without a HushHawk session and sends problems back to Video Meetings', async () => {
+    // Webex returns the browser here with only code and state; the login check must let it through like Google's.
+    const r = await fetch(base + '/calendar-sync/webex/callback?code=x&state=not-a-real-state', { headers: { authorization: '' }, redirect: 'manual' });
+    assert.equal(r.status, 302);
+    assert.match(r.headers.get('location'), /^\/video-meetings\?sync_error=/);
+});
