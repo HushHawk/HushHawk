@@ -5710,13 +5710,16 @@ apiRouter.patch('/calendar/events/:id', async (req, res) => {
     res.json(event);
 });
 
-apiRouter.delete('/calendar/events/:id', (req, res) => {
+// Deleting an appointment also deletes its outside copies (the Zoom, Meet or Webex meeting and the Google, Outlook or Zoho Calendar events).
+// HushHawk's own copy is always removed; the answer lists any outside copy that could not be, so it can be removed by hand.
+apiRouter.delete('/calendar/events/:id', async (req, res) => {
     const index = db.data.crm.calendar_events.findIndex(e => e.id === req.params.id);
     if (index < 0) return res.status(404).json({ error: 'Appointment not found' });
     const [removed] = db.data.crm.calendar_events.splice(index, 1);
     db.persist();
-    db.logAudit({ actor: actorName(req), action: 'CALENDAR_EVENT_DELETED', entityType: 'CALENDAR_EVENT', entityId: removed.id, redactedDiff: { title: removed.title } });
-    res.json({ success: true });
+    const outside = await CalendarSync.removeOutside(removed).catch(e => ({ removed: [], failed: [{ app: 'Outside apps', error: e.message }] }));
+    db.logAudit({ actor: actorName(req), action: 'CALENDAR_EVENT_DELETED', entityType: 'CALENDAR_EVENT', entityId: removed.id, redactedDiff: { title: removed.title, removedFrom: outside.removed, notRemoved: outside.failed.map(f => f.app) } });
+    res.json({ success: true, removedFrom: outside.removed, notRemoved: outside.failed });
 });
 
 // ============================================================================

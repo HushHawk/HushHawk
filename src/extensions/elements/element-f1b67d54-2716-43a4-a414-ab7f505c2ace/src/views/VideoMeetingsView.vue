@@ -150,6 +150,7 @@
 <script>
 import { loadCaps } from './integrationCaps.js';
 import { apiSend } from '@/_front/helpers/apiSend.js';
+import { outsideCopiesNote } from './outsideCopies.js';
 import EventForm from './EventForm.vue';
 import ProviderLogo from './ProviderLogo.vue';
 import { sentLine } from './appointments.js';
@@ -290,7 +291,7 @@ export default {
       try {
         let said = '';
         if (tell) { const r = await apiSend('/api/v1/calendar/events/' + m.id + '/send', 'POST', { kind: 'cancelled', channels: told }), bad = r.results.filter(x => x.status !== 'SENT'); if (bad.length) throw new Error('the cancellation was not sent (' + bad[0].error + '). The meeting is still here'); said = ' Cancellation sent to ' + r.results.map(x => x.to).join(' and ') + '.'; }
-        await apiSend('/api/v1/calendar/events/' + m.id, 'DELETE'); this.selected = null; this.note = 'Meeting cancelled.' + said; await this.loadEvents();
+        const del = await apiSend('/api/v1/calendar/events/' + m.id, 'DELETE'); this.selected = null; this.note = 'Meeting cancelled.' + said + outsideCopiesNote(del); await this.loadEvents();
       } catch (e) { this.note = 'Not cancelled: ' + e.message; }
       this.zbusy = false;
     },

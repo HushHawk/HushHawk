@@ -438,7 +438,7 @@ export const CalendarSync = {
     },
 
     /** Zoho calls go to the region the account signed in from, to its default calendar (found once, then kept). */
-    async zoho(path, { method = 'GET', query } = {}) {
+    async zoho(path, { method = 'GET', query, headers = {} } = {}) {
         const token = await CalendarSync.accessToken('zoho');
         const stored = await kvGet(calKey('zoho'));
         const base = zohoCalendarBase(stored?.accountsServer);
@@ -451,7 +451,7 @@ export const CalendarSync = {
             await kvSet(calKey('zoho'), { ...stored, calendarUid: uid, calendarName: cal.name || null });
         }
         const q = query ? `?${new URLSearchParams(query)}` : '';
-        return readJson(await fetch(`${base}/calendars/${encodeURIComponent(uid)}${path}${q}`, { method, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) }), 'Zoho Calendar');
+        return readJson(await fetch(`${base}/calendars/${encodeURIComponent(uid)}${path}${q}`, { method, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...headers }, signal: AbortSignal.timeout(20000) }), 'Zoho Calendar');
     },
 
     async whoAmI(p, token, region = {}) {
@@ -539,6 +539,41 @@ export const CalendarSync = {
             method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) }), 'Webex');
         if (!b?.webLink) throw new HttpError(502, 'Webex saved the meeting but did not return a join link.');
         return { joinUrl: b.webLink, externalId: b.id || null, meetingNumber: b.meetingNumber || null };
+    },
+
+    /**
+     * Removes the outside copies of a HushHawk appointment: the Zoom, Google Meet or Webex meeting made for it, and the events it was
+     * added to in Google, Outlook or Zoho Calendar. Never throws: each copy is tried on its own and the result says which went and which did not.
+     * A copy that is already gone (404/410) counts as removed.
+     */
+    async removeOutside(ev = {}) {
+        const jobs = [];
+        if (ev.zoomMeetingId) jobs.push(['Zoom', () => Zoom.api(`/meetings/${encodeURIComponent(ev.zoomMeetingId)}`, { method: 'DELETE' })]);
+        if (ev.webexMeetingId) jobs.push(['Webex', () => CalendarSync.deleteAt('webex', `https://webexapis.com/v1/meetings/${encodeURIComponent(ev.webexMeetingId)}`, 'Webex')]);
+        const googleIds = new Set([ev.googleEventId, ev.synced?.google?.externalId].filter(Boolean));
+        for (const id of googleIds) jobs.push(['Google Calendar', () => CalendarSync.deleteAt('google', `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(id)}`, 'Google Calendar')]);
+        if (ev.synced?.microsoft?.externalId) jobs.push(['Outlook Calendar', () => CalendarSync.deleteAt('microsoft', `https://graph.microsoft.com/v1.0/me/events/${encodeURIComponent(ev.synced.microsoft.externalId)}`, 'Outlook Calendar')]);
+        if (ev.synced?.zoho?.externalId) jobs.push(['Zoho Calendar', async () => {
+            const uid = encodeURIComponent(ev.synced.zoho.externalId);
+            let etag;
+            try { etag = (await CalendarSync.zoho(`/events/${uid}`))?.events?.[0]?.etag; } catch (e) { if (e.status === 400 && /not found|invalid.*uid|does not exist/i.test(e.message)) return; throw e; }
+            if (etag == null) return; // already gone
+            await CalendarSync.zoho(`/events/${uid}`, { method: 'DELETE', headers: { etag: String(etag) } });
+        }]);
+        const removed = [], failed = [];
+        for (const [app, run] of jobs) {
+            try { await run(); removed.push(app); }
+            catch (e) { if (/\b(404|410)\b|not found|does not exist/i.test(e.message)) removed.push(app); else failed.push({ app, error: String(e.message || e).slice(0, 300) }); }
+        }
+        return { removed: [...new Set(removed)], failed };
+    },
+
+    /** DELETE on a connected provider's API. 204, 404 and 410 all mean the copy is gone. */
+    async deleteAt(p, url, label) {
+        const token = await CalendarSync.accessToken(p);
+        const res = await fetch(url, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20000) });
+        if (res.ok || res.status === 404 || res.status === 410) return;
+        await readJson(res, label);
     },
 
     /** Pushes a HushHawk appointment ({title,date,time,address,notes}) to the connected calendar. */
