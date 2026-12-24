@@ -469,6 +469,26 @@ export const CalendarSync = {
         return out;
     },
 
+    /**
+     * Creates a Google Meet link by adding the meeting to the connected Google Calendar with a Meet conference
+     * (Calendar API, conferenceDataVersion=1). Uses the calendar connection made on the Calendar page; no password is stored.
+     */
+    async createMeet({ title, date, time, durationMinutes = 60, notes = '', timeZone } = {}) {
+        const token = await CalendarSync.accessToken('google');
+        const tz = timeZone || env('OUTREACH_TIMEZONE') || 'America/New_York';
+        const minutes = Math.min(Math.max(Number(durationMinutes) || 60, 5), 600);
+        const body = {
+            summary: String(title || 'Meeting').slice(0, 250), description: [notes, 'Scheduled from HushHawk'].filter(Boolean).join('\n'),
+            start: { dateTime: toLocalIso(date, time), timeZone: tz }, end: { dateTime: toLocalIso(date, time, minutes), timeZone: tz },
+            conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } }
+        };
+        const b = await readJson(await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1', {
+            method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) }), 'Google Calendar');
+        const joinUrl = b.hangoutLink || (b.conferenceData?.entryPoints || []).find(e => e.entryPointType === 'video')?.uri;
+        if (!joinUrl) throw new HttpError(502, 'Google Calendar saved the meeting but did not create a Meet link. Check that Google Meet is allowed on this Google account.');
+        return { joinUrl, externalId: b.id, calendarLink: b.htmlLink || null };
+    },
+
     /** Pushes a HushHawk appointment ({title,date,time,address,notes}) to the connected calendar. */
     async push(p, ev, timeZone) {
         if (p === 'zoho') {

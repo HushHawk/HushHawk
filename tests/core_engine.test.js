@@ -2202,3 +2202,31 @@ test('tax list upload: parts, parcel match with the R suffix, TAX signal and sco
     assert.equal(wrong.status, 400);
     assert.equal((await json('POST', `/county-parcels/tax-list/${bad.body.importId}/finish`, {})).status, 409, 'a failed upload cannot be finished');
 });
+
+test('Google Meet: a meeting saved with Google Meet gets a Meet link from the connected Google Calendar', async () => {
+    const { CalendarSync } = await import('../backend/src/services/integrationHub.js');
+    const real = { token: CalendarSync.accessToken, fetch: globalThis.fetch };
+    let sent = null;
+    CalendarSync.accessToken = async () => 'test-token';
+    globalThis.fetch = async (url, init) => {
+        if (String(url).startsWith('https://www.googleapis.com/calendar/v3/calendars/primary/events')) {
+            sent = { url: String(url), body: JSON.parse(init.body), auth: new Headers(init.headers).get('authorization') };
+            return new Response(JSON.stringify({ id: 'g-evt-1', htmlLink: 'https://calendar.google.com/x', hangoutLink: 'https://meet.google.com/abc-defg-hij' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return real.fetch(url, init);
+    };
+    try {
+        const made = await asJson(await json('POST', '/calendar', { title: `Meet ${run}`, date: '2027-01-15', time: '2:30 PM', type: 'Video Meeting', meetingApp: 'meet', durationMinutes: 45 }));
+        assert.equal(made.status, 201, JSON.stringify(made.body));
+        assert.equal(made.body.meetingUrl, 'https://meet.google.com/abc-defg-hij');
+        assert.equal(made.body.googleEventId, 'g-evt-1');
+        assert.match(sent.url, /conferenceDataVersion=1/);
+        assert.equal(sent.auth, 'Bearer test-token');
+        assert.equal(sent.body.conferenceData.createRequest.conferenceSolutionKey.type, 'hangoutsMeet');
+        assert.deepEqual([sent.body.start.dateTime, sent.body.end.dateTime], ['2027-01-15T14:30:00', '2027-01-15T15:15:00']);
+    } finally { CalendarSync.accessToken = real.token; globalThis.fetch = real.fetch; }
+    // without a Google connection the save is refused with a clear message instead of making a meeting with no link
+    const off = await asJson(await json('POST', '/calendar', { title: `Meet off ${run}`, date: '2027-01-15', time: '3 PM', meetingApp: 'meet' }));
+    assert.ok(off.status >= 400, JSON.stringify(off.body));
+    assert.match(off.body.error, /Google Calendar/);
+});

@@ -126,7 +126,7 @@
         <p v-if="znote" class="vm-note">{{ znote }}</p>
       </div>
     </div>
-    <EventForm v-if="form" meeting :event="form.event" :booked="events" :zoom="zoomOn" @close="form = null" @saved="onSaved" />
+    <EventForm v-if="form" meeting :event="form.event" :booked="events" :zoom="zoomOn" :meet="meetOn" @close="form = null" @saved="onSaved" />
     <div v-if="transcript" class="vm-modal" @click.self="transcript = null">
       <div class="cx-panel vm-form wide"><div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>{{ transcript.topic }}</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="transcript = null"><HhIcon name="x" /></button></div></div><pre class="vm-transcript">{{ transcript.text }}</pre></div>
     </div>
@@ -146,7 +146,7 @@ export default {
   data() {
     return {
       loaded: false, events: [], selected: null, dev: { cam: 'Not checked', mic: 'Not checked' }, tab: 'Upcoming Meetings', htab: 'All Meetings',
-      caps: {}, recs: [], recsLoaded: false, form: null, note: '', zbusy: false, znote: '', transcript: null, summary: null, actions: [],
+      caps: {}, meetOn: false, recs: [], recsLoaded: false, form: null, note: '', zbusy: false, znote: '', transcript: null, summary: null, actions: [],
       tabs: ['Upcoming Meetings', 'Meeting History', 'Recordings & Notes', 'Settings'],
       platforms: [
         { name: 'Zoom', icon: 'video', primary: true, badge: 'Primary', badgeClass: 'gold', note: 'Opens zoom.us. Sign in with the team Gmail (Sign in with Google).', url: 'https://zoom.us/start' },
@@ -212,6 +212,11 @@ export default {
     async loadCaps() {
       this.caps = await loadCaps();
       const z = this.platforms.find(p => p.name === 'Zoom');
+      // Google Meet links are made through the Google Calendar connection (Calendar page, Connect Google).
+      try { const g = ((await this.api('/api/v1/calendar-sync/status')).providers || {}).google || {}; this.meetOn = Boolean(g.connected); } catch (e) { this.meetOn = false; }
+      const gm = this.platforms.find(p => p.name === 'Google Meet');
+      if (this.meetOn) { gm.badge = 'Connected'; gm.note = 'Meetings you schedule here get a Google Meet link from the team Google Calendar'; }
+      else { gm.badge = 'Team Gmail'; gm.note = 'Opens Google Meet. Connect Google Calendar on the Calendar page so scheduled meetings get a Meet link automatically'; }
       if (this.zoomOn) { z.badge = 'Connected'; z.badgeClass = 'green'; z.note = 'Starts a Zoom meeting on the company account'; this.loadRecs(); } else { z.note = 'Opens zoom.us. Sign in with the team Gmail (Sign in with Google).'; }
     },
     async loadRecs() { try { this.recs = (await this.api('/api/v1/meetings/zoom/recordings')).recordings || []; } catch (e) { this.znote = 'Zoom recordings: ' + e.message; } this.recsLoaded = true; },

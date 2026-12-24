@@ -5654,6 +5654,7 @@ apiRouter.post('/calendar', async (req, res) => {
         if (channels.includes('text') && !phone) return res.status(400).json({ error: 'Add a phone number, or turn off sending by text.' });
         if (channels.length && !easternInstant(date, time)) return res.status(400).json({ error: 'Choose a start time first.' });
         if (extras.meetingApp === 'zoom') { const m = await Zoom.create({ topic: title, date, time, durationMinutes: extras.durationMinutes || 60 }); extras.meetingUrl = m.joinUrl; extras.zoomMeetingId = m.id; }
+        else if (extras.meetingApp === 'meet') { const m = await CalendarSync.createMeet({ title, date, time, durationMinutes: extras.durationMinutes || 60, notes }); extras.meetingUrl = m.joinUrl; extras.googleEventId = m.externalId; }
         else if (extras.meetingApp === 'jitsi') extras.meetingUrl = `https://meet.jit.si/EliteHomesUSA-${crypto.randomBytes(6).toString('hex')}`;
 
         const event = {
@@ -5682,6 +5683,7 @@ apiRouter.patch('/calendar/events/:id', async (req, res) => {
         const b = req.body || {}, extras = calendarExtras(b, event);
         // A meeting saved without a link gets one when an app is chosen.
         if (!event.meetingUrl && !extras.meetingUrl && extras.meetingApp === 'zoom') { const m = await Zoom.create({ topic: b.title || event.title, date: b.date || event.date, time: b.time || event.time, durationMinutes: extras.durationMinutes || event.durationMinutes || 60 }); extras.meetingUrl = m.joinUrl; extras.zoomMeetingId = m.id; }
+        else if (!event.meetingUrl && !extras.meetingUrl && extras.meetingApp === 'meet') { const m = await CalendarSync.createMeet({ title: b.title || event.title, date: b.date || event.date, time: b.time || event.time, durationMinutes: extras.durationMinutes || event.durationMinutes || 60, notes: b.notes ?? event.notes }); extras.meetingUrl = m.joinUrl; extras.googleEventId = m.externalId; }
         else if (!event.meetingUrl && !extras.meetingUrl && extras.meetingApp === 'jitsi') extras.meetingUrl = `https://meet.jit.si/EliteHomesUSA-${crypto.randomBytes(6).toString('hex')}`;
         Object.assign(event, extras);
     } catch (err) { return res.status(err.status || 500).json({ error: err.message }); }
