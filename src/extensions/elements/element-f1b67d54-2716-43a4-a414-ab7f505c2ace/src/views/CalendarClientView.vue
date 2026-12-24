@@ -211,6 +211,8 @@ export default {
     if (q) { this.openNew(qs.get('date') || undefined); const s = { type: KINDS.some(k => k.k === q) ? q : 'appt', date: qs.get('date') || '' }; ['title', 'address', 'notes'].forEach(k => { if (qs.get(k)) s[k] = qs.get(k).slice(0, 300); }); this.form = { start: s }; }
     if (qs.get('synced')) this.notice = syncLabel(qs.get('synced')) + ' is connected. Its events now show on this calendar.';
     if (qs.get('sync_error')) this.notice = 'Calendar not connected: ' + qs.get('sync_error');
+    // Shown once: drop ?synced / ?sync_error from the address so a reload or bookmark does not show the notice again.
+    if (qs.has('synced') || qs.has('sync_error')) { qs.delete('synced'); qs.delete('sync_error'); const rest = qs.toString(); window.history.replaceState(window.history.state, '', window.location.pathname + (rest ? '?' + rest : '') + window.location.hash); }
     this.loadSync();
   },
   beforeUnmount() { document.removeEventListener('fullscreenchange', this.onFull); clearTimeout(this.hovT); },
