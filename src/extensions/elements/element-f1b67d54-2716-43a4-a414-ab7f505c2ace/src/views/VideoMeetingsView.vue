@@ -126,6 +126,20 @@
         <p v-if="znote" class="vm-note">{{ znote }}</p>
       </div>
     </div>
+    <div v-if="teamsDlg" class="tm-back" @mousedown.self="teamsDlg = null" @keydown.esc="teamsDlg = null">
+      <form class="cx-panel tm-dlg" role="dialog" aria-modal="true" aria-labelledby="tm-title" @submit.prevent="saveTeamsLink(teamsDlg.url)">
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="users" /></span><div><h3 id="tm-title">Team Teams Link</h3><p>Free Microsoft Teams plan</p></div><div class="cx-head-right"><button type="button" class="cx-btn sm" aria-label="Close" @click="teamsDlg = null"><HhIcon name="x" /></button></div></div>
+        <ol class="tm-steps">
+          <li>Open <a href="https://teams.live.com/v2/" target="_blank" rel="noopener">Microsoft Teams</a> and go to <b>Meet</b>.</li>
+          <li>Click <b>Create a meeting link</b>, then <b>Share link</b> to copy it.</li>
+          <li>Paste it below and save.</li>
+        </ol>
+        <label class="cx-field">Teams meeting link<input ref="teamsInput" v-model.trim="teamsDlg.url" type="url" required placeholder="https://teams.live.com/meet/…" autocomplete="off" /></label>
+        <p class="tm-info"><HhIcon name="info" /> The team uses the free Teams plan (no paid Microsoft 365), so every meeting scheduled with Teams uses this one standing link.</p>
+        <p v-if="teamsDlg.error" class="tm-err" role="alert">{{ teamsDlg.error }}</p>
+        <div class="tm-btns"><button type="button" class="cx-btn" @click="teamsDlg = null">Cancel</button><button type="submit" class="cx-btn gold" :disabled="teamsDlg.busy || !teamsDlg.url">{{ teamsDlg.busy ? 'Saving…' : 'Save Teams Link' }}</button></div>
+      </form>
+    </div>
     <EventForm v-if="form" meeting :event="form.event" :booked="events" :zoom="zoomOn" :meet="meetOn" :webex="Boolean(webex.connected)" :teams="Boolean(teamsLink)" @close="form = null" @saved="onSaved" />
     <div v-if="transcript" class="vm-modal" @click.self="transcript = null">
       <div class="cx-panel vm-form wide"><div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>{{ transcript.topic }}</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="transcript = null"><HhIcon name="x" /></button></div></div><pre class="vm-transcript">{{ transcript.text }}</pre></div>
@@ -146,7 +160,7 @@ export default {
   data() {
     return {
       loaded: false, events: [], selected: null, dev: { cam: 'Not checked', mic: 'Not checked' }, tab: 'Upcoming Meetings', htab: 'All Meetings',
-      caps: {}, meetOn: false, webex: {}, teamsLink: '', recs: [], recsLoaded: false, form: null, note: '', zbusy: false, znote: '', transcript: null, summary: null, actions: [],
+      caps: {}, meetOn: false, webex: {}, teamsLink: '', teamsDlg: null, recs: [], recsLoaded: false, form: null, note: '', zbusy: false, znote: '', transcript: null, summary: null, actions: [],
       tabs: ['Upcoming Meetings', 'Meeting History', 'Recordings & Notes', 'Settings'],
       platforms: [
         { name: 'Zoom', icon: 'video', primary: true, badge: 'Primary', badgeClass: 'gold', note: 'Opens zoom.us. Sign in with the team Gmail (Sign in with Google).', url: 'https://zoom.us/start' },
@@ -184,6 +198,8 @@ export default {
     const q = new URLSearchParams(window.location.search);
     if (q.get('synced') === 'webex') this.note = 'Webex is connected. Choose Webex as the meeting app when you schedule a meeting.';
     else if (q.get('sync_error')) this.note = 'Webex did not connect: ' + q.get('sync_error');
+    // The notice is shown once: drop ?synced / ?sync_error from the address so a refresh or bookmark does not show it again.
+    if (q.has('synced') || q.has('sync_error')) { q.delete('synced'); q.delete('sync_error'); const rest = q.toString(); window.history.replaceState(window.history.state, '', window.location.pathname + (rest ? '?' + rest : '') + window.location.hash); }
     this.loadCaps();
     try { const r = await fetch('/api/v1/calendar'); if (r.ok) this.events = (await r.json()).events || []; } catch (e) { /* empty state */ }
     this.loaded = true;
@@ -219,12 +235,13 @@ export default {
     /** Free Teams plan: one standing team link. Clicking opens it; with no link saved, an administrator pastes it once. */
     async pickTeams() {
       if (this.teamsLink) return this.open(this.teamsLink);
-      const url = window.prompt('Paste the team Teams meeting link (in Teams: Meet, Create a meeting link, Share link). Free plan: every Teams meeting uses this one link.');
-      if (url) await this.saveTeamsLink(url);
+      this.teamsDlg = { url: '', busy: false, error: '' };
+      this.$nextTick(() => this.$refs.teamsInput && this.$refs.teamsInput.focus());
     },
     async saveTeamsLink(url) {
-      try { const j = await this.api('/api/v1/meetings/teams-link', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }); this.teamsLink = j.url; this.note = j.url ? 'Teams link saved. Choose Microsoft Teams as the meeting app when you schedule a meeting.' : 'Teams link removed.'; this.showTeams(); }
-      catch (e) { this.note = 'Teams link not saved: ' + e.message; }
+      const d = this.teamsDlg; if (d) { d.busy = true; d.error = ''; }
+      try { const j = await this.api('/api/v1/meetings/teams-link', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }); this.teamsLink = j.url; this.teamsDlg = null; this.note = j.url ? 'Teams link saved. Choose Microsoft Teams as the meeting app when you schedule a meeting.' : 'Teams link removed.'; this.showTeams(); }
+      catch (e) { if (d) { d.busy = false; d.error = e.message; } else this.note = 'Teams link not saved: ' + e.message; }
     },
     showTeams() {
       const t = this.platforms.find(p => p.name === 'Microsoft Teams');
@@ -245,6 +262,11 @@ export default {
       else if (this.webex.configured) { wx.badge = 'Connect'; wx.badgeClass = ''; wx.note = 'Click to connect the team Webex account (administrator), so scheduled meetings get a Webex link'; }
       try { this.teamsLink = (await this.api('/api/v1/meetings/teams-link')).url || ''; } catch (e) { this.teamsLink = ''; }
       this.showTeams();
+      let slack = {};
+      try { slack = await this.api('/api/v1/meetings/slack'); } catch (e) { slack = {}; }
+      const sl = this.platforms.find(p => p.name === 'Slack Huddles');
+      if (slack.connected) { sl.badge = 'Connected'; sl.badgeClass = 'green'; sl.note = 'Opens Slack. New video meetings and ' + (slack.reminderMinutes || 15) + '-minute reminders are posted to ' + (slack.channel || '#meetings'); }
+      else { sl.badge = ''; sl.badgeClass = ''; sl.note = 'Opens Slack. Meeting messages are off until an administrator connects a Slack channel'; }
       const gm = this.platforms.find(p => p.name === 'Google Meet');
       if (this.meetOn) { gm.badge = 'Connected'; gm.note = 'Meetings you schedule here get a Google Meet link from the team Google Calendar'; }
       else { gm.badge = 'Team Gmail'; gm.note = 'Opens Google Meet. Connect Google Calendar on the Calendar page so scheduled meetings get a Meet link automatically'; }
@@ -321,6 +343,16 @@ export default {
 </script>
 
 <style scoped>
+.tm-back { position: fixed; inset: 0; z-index: 9990; display: flex; align-items: flex-start; justify-content: center; padding: 12vh 14px; background: rgba(0, 8, 20, .72); overflow: auto; }
+.tm-dlg { width: min(520px, 100%); display: flex; flex-direction: column; gap: 12px; }
+.tm-dlg .cx-head p { margin: 2px 0 0; font-size: 12px; opacity: .75; }
+.tm-steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13.5px; line-height: 1.5; }
+.tm-steps a { color: var(--gold, #d6b25e); }
+.tm-dlg input { width: 100%; min-width: 0; }
+.tm-info { margin: 0; display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; line-height: 1.5; padding: 10px 12px; border-radius: 10px; background: rgba(214, 178, 94, .08); border: 1px solid rgba(214, 178, 94, .28); }
+.tm-info :deep(svg) { flex: none; margin-top: 2px; }
+.tm-err { margin: 0; font-size: 13px; color: #ff8a8a; }
+.tm-btns { display: flex; justify-content: flex-end; gap: 8px; }
 .vm-detail-head .cx-chip { flex: none; white-space: nowrap; border-radius: 99px; height: auto; align-self: flex-start; }
 .vm-said { margin: 0; padding: 9px 13px; border-radius: 10px; border: 1px solid rgba(233, 196, 106, .45); background: rgba(233, 196, 106, .1); color: #f6dc95; font-size: 13.5px; overflow-wrap: anywhere; }
 .vm-title { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 18px; }

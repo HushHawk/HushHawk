@@ -6183,6 +6183,8 @@ async function requireAdminSession(req) {
 apiRouter.get('/meetings/teams-link', async (req, res) => {
     try { const v = await TeamsLink.get(); res.json({ url: v?.url || '', setBy: v?.setBy || null, at: v?.at || null, plan: 'free' }); } catch (err) { sendHttpError(res, err); }
 });
+// Whether meeting messages go to the team Slack channel (the webhook itself never leaves the server).
+apiRouter.get('/meetings/slack', (req, res) => res.json({ connected: Slack.configured(), channel: '#meetings', reminderMinutes: SLACK_REMINDER_MINUTES }));
 apiRouter.put('/meetings/teams-link', async (req, res) => {
     try {
         const user = await requireAdminSession(req);

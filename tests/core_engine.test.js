@@ -2283,6 +2283,9 @@ test('Slack: a scheduled video meeting is posted to the team channel, with a 15-
         assert.equal(Slack.configured(), false);
         process.env.SLACK_WEBHOOK_URL = 'https://hooks.slack.com/services/T000/B000/xyz';
         assert.match(await Slack.test(), /webhook is set/);
+        const st = await asJson(await json('GET', '/meetings/slack'));
+        assert.deepEqual([st.body.connected, st.body.channel], [true, '#meetings']);
+        assert.ok(!JSON.stringify(st.body).includes('hooks.slack.com'));
         // a video meeting is announced with its join link; markup in the title cannot make its own link
         const made = await asJson(await json('POST', '/calendar', { title: `Walkthrough <https://evil.test|click> ${run}`, date: '2027-02-01', time: '2:30 PM', meetingUrl: 'https://meet.jit.si/EliteHomesUSA-def', meetingApp: 'jitsi', rep: 'Dejon Ellis' }));
         assert.equal(made.status, 201, JSON.stringify(made.body));
