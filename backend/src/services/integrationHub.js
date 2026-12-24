@@ -13,6 +13,7 @@ import crypto from 'crypto';
 import { TextractClient, DetectDocumentTextCommand } from '@aws-sdk/client-textract';
 import { pool } from '../store/pgClient.js';
 import { HttpError } from './eventService.js';
+import { Slack } from './slackService.js';
 
 const env = name => String(process.env[name] || '').trim();
 const missing = (...names) => names.filter(n => !env(n));
@@ -378,10 +379,10 @@ export const CalendarSync = {
     redirectUri,
 
     async status() {
-        const out = {};
+        const out = {}, health = await ConnectionHealth.all();
         for (const p of Object.keys(CAL)) {
-            const stored = await kvGet(calKey(p)).catch(() => null);
-            out[p] = { label: CAL[p].label, configured: CalendarSync.configured(p), connected: Boolean(stored?.token), account: stored?.account || null, connectedAt: stored?.connectedAt || null, missing: missing(...CAL[p].vars) };
+            const stored = await kvGet(calKey(p)).catch(() => null), problem = stored?.token && health[p]?.ok === false ? health[p] : null;
+            out[p] = { label: CAL[p].label, configured: CalendarSync.configured(p), connected: Boolean(stored?.token) && !problem, problem, account: stored?.account || null, connectedAt: stored?.connectedAt || null, missing: missing(...CAL[p].vars) };
         }
         return out;
     },
@@ -407,10 +408,11 @@ export const CalendarSync = {
         tokenCache.delete(p);
         const account = await CalendarSync.whoAmI(p, tok.access_token, region).catch(() => null);
         await kvSet(calKey(p), { token: seal({ refresh: tok.refresh_token }), account, connectedAt: new Date().toISOString(), connectedBy: saved.actor, ...region });
+        await ConnectionHealth.markOk(p);
         return { provider: p, account, actor: saved.actor };
     },
 
-    async disconnect(p) { calProvider(p); tokenCache.delete(p); await kvDel(calKey(p)); return { provider: p, connected: false }; },
+    async disconnect(p) { calProvider(p); tokenCache.delete(p); await kvDel(calKey(p)); await ConnectionHealth.markOk(p); return { provider: p, connected: false }; },
 
     async tokenRequest(c, params, region = {}) {
         const url = c === CAL.zoho ? `${zohoAccountsServer(region.accountsServer)}/oauth/v2/token` : c.tokenUrl;
@@ -430,7 +432,12 @@ export const CalendarSync = {
         const stored = await kvGet(calKey(p));
         const secret = unseal(stored?.token);
         if (!secret?.refresh) throw new HttpError(409, `${c.label} is not connected. Use Connect on the Calendar page.`);
-        const tok = await CalendarSync.tokenRequest(c, { grant_type: 'refresh_token', refresh_token: secret.refresh }, stored);
+        let tok;
+        try {
+            tok = await CalendarSync.tokenRequest(c, { grant_type: 'refresh_token', refresh_token: secret.refresh }, stored);
+            // Zoho answers a refused sign-in with 200 and an error field
+            if (!tok?.access_token) throw new HttpError(400, `${c.label}: ${tok?.error || 'no access token was returned'}`);
+        } catch (err) { await ConnectionHealth.report(p, err); throw err; }
         if (tok.refresh_token && tok.refresh_token !== secret.refresh) await kvSet(calKey(p), { ...stored, token: seal({ refresh: tok.refresh_token }) });
         const life = Number(tok.expires_in) > 0 ? Number(tok.expires_in) : 3600;
         tokenCache.set(p, { token: tok.access_token, until: Date.now() + Math.max(60, life - 120) * 1000 });
@@ -663,7 +670,9 @@ export const Zoom = {
         const res = await fetch(`https://zoom.us/oauth/token?grant_type=account_credentials&account_id=${encodeURIComponent(env('ZOOM_ACCOUNT_ID'))}`, {
             method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(`${env('ZOOM_CLIENT_ID')}:${env('ZOOM_CLIENT_SECRET')}`).toString('base64') }, signal: AbortSignal.timeout(15000)
         });
-        const b = await readJson(res, 'Zoom');
+        let b;
+        try { b = await readJson(res, 'Zoom'); if (!b?.access_token) throw new HttpError(400, 'Zoom: no access token was returned'); }
+        catch (err) { await ConnectionHealth.report('zoom', err); throw err; }
         zoomToken = { value: b.access_token, exp: Date.now() + (b.expires_in || 3600) * 1000 };
         return zoomToken.value;
     },
@@ -728,3 +737,71 @@ export function integrationCapabilities() {
         zoho: { configured: CalendarSync.configured('zoho'), missing: missing(...CAL.zoho.vars) }
     };
 }
+
+
+/**
+ * Keeps watch on the outside connections (Google, Outlook, Zoho, Webex, Zoom). A connection whose sign-in stops working is marked
+ * broken with a plain reason and what fixes it; the Calendar and Video Meetings pages show it as Disconnected with a pop-up, and the
+ * team Slack channel is told once. The daily check also renews each sign-in, which keeps sign-ins that expire when unused (Webex: 90 days)
+ * alive. Network hiccups and outside outages are not counted as a disconnection.
+ */
+const HEALTH_KEY = 'connections:health';
+const HEALTH_FIX = {
+    google: 'An administrator opens Calendar, clicks Google and connects the team Google account again.',
+    microsoft: 'An administrator opens Calendar, clicks Outlook and connects the team Microsoft account again.',
+    zoho: 'An administrator opens Calendar, clicks Zoho and connects the company Zoho account again.',
+    webex: 'An administrator opens Video Meetings, clicks the Webex tile and connects the team Webex account again.',
+    zoom: 'Ask your developer to check the Zoom app: it may have been turned off, or its keys changed and need saving on the server again.'
+};
+const isTemporary = err => ['AbortError', 'TimeoutError'].includes(err?.name) || err instanceof TypeError || /\b5\d\d\b|unavailable|timed? ?out|ECONN|ENOTFOUND|EAI_AGAIN/i.test(String(err?.message || '')) && !/invalid|revoked|expired|unauthori[sz]ed/i.test(String(err?.message || ''));
+const plainReason = (label, err) => {
+    const m = String(err?.message || err || '');
+    if (/invalid_grant|invalid_code|revoked|expired|invalid_token/i.test(m)) return `${label} signed HushHawk out: the sign-in expired or was cancelled (for example the account password changed, or HushHawk was removed from the account's connected apps).`;
+    if (/invalid_client|unauthori[sz]ed_client|client/i.test(m)) return `${label} no longer accepts HushHawk's app keys (the app was turned off or its keys changed).`;
+    return `${label} stopped accepting HushHawk's sign-in (${m.replace(/^[^:]+:\s*/, '').slice(0, 140)}).`;
+};
+
+export const ConnectionHealth = {
+    async all() { return (await kvGet(HEALTH_KEY).catch(() => null)) || {}; },
+    async save(h) { await kvSet(HEALTH_KEY, h).catch(e => console.error('[Connections] not saved:', e.message)); },
+
+    /** Problems that are open now, for the pop-up. */
+    async problems() { return Object.entries(await ConnectionHealth.all()).filter(([, v]) => v.ok === false).map(([key, v]) => ({ key, ...v })); },
+
+    async markOk(key) {
+        const h = await ConnectionHealth.all();
+        if (!h[key]) return;
+        h[key] = { ...h[key], ok: true, reason: null, fixedAt: new Date().toISOString() };
+        await ConnectionHealth.save(h);
+    },
+
+    /** Records a failed sign-in. Temporary trouble is ignored. Tells Slack the first time a connection breaks. */
+    async report(key, err) {
+        if (isTemporary(err)) return false;
+        const label = key === 'zoom' ? 'Zoom' : (CAL[key]?.label || key);
+        const h = await ConnectionHealth.all(), was = h[key];
+        if (was?.ok === false) return true; // already known: no second Slack message
+        h[key] = { label, ok: false, reason: plainReason(label, err), fix: HEALTH_FIX[key] || 'An administrator connects it again.', since: new Date().toISOString() };
+        await ConnectionHealth.save(h);
+        console.error(`[Connections] ${label} disconnected:`, String(err?.message || err).slice(0, 200));
+        if (Slack.configured()) Slack.post(`:warning: *${label} is disconnected from HushHawk.*\n${h[key].reason}\nTo fix: ${h[key].fix}`).catch(() => {});
+        return true;
+    },
+
+    /** Renews every connected sign-in now (also run once a day). Returns { key: 'ok' | 'disconnected' | 'skipped' }. */
+    async checkAll() {
+        const out = {};
+        for (const p of Object.keys(CAL)) {
+            const stored = await kvGet(calKey(p)).catch(() => null);
+            if (!stored?.token || !CalendarSync.configured(p)) { out[p] = 'skipped'; continue; }
+            tokenCache.delete(p);
+            try { await CalendarSync.accessToken(p); await ConnectionHealth.markOk(p); out[p] = 'ok'; }
+            catch (err) { out[p] = (await ConnectionHealth.all())[p]?.ok === false ? 'disconnected' : 'check failed (temporary)'; }
+        }
+        if (missing(...ZOOM_VARS).length === 0) {
+            try { zoomToken = null; await Zoom.token(); await ConnectionHealth.markOk('zoom'); out.zoom = 'ok'; }
+            catch (err) { out.zoom = (await ConnectionHealth.all()).zoom?.ok === false ? 'disconnected' : 'check failed (temporary)'; }
+        } else out.zoom = 'skipped';
+        return out;
+    }
+};

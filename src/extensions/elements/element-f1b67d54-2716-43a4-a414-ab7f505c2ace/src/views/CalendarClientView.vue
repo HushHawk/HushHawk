@@ -7,7 +7,7 @@
       <div class="cal-sub">Operations Scheduling Command Center</div>
       <div class="cx-title-actions">
         <span class="cx-chip green"><HhIcon name="checkCircle" /> HushHawk calendar live</span>
-        <button v-for="p in syncButtons" :key="p.k" class="cx-btn" :class="{ green: p.connected }" :disabled="busy || !p.configured" :title="p.title" @click="syncClick(p)"><HhIcon :name="p.connected ? 'checkCircle' : p.icon" /> {{ p.l }}</button>
+        <button v-for="p in syncButtons" :key="p.k" class="cx-btn" :class="{ green: p.connected, red: p.problem }" :disabled="busy || !p.configured" :title="p.title" @click="syncClick(p)"><HhIcon :name="p.problem ? 'alert' : p.connected ? 'checkCircle' : p.icon" /> {{ p.l }}</button>
         <button class="cx-btn" :class="{ green: links.length }" title="Add a Facebook, Google, Outlook, Apple or Calendly calendar by its iCal link" @click="showLinks = !showLinks"><HhIcon name="link" /> Calendar Links ({{ links.length }})</button>
         <button class="cx-btn gold" @click="openNew()"><HhIcon name="plus" /> New Event</button>
       </div>
@@ -109,6 +109,7 @@
 
     <EventForm v-if="form" :event="form.event" :start="form.start" :booked="events" :types="kinds.filter(k => k.k !== 'task').map(k => ({ k: k.k, l: k.l }))" @close="form = null" @saved="onSaved" />
     <p v-if="notice" class="cal-notice" role="status">{{ notice }}</p>
+    <ConnectionAlert />
   </div>
 </template>
 
@@ -117,6 +118,7 @@ import { taskDueDay } from './taskDue.js';
 import { apiSend } from '@/_front/helpers/apiSend.js';
 import { outsideCopiesNote } from './outsideCopies.js';
 import EventForm from './EventForm.vue';
+import ConnectionAlert from './ConnectionAlert.vue';
 import { people, sentLine, minutesText } from './appointments.js';
 const D = 864e5;
 const sod = t => { const x = new Date(t); x.setHours(0, 0, 0, 0); return x.getTime(); };
@@ -128,13 +130,13 @@ const kindOf = t => { t = String(t || '').toLowerCase(); return /company|holiday
 const parseTime = s => { const m = String(s || '').trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i); if (!m) return null; let h = +m[1]; const mm = +(m[2] || 0), ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; return h * 60 + mm; };
 export default {
   name: 'CalendarClientView',
-  components: { EventForm },
+  components: { EventForm, ConnectionAlert },
   emits: ['navigate'],
   data: () => ({ D, events: [], tasks: [], contracts: [], me: '', focus: 0, weekStart: 0, month: 0, mode: 'week', scope: 'company', shown: KINDS.map(k => k.k), upTab: 7, sel: null, form: null, notice: '', busy: false, sync: {}, ext: [], links: [], showLinks: false, linkForm: { name: '', url: '' }, px: 0.9, showMine: true, recs: false, full: false, hov: null, hovX: 0, hovY: 0, hovT: 0, hovUp: true }),
   computed: {
     kinds() { return KINDS; },
     syncButtons() {
-      return SYNC_PROVIDERS.map(p => { const st = this.sync[p.k] || {}; return { ...p, ...st, title: !this.sync[p.k] ? 'Checking the connection…' : st.offline ? 'Available after the latest server update is deployed' : st.connected ? 'Connected' + (st.account ? ' as ' + st.account : '') + '. Its events show on this calendar. Click to disconnect.' : st.configured ? 'Connect the company ' + p.l + ' (administrator)' : 'Needs the ' + p.l + ' app keys. Set ' + p.vars + ' on the server.' }; });
+      return SYNC_PROVIDERS.map(p => { const st = this.sync[p.k] || {}; return { ...p, ...st, title: !this.sync[p.k] ? 'Checking the connection…' : st.offline ? 'Available after the latest server update is deployed' : st.problem ? 'Disconnected: ' + st.problem.reason + ' Click to connect again (administrator).' : st.connected ? 'Connected' + (st.account ? ' as ' + st.account : '') + '. Its events show on this calendar. Click to disconnect.' : st.configured ? 'Connect the company ' + p.l + ' (administrator)' : 'Needs the ' + p.l + ' app keys. Set ' + p.vars + ' on the server.' }; });
     },
     scopes() { return [{ k: 'mine', l: 'My Calendar', i: 'user' }, { k: 'company', l: 'Company Calendar', i: 'users' }, { k: 'closing', l: 'Closing Calendar', i: 'handshake' }, { k: 'property', l: 'Property Calendar', i: 'home' }, { k: 'deadline', l: 'Deadline Calendar', i: 'calendar' }]; },
     modes() { return [{ k: 'day', l: 'Day' }, { k: 'week', l: 'Week' }, { k: 'month', l: 'Month' }, { k: 'agenda', l: 'Agenda' }, { k: 'timeline', l: 'Timeline', i: 'list' }]; },
@@ -319,6 +321,7 @@ export default {
 </script>
 
 <style scoped>
+.cx-btn.red { border-color: #c0392b; color: #c0392b; }
 .cal.full { overflow: auto; padding: 14px; background: #061226; } .cal-kind i.mine { background: #12305e; }
 .cal-ai .cx-btn.block { margin-top: 8px; } .cal-advice { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; } .cal-advice li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; line-height: 1.4; } .cal-advice span { min-width: 0; overflow-wrap: anywhere; } .cal-advice button { flex: none; }
 .cal-sub { padding-left: 18px; border-left: 1px solid rgba(233, 196, 106, .5); font-size: 17px; color: #fff; }

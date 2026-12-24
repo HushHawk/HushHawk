@@ -12,7 +12,7 @@ import { CrmService } from '../services/crmService.js';
 import { PodioService } from '../services/podioService.js';
 import { typeByLabel, PROPERTY_TYPES } from '../services/propertyTypes.js';
 import { processAdminAIQuery, getMissingDataAudit, SYSTEM_SECTIONS, callGenerativeLLM, aiModelConfigured, aiModelName } from '../services/aiService.js';
-import { ESign, Ocr, CalendarSync, Zoom, TeamsLink, integrationCapabilities } from '../services/integrationHub.js';
+import { ESign, Ocr, CalendarSync, Zoom, TeamsLink, ConnectionHealth, integrationCapabilities } from '../services/integrationHub.js';
 import { CalendarLinks } from '../services/calendarLinkService.js';
 import { LeadImportService } from '../services/leadImportService.js';
 import { StorageService } from '../services/storageService.js';
@@ -6195,6 +6195,16 @@ apiRouter.put('/meetings/teams-link', async (req, res) => {
         db.logAudit({ actor: user.name, action: 'TEAMS_LINK_SET', entityType: 'SETTING', entityId: 'meetings:teams-link', redactedDiff: { set: Boolean(v) } });
         res.json({ url: v?.url || '', setBy: v?.setBy || null, at: v?.at || null, plan: 'free' });
     } catch (err) { sendHttpError(res, err); }
+});
+
+/** Connections that are broken now (Google, Outlook, Zoho, Webex, Zoom), with a plain reason and what fixes it. Shown as a pop-up. */
+apiRouter.get('/connections/problems', async (req, res) => {
+    try { res.set('Cache-Control', 'no-store'); res.json({ ok: true, problems: await ConnectionHealth.problems() }); } catch (err) { sendHttpError(res, err); }
+});
+
+/** Checks every connection now instead of waiting for the daily check (administrator). */
+apiRouter.post('/connections/check', async (req, res) => {
+    try { await requireAdminSession(req); const results = await ConnectionHealth.checkAll(); res.json({ ok: true, results, problems: await ConnectionHealth.problems() }); } catch (err) { sendHttpError(res, err); }
 });
 
 apiRouter.get('/calendar-sync/status', async (req, res) => {
