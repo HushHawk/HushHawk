@@ -115,6 +115,7 @@
 <script>
 import { taskDueDay } from './taskDue.js';
 import { apiSend } from '@/_front/helpers/apiSend.js';
+import { outsideCopiesNote } from './outsideCopies.js';
 import EventForm from './EventForm.vue';
 import { people, sentLine, minutesText } from './appointments.js';
 const D = 864e5;
@@ -309,7 +310,7 @@ export default {
       this.busy = true; let note = '';
       try {
         if (tell) { const r = await apiSend('/api/v1/calendar/events/' + e.rid + '/send', 'POST', { kind: 'cancelled', channels: told }), bad = r.results.filter(x => x.status !== 'SENT'); if (bad.length) throw new Error('the cancellation was not sent (' + bad[0].error + '). The event is still here'); note = ' Cancellation sent to ' + r.results.map(x => x.to).join(' and ') + '.'; }
-        await apiSend('/api/v1/calendar/events/' + e.rid, 'DELETE'); this.sel = null; this.notice = 'Event deleted.' + note; await this.load();
+        const del = await apiSend('/api/v1/calendar/events/' + e.rid, 'DELETE'); this.sel = null; this.notice = 'Event deleted.' + note + outsideCopiesNote(del); await this.load();
       } catch (err) { this.notice = 'Not deleted: ' + err.message; }
       this.busy = false;
     }

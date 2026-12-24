@@ -2261,6 +2261,57 @@ test('Webex: a meeting saved with Webex gets a Webex link from the connected Web
     assert.match(off.body.error, /Webex/);
 });
 
+test('Deleting a meeting in HushHawk also deletes its Zoom meeting and its Google and Zoho Calendar copies; a copy that cannot be removed is named', async () => {
+    const { CalendarSync, Zoom } = await import('../backend/src/services/integrationHub.js');
+    const real = { token: CalendarSync.accessToken, zoho: CalendarSync.zoho, fetch: globalThis.fetch, zcreate: Zoom.create, zapi: Zoom.api };
+    const calls = [];
+    Zoom.create = async () => ({ id: 'z-77', joinUrl: 'https://us06web.zoom.us/j/77' });
+    Zoom.api = async (path, init = {}) => { calls.push(`zoom ${init.method || 'GET'} ${path}`); return null; };
+    CalendarSync.accessToken = async p => (p === 'google' ? 'g-token' : real.token(p));
+    CalendarSync.zoho = async (path, o = {}) => {
+        calls.push(`zoho ${o.method || 'GET'} ${path}${o.headers?.etag ? ' etag=' + o.headers.etag : ''}`);
+        if (o.method === 'POST') return { events: [{ uid: 'zo-1', viewEventURL: 'https://calendar.zoho.com/e/1' }] };
+        if (o.method === 'DELETE') return {};
+        return { events: [{ uid: 'zo-1', etag: 1798000000 }] };
+    };
+    let googleFails = false;
+    globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        if (u.startsWith('https://www.googleapis.com/calendar/v3/calendars/primary/events')) {
+            if (init.method === 'POST') return new Response(JSON.stringify({ id: 'g-1', htmlLink: 'https://calendar.google.com/e/1' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+            calls.push(`google ${init.method} ${u.split('/').pop()}`);
+            return googleFails ? new Response(JSON.stringify({ error: { message: 'Backend Error' } }), { status: 500, headers: { 'Content-Type': 'application/json' } }) : new Response(null, { status: 204 });
+        }
+        return real.fetch(url, init);
+    };
+    try {
+        const made = await asJson(await json('POST', '/calendar', { title: `Zoom delete ${run}`, date: '2027-02-10', time: '11 AM', type: 'Video Meeting', meetingApp: 'zoom' }));
+        assert.equal(made.status, 201, JSON.stringify(made.body));
+        for (const p of ['google', 'zoho']) assert.equal((await asJson(await json('POST', `/calendar-sync/${p}/push`, { eventId: made.body.id }))).status, 200);
+        const del = await asJson(await json('DELETE', `/calendar/events/${made.body.id}`));
+        assert.equal(del.status, 200, JSON.stringify(del.body));
+        assert.deepEqual(del.body.removedFrom.sort(), ['Google Calendar', 'Zoho Calendar', 'Zoom']);
+        assert.deepEqual(del.body.notRemoved, []);
+        assert.ok(calls.includes('zoom DELETE /meetings/z-77'), calls.join('\n'));
+        assert.ok(calls.includes('google DELETE g-1'), calls.join('\n'));
+        assert.ok(calls.includes('zoho DELETE /events/zo-1 etag=1798000000'), calls.join('\n')); // Zoho wants the event's etag
+        // when an outside app refuses, HushHawk's own copy still goes and the answer names the app to clean up by hand
+        googleFails = true;
+        const again = await asJson(await json('POST', '/calendar', { title: `Google fails ${run}`, date: '2027-02-11', time: '9 AM' }));
+        await json('POST', '/calendar-sync/google/push', { eventId: again.body.id });
+        const del2 = await asJson(await json('DELETE', `/calendar/events/${again.body.id}`));
+        assert.equal(del2.status, 200);
+        assert.deepEqual(del2.body.removedFrom, []);
+        assert.equal(del2.body.notRemoved[0].app, 'Google Calendar');
+        assert.match(del2.body.notRemoved[0].error, /Backend Error/);
+        assert.equal((await asJson(await json('GET', '/calendar'))).body.events.some(e => e.id === again.body.id), false);
+        // a plain appointment with no outside copy deletes as before
+        const plain = await asJson(await json('POST', '/calendar', { title: `Plain ${run}`, date: '2027-02-12', time: '9 AM' }));
+        const del3 = await asJson(await json('DELETE', `/calendar/events/${plain.body.id}`));
+        assert.deepEqual([del3.status, del3.body.removedFrom, del3.body.notRemoved], [200, [], []]);
+    } finally { Object.assign(CalendarSync, { accessToken: real.token, zoho: real.zoho }); Object.assign(Zoom, { create: real.zcreate, api: real.zapi }); globalThis.fetch = real.fetch; }
+});
+
 test('Slack: a scheduled video meeting is posted to the team channel, with a 15-minute reminder sent once; nothing posts without a webhook', async () => {
     const { Slack } = await import('../backend/src/services/slackService.js');
     const { AppointmentService } = await import('../backend/src/services/appointmentService.js');
