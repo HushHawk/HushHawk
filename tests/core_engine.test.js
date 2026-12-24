@@ -2312,6 +2312,50 @@ test('Deleting a meeting in HushHawk also deletes its Zoom meeting and its Googl
     } finally { Object.assign(CalendarSync, { accessToken: real.token, zoho: real.zoho }); Object.assign(Zoom, { create: real.zcreate, api: real.zapi }); globalThis.fetch = real.fetch; }
 });
 
+test('Connections: a sign-in the provider refuses shows as Disconnected with the reason and fix, posts one Slack alert, and clears on reconnect; outages do not count', async () => {
+    const hub = await import('../backend/src/services/integrationHub.js');
+    const { CalendarSync, ConnectionHealth, kvSet, kvGet, sealSecret } = hub;
+    const realEnv = { id: process.env.GOOGLE_CLIENT_ID, secret: process.env.GOOGLE_CLIENT_SECRET, hook: process.env.SLACK_WEBHOOK_URL };
+    const real = { tokenRequest: CalendarSync.tokenRequest, fetch: globalThis.fetch, stored: await kvGet('integration:calendar:google'), health: await kvGet('connections:health') };
+    const posts = [];
+    Object.assign(process.env, { GOOGLE_CLIENT_ID: 'test-id', GOOGLE_CLIENT_SECRET: 'test-secret', SLACK_WEBHOOK_URL: 'https://hooks.slack.com/services/T000/B000/test' });
+    globalThis.fetch = async (url, init) => { if (String(url).startsWith('https://hooks.slack.com/')) { posts.push(JSON.parse(init.body).text); return new Response('ok', { status: 200 }); } return real.fetch(url, init); };
+    let answer = () => { throw Object.assign(new Error('Google Calendar: invalid_grant'), { status: 400 }); };
+    CalendarSync.tokenRequest = async () => answer();
+    try {
+        await kvSet('connections:health', {});
+        await kvSet('integration:calendar:google', { token: sealSecret({ refresh: 'old-refresh' }), account: 'team calendar', connectedAt: new Date().toISOString() });
+        // an outage is not a disconnection
+        answer = () => { throw Object.assign(new TypeError('fetch failed'), {}); };
+        assert.equal((await ConnectionHealth.checkAll()).google, 'check failed (temporary)');
+        assert.equal((await asJson(await json('GET', '/connections/problems'))).body.problems.length, 0);
+        // a refused sign-in is
+        answer = () => { throw Object.assign(new Error('Google Calendar: invalid_grant'), { status: 400 }); };
+        assert.equal((await ConnectionHealth.checkAll()).google, 'disconnected');
+        await ConnectionHealth.checkAll(); // still broken the next day: no second Slack message
+        await new Promise(r => setTimeout(r, 50));
+        const probs = (await asJson(await json('GET', '/connections/problems'))).body.problems;
+        assert.equal(probs.length, 1);
+        assert.equal(probs[0].key, 'google');
+        assert.match(probs[0].reason, /signed HushHawk out/);
+        assert.match(probs[0].fix, /Calendar/);
+        const st = (await asJson(await json('GET', '/calendar-sync/status'))).body.providers.google;
+        assert.equal(st.connected, false);
+        assert.match(st.problem.reason, /expired or was cancelled/);
+        assert.equal(posts.length, 1, posts.join('\n'));
+        assert.match(posts[0], /Google Calendar is disconnected/);
+        // once the sign-in works again (reconnect, or the daily renewal succeeds) the problem clears
+        answer = () => ({ access_token: 'fresh', expires_in: 3600 });
+        assert.equal((await ConnectionHealth.checkAll()).google, 'ok');
+        assert.equal((await asJson(await json('GET', '/connections/problems'))).body.problems.length, 0);
+        assert.equal((await asJson(await json('GET', '/calendar-sync/status'))).body.providers.google.connected, true);
+    } finally {
+        CalendarSync.tokenRequest = real.tokenRequest; globalThis.fetch = real.fetch;
+        await kvSet('integration:calendar:google', real.stored || null); await kvSet('connections:health', real.health || {});
+        for (const [k, v] of [['GOOGLE_CLIENT_ID', realEnv.id], ['GOOGLE_CLIENT_SECRET', realEnv.secret], ['SLACK_WEBHOOK_URL', realEnv.hook]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
+});
+
 test('Slack: a scheduled video meeting is posted to the team channel, with a 15-minute reminder sent once; nothing posts without a webhook', async () => {
     const { Slack } = await import('../backend/src/services/slackService.js');
     const { AppointmentService } = await import('../backend/src/services/appointmentService.js');

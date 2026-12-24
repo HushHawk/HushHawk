@@ -22,6 +22,7 @@ import { CompsService } from './services/compsService.js';
 import { createScheduler } from './services/jobScheduler.js';
 import { CountyFilesService } from './services/countyFilesService.js';
 import { AppointmentService } from './services/appointmentService.js';
+import { ConnectionHealth } from './services/integrationHub.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -145,6 +146,10 @@ function startScheduler() {
             if (result) console.log(`[Scheduler:db-backup] ${result.key} ${result.bytes} bytes, ${result.rows} rows, pruned ${result.pruned}`);
         });
     }
+    // Connections: renew every outside sign-in once a day (keeps Webex's 90-day sign-in alive) and flag any that broke.
+    schedule('connections', 24 * 60 * 60_000, async () => {
+        console.log(`[Scheduler:connections] ${JSON.stringify(await ConnectionHealth.checkAll())}`);
+    });
     // Owner inactivity: look for open seller leads that have gone quiet, every 6 hours.
     schedule('owner-inactivity', 6 * 60 * 60_000, async () => {
         const result = await AutomationService.checkInactiveLeads();

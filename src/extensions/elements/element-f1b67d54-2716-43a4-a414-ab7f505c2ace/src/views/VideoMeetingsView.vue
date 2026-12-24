@@ -140,6 +140,7 @@
         <div class="tm-btns"><button type="button" class="cx-btn" @click="teamsDlg = null">Cancel</button><button type="submit" class="cx-btn gold" :disabled="teamsDlg.busy || !teamsDlg.url">{{ teamsDlg.busy ? 'Saving…' : 'Save Teams Link' }}</button></div>
       </form>
     </div>
+    <ConnectionAlert @problems="onProblems" />
     <EventForm v-if="form" meeting :event="form.event" :booked="events" :zoom="zoomOn" :meet="meetOn" :webex="Boolean(webex.connected)" :teams="Boolean(teamsLink)" @close="form = null" @saved="onSaved" />
     <div v-if="transcript" class="vm-modal" @click.self="transcript = null">
       <div class="cx-panel vm-form wide"><div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>{{ transcript.topic }}</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="transcript = null"><HhIcon name="x" /></button></div></div><pre class="vm-transcript">{{ transcript.text }}</pre></div>
@@ -152,12 +153,13 @@ import { loadCaps } from './integrationCaps.js';
 import { apiSend } from '@/_front/helpers/apiSend.js';
 import { outsideCopiesNote } from './outsideCopies.js';
 import EventForm from './EventForm.vue';
+import ConnectionAlert from './ConnectionAlert.vue';
 import ProviderLogo from './ProviderLogo.vue';
 import { sentLine } from './appointments.js';
 import { isPathOpen } from '@/_front/components/hushhawkNav.js';
 export default {
   name: 'VideoMeetingsView',
-  components: { EventForm, ProviderLogo },
+  components: { EventForm, ProviderLogo, ConnectionAlert },
   data() {
     return {
       loaded: false, events: [], selected: null, dev: { cam: 'Not checked', mic: 'Not checked' }, tab: 'Upcoming Meetings', htab: 'All Meetings',
@@ -259,7 +261,8 @@ export default {
       // Webex meetings are made through the Webex connection (an administrator connects it once from the Webex tile).
       this.webex = st.webex || {};
       const wx = this.platforms.find(p => p.name === 'Cisco Webex');
-      if (this.webex.connected) { wx.badge = 'Connected'; wx.badgeClass = 'green'; wx.note = 'Meetings you schedule here can get a Webex link' + (this.webex.account ? ' from ' + this.webex.account : ''); }
+      if (this.webex.problem) { wx.badge = 'Disconnected'; wx.badgeClass = 'red'; wx.note = 'Disconnected: ' + this.webex.problem.reason + ' Click to connect again (administrator).'; }
+      else if (this.webex.connected) { wx.badge = 'Connected'; wx.badgeClass = 'green'; wx.note = 'Meetings you schedule here can get a Webex link' + (this.webex.account ? ' from ' + this.webex.account : ''); }
       else if (this.webex.configured) { wx.badge = 'Connect'; wx.badgeClass = ''; wx.note = 'Click to connect the team Webex account (administrator), so scheduled meetings get a Webex link'; }
       try { this.teamsLink = (await this.api('/api/v1/meetings/teams-link')).url || ''; } catch (e) { this.teamsLink = ''; }
       this.showTeams();
@@ -269,7 +272,8 @@ export default {
       if (slack.connected) { sl.badge = 'Connected'; sl.badgeClass = 'green'; sl.note = 'Opens Slack. New video meetings and ' + (slack.reminderMinutes || 15) + '-minute reminders are posted to ' + (slack.channel || '#meetings'); }
       else { sl.badge = ''; sl.badgeClass = ''; sl.note = 'Opens Slack. Meeting messages are off until an administrator connects a Slack channel'; }
       const gm = this.platforms.find(p => p.name === 'Google Meet');
-      if (this.meetOn) { gm.badge = 'Connected'; gm.note = 'Meetings you schedule here get a Google Meet link from the team Google Calendar'; }
+      if ((st.google || {}).problem) { gm.badge = 'Disconnected'; gm.badgeClass = 'red'; gm.note = 'Disconnected: ' + st.google.problem.reason + ' Connect Google again on the Calendar page.'; }
+      else if (this.meetOn) { gm.badge = 'Connected'; gm.note = 'Meetings you schedule here get a Google Meet link from the team Google Calendar'; }
       else { gm.badge = 'Team Gmail'; gm.note = 'Opens Google Meet. Connect Google Calendar on the Calendar page so scheduled meetings get a Meet link automatically'; }
       if (this.zoomOn) { z.badge = 'Connected'; z.badgeClass = 'green'; z.note = 'Starts a Zoom meeting on the company account'; this.loadRecs(); } else { z.note = 'Opens zoom.us. Sign in with the team Gmail (Sign in with Google).'; }
     },
@@ -281,6 +285,8 @@ export default {
       this.zbusy = false;
     },
     sentLine,
+    // Zoom's connection is checked on the server; a broken one is shown on its tile as well as in the pop-up.
+    onProblems(list) { const z = list.find(p => p.key === 'zoom'), t = this.platforms.find(p => p.name === 'Zoom'); if (z && t) { t.badge = 'Disconnected'; t.badgeClass = 'red'; t.note = 'Disconnected: ' + z.reason; } },
     async loadEvents() { const r = await fetch('/api/v1/calendar').catch(() => null); if (r && r.ok) this.events = (await r.json()).events || []; },
     async onSaved(ev, note) { this.form = null; this.note = note; await this.loadEvents(); this.selected = this.normalized.find(m => ev && m.id === ev.id) || this.selected; },
     async cancelMeeting(m) {
