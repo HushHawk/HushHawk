@@ -126,7 +126,7 @@
         <p v-if="znote" class="vm-note">{{ znote }}</p>
       </div>
     </div>
-    <EventForm v-if="form" meeting :event="form.event" :booked="events" :zoom="zoomOn" :meet="meetOn" :webex="Boolean(webex.connected)" @close="form = null" @saved="onSaved" />
+    <EventForm v-if="form" meeting :event="form.event" :booked="events" :zoom="zoomOn" :meet="meetOn" :webex="Boolean(webex.connected)" :teams="Boolean(teamsLink)" @close="form = null" @saved="onSaved" />
     <div v-if="transcript" class="vm-modal" @click.self="transcript = null">
       <div class="cx-panel vm-form wide"><div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>{{ transcript.topic }}</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="transcript = null"><HhIcon name="x" /></button></div></div><pre class="vm-transcript">{{ transcript.text }}</pre></div>
     </div>
@@ -146,7 +146,7 @@ export default {
   data() {
     return {
       loaded: false, events: [], selected: null, dev: { cam: 'Not checked', mic: 'Not checked' }, tab: 'Upcoming Meetings', htab: 'All Meetings',
-      caps: {}, meetOn: false, webex: {}, recs: [], recsLoaded: false, form: null, note: '', zbusy: false, znote: '', transcript: null, summary: null, actions: [],
+      caps: {}, meetOn: false, webex: {}, teamsLink: '', recs: [], recsLoaded: false, form: null, note: '', zbusy: false, znote: '', transcript: null, summary: null, actions: [],
       tabs: ['Upcoming Meetings', 'Meeting History', 'Recordings & Notes', 'Settings'],
       platforms: [
         { name: 'Zoom', icon: 'video', primary: true, badge: 'Primary', badgeClass: 'gold', note: 'Opens zoom.us. Sign in with the team Gmail (Sign in with Google).', url: 'https://zoom.us/start' },
@@ -155,7 +155,7 @@ export default {
         { name: 'Microsoft Teams', icon: 'users', note: 'Opens Teams. Sign in with the team Gmail; Microsoft emails a sign-in code to it', url: 'https://teams.microsoft.com/' },
         { name: 'Cisco Webex', icon: 'signal', note: 'Opens Webex. Sign in with the team Gmail', url: 'https://web.webex.com/' },
         { name: 'RingCentral®', icon: 'phone', badge: 'Paid plan needed', badgeClass: 'red', note: 'No free plan: RingCentral needs a monthly subscription before it can be used', url: 'https://v.ringcentral.com/' },
-        { name: 'Slack Huddles', icon: 'message', note: 'Opens Slack. Sign in with the team Gmail', url: 'https://app.slack.com/' },
+        { name: 'Slack Huddles', icon: 'message', note: 'Opens Slack. New video meetings and 15-minute reminders are posted to the #meetings channel', url: 'https://app.slack.com/' },
         { name: 'Jitsi Meet', icon: 'shield', badge: 'Works now', badgeClass: 'green', note: 'Starts a private room right away, no account needed', jitsi: true },
         { name: 'Elite Meeting Room', icon: 'emblem', dark: true, badge: 'Works now', badgeClass: 'green', note: 'Starts a private Elite Homes USA room right away (runs on Jitsi)', jitsi: true }
       ]
@@ -209,13 +209,28 @@ export default {
       this.open(`https://meet.jit.si/EliteHomesUSA-${id}`);
     },
     joinByLink() { const url = window.prompt('Paste the meeting link (Zoom, Google Meet, Teams, Webex, Jitsi…):'); if (url && /^https:\/\//i.test(url.trim())) this.open(url.trim()); },
-    pick(p) { if (p.name === 'Cisco Webex' && this.webex.configured && !this.webex.connected) this.connectWebex(); else if (p.name === 'Zoom' && this.zoomOn) this.zoomNow(); else if (p.jitsi) this.startNow(); else if (p.url) this.open(p.url); },
+    pick(p) { if (p.name === 'Microsoft Teams') this.pickTeams(); else if (p.name === 'Cisco Webex' && this.webex.configured && !this.webex.connected) this.connectWebex(); else if (p.name === 'Zoom' && this.zoomOn) this.zoomNow(); else if (p.jitsi) this.startNow(); else if (p.url) this.open(p.url); },
     async connectWebex() {
       try { const j = await this.api('/api/v1/calendar-sync/webex/connect-url'); if (j.url) window.location.href = j.url; }
       catch (e) { this.note = 'Webex: ' + e.message; }
     },
     fmtDay(v) { const d = new Date(v); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); },
     async api(url, opts) { const r = await fetch(url, opts); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; },
+    /** Free Teams plan: one standing team link. Clicking opens it; with no link saved, an administrator pastes it once. */
+    async pickTeams() {
+      if (this.teamsLink) return this.open(this.teamsLink);
+      const url = window.prompt('Paste the team Teams meeting link (in Teams: Meet, Create a meeting link, Share link). Free plan: every Teams meeting uses this one link.');
+      if (url) await this.saveTeamsLink(url);
+    },
+    async saveTeamsLink(url) {
+      try { const j = await this.api('/api/v1/meetings/teams-link', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }); this.teamsLink = j.url; this.note = j.url ? 'Teams link saved. Choose Microsoft Teams as the meeting app when you schedule a meeting.' : 'Teams link removed.'; this.showTeams(); }
+      catch (e) { this.note = 'Teams link not saved: ' + e.message; }
+    },
+    showTeams() {
+      const t = this.platforms.find(p => p.name === 'Microsoft Teams');
+      if (this.teamsLink) { t.badge = 'Free plan'; t.badgeClass = 'green'; t.note = 'Opens the team Teams meeting. Free plan (no paid Microsoft 365), so every Teams meeting uses this one standing link'; }
+      else { t.badge = 'Set link'; t.badgeClass = ''; t.note = 'Click to save the team Teams meeting link (administrator). Free plan: one standing link for all Teams meetings'; }
+    },
     async loadCaps() {
       this.caps = await loadCaps();
       const z = this.platforms.find(p => p.name === 'Zoom');
@@ -228,6 +243,8 @@ export default {
       const wx = this.platforms.find(p => p.name === 'Cisco Webex');
       if (this.webex.connected) { wx.badge = 'Connected'; wx.badgeClass = 'green'; wx.note = 'Meetings you schedule here can get a Webex link' + (this.webex.account ? ' from ' + this.webex.account : ''); }
       else if (this.webex.configured) { wx.badge = 'Connect'; wx.badgeClass = ''; wx.note = 'Click to connect the team Webex account (administrator), so scheduled meetings get a Webex link'; }
+      try { this.teamsLink = (await this.api('/api/v1/meetings/teams-link')).url || ''; } catch (e) { this.teamsLink = ''; }
+      this.showTeams();
       const gm = this.platforms.find(p => p.name === 'Google Meet');
       if (this.meetOn) { gm.badge = 'Connected'; gm.note = 'Meetings you schedule here get a Google Meet link from the team Google Calendar'; }
       else { gm.badge = 'Team Gmail'; gm.note = 'Opens Google Meet. Connect Google Calendar on the Calendar page so scheduled meetings get a Meet link automatically'; }

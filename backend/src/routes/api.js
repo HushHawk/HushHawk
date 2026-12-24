@@ -12,7 +12,7 @@ import { CrmService } from '../services/crmService.js';
 import { PodioService } from '../services/podioService.js';
 import { typeByLabel, PROPERTY_TYPES } from '../services/propertyTypes.js';
 import { processAdminAIQuery, getMissingDataAudit, SYSTEM_SECTIONS, callGenerativeLLM, aiModelConfigured, aiModelName } from '../services/aiService.js';
-import { ESign, Ocr, CalendarSync, Zoom, integrationCapabilities } from '../services/integrationHub.js';
+import { ESign, Ocr, CalendarSync, Zoom, TeamsLink, integrationCapabilities } from '../services/integrationHub.js';
 import { CalendarLinks } from '../services/calendarLinkService.js';
 import { LeadImportService } from '../services/leadImportService.js';
 import { StorageService } from '../services/storageService.js';
@@ -5658,6 +5658,7 @@ apiRouter.post('/calendar', async (req, res) => {
         else if (extras.meetingApp === 'meet') { const m = await CalendarSync.createMeet({ title, date, time, durationMinutes: extras.durationMinutes || 60, notes }); extras.meetingUrl = m.joinUrl; extras.googleEventId = m.externalId; }
         else if (extras.meetingApp === 'webex') { const m = await CalendarSync.createWebex({ title, date, time, durationMinutes: extras.durationMinutes || 60, notes }); extras.meetingUrl = m.joinUrl; extras.webexMeetingId = m.externalId; }
         else if (extras.meetingApp === 'jitsi') extras.meetingUrl = `https://meet.jit.si/EliteHomesUSA-${crypto.randomBytes(6).toString('hex')}`;
+        else if (extras.meetingApp === 'teams') extras.meetingUrl = await TeamsLink.require();
 
         const event = {
             id: crypto.randomUUID(), date, ...describeDay(date), time: String(time).trim(), title: String(title).trim(),
@@ -5690,6 +5691,7 @@ apiRouter.patch('/calendar/events/:id', async (req, res) => {
         else if (!event.meetingUrl && !extras.meetingUrl && extras.meetingApp === 'meet') { const m = await CalendarSync.createMeet({ title: b.title || event.title, date: b.date || event.date, time: b.time || event.time, durationMinutes: extras.durationMinutes || event.durationMinutes || 60, notes: b.notes ?? event.notes }); extras.meetingUrl = m.joinUrl; extras.googleEventId = m.externalId; }
         else if (!event.meetingUrl && !extras.meetingUrl && extras.meetingApp === 'webex') { const m = await CalendarSync.createWebex({ title: b.title || event.title, date: b.date || event.date, time: b.time || event.time, durationMinutes: extras.durationMinutes || event.durationMinutes || 60, notes: b.notes ?? event.notes }); extras.meetingUrl = m.joinUrl; extras.webexMeetingId = m.externalId; }
         else if (!event.meetingUrl && !extras.meetingUrl && extras.meetingApp === 'jitsi') extras.meetingUrl = `https://meet.jit.si/EliteHomesUSA-${crypto.randomBytes(6).toString('hex')}`;
+        else if (!event.meetingUrl && !extras.meetingUrl && extras.meetingApp === 'teams') extras.meetingUrl = await TeamsLink.require();
         Object.assign(event, extras);
     } catch (err) { return res.status(err.status || 500).json({ error: err.message }); }
     for (const key of ['title', 'time', 'address', 'rep', 'notes', 'contactName', 'phone', 'lockbox', 'type', 'completed']) {
@@ -6176,6 +6178,19 @@ async function requireAdminSession(req) {
     if (!session.user.isAdmin) throw new HttpError(403, 'Only an administrator can connect or disconnect the company calendar.');
     return session.user;
 }
+
+// The team's standing Teams link (free plan). Everyone signed in can read it; only an administrator changes it.
+apiRouter.get('/meetings/teams-link', async (req, res) => {
+    try { const v = await TeamsLink.get(); res.json({ url: v?.url || '', setBy: v?.setBy || null, at: v?.at || null, plan: 'free' }); } catch (err) { sendHttpError(res, err); }
+});
+apiRouter.put('/meetings/teams-link', async (req, res) => {
+    try {
+        const user = await requireAdminSession(req);
+        const v = await TeamsLink.set(req.body?.url, user.name);
+        db.logAudit({ actor: user.name, action: 'TEAMS_LINK_SET', entityType: 'SETTING', entityId: 'meetings:teams-link', redactedDiff: { set: Boolean(v) } });
+        res.json({ url: v?.url || '', setBy: v?.setBy || null, at: v?.at || null, plan: 'free' });
+    } catch (err) { sendHttpError(res, err); }
+});
 
 apiRouter.get('/calendar-sync/status', async (req, res) => {
     try { res.set('Cache-Control', 'no-store'); res.json({ ok: true, providers: await CalendarSync.status() }); } catch (err) { sendHttpError(res, err); }

@@ -2310,6 +2310,27 @@ test('Slack: a scheduled video meeting is posted to the team channel, with a 15-
     }
 });
 
+test('Teams (free plan): the team saves one standing Teams link, and a meeting saved with Teams gets it', async () => {
+    // before a link is saved, Teams meetings are refused with a clear message
+    await json('PUT', '/meetings/teams-link', { url: '' });
+    const early = await asJson(await json('POST', '/calendar', { title: `Teams early ${run}`, date: '2027-03-01', time: '10:00 AM', meetingApp: 'teams' }));
+    assert.equal(early.status, 409);
+    assert.match(early.body.error, /Teams link/);
+    // only Teams addresses are accepted
+    const bad = await asJson(await json('PUT', '/meetings/teams-link', { url: 'https://evil.test/meet/123' }));
+    assert.equal(bad.status, 400);
+    const link = 'https://teams.live.com/meet/9300000000000?p=TestOnlyLink';
+    const saved = await asJson(await json('PUT', '/meetings/teams-link', { url: link }));
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal((await asJson(await json('GET', '/meetings/teams-link'))).body.url, link);
+    // a new meeting with Teams gets the standing link
+    const made = await asJson(await json('POST', '/calendar', { title: `Teams meeting ${run}`, date: '2027-03-01', time: '11:00 AM', meetingApp: 'teams' }));
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal(made.body.meetingUrl, link);
+    assert.equal(made.body.meetingApp, 'teams');
+    await json('PUT', '/meetings/teams-link', { url: '' });
+});
+
 test('Webex: the sign-in return address works without a HushHawk session and sends problems back to Video Meetings', async () => {
     // Webex returns the browser here with only code and state; the login check must let it through like Google's.
     const r = await fetch(base + '/calendar-sync/webex/callback?code=x&state=not-a-real-state', { headers: { authorization: '' }, redirect: 'manual' });
