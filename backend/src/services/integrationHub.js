@@ -66,6 +66,30 @@ async function kvDel(key) { await pool.query('DELETE FROM ops.kv_store WHERE key
 // Shared with the calendar-link service, which keeps private calendar feed addresses encrypted the same way.
 export { seal as sealSecret, unseal as unsealSecret, kvGet, kvSet };
 
+/**
+ * Microsoft Teams on the free plan: Microsoft lets only paid work accounts create meetings from outside,
+ * so the team keeps one standing Teams meeting link (made once in Teams, Meet, Create a meeting link).
+ * A meeting saved with Teams gets that link.
+ */
+const TEAMS_KEY = 'meetings:teams-link';
+const TEAMS_URL = /^https:\/\/(teams\.live\.com\/meet\/[A-Za-z0-9?=&._-]+|teams\.microsoft\.com\/(l\/meetup-join|meet)\/[^\s<>"]+)$/;
+export const TeamsLink = {
+    async get() { const v = await kvGet(TEAMS_KEY); return v?.url ? v : null; },
+    async set(url, actor) {
+        const clean = String(url || '').trim();
+        if (!clean) { await kvSet(TEAMS_KEY, {}); return null; }
+        if (!TEAMS_URL.test(clean)) throw new HttpError(400, 'Paste a Teams meeting link (https://teams.live.com/meet/... or https://teams.microsoft.com/...).');
+        const v = { url: clean, setBy: actor || 'Administrator', at: new Date().toISOString() };
+        await kvSet(TEAMS_KEY, v);
+        return v;
+    },
+    async require() {
+        const v = await TeamsLink.get();
+        if (!v) throw new HttpError(409, 'Save the team Teams link first: Video Meetings, Microsoft Teams tile.');
+        return v.url;
+    }
+};
+
 // --------------------------------------------------------------------------
 // E-signature: Dropbox Sign
 // --------------------------------------------------------------------------
