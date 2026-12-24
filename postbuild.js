@@ -89,6 +89,8 @@ function enhanceHtmlMetaAndFavicons() {
     const SECTION_TITLES = {
         '': 'HushHawk | Property Intelligence & Real Estate Command Center',
         'home': 'HushHawk | Property Intelligence & Real Estate Command Center',
+        'privacy': 'Privacy Policy | HushHawk by Elite Homes USA Group',
+        'terms': 'Terms of Service | HushHawk by Elite Homes USA Group',
         'deal-analyzer': 'Wholesale Underwriting & MAO Engine | HushHawk',
         'direct-mail': 'CrownKey Direct Mail Tracking | HushHawk',
         'automations': 'Event Automations & Webhooks | HushHawk',
