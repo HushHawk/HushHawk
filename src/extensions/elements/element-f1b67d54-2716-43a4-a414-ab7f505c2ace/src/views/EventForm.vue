@@ -35,7 +35,7 @@
               <label class="cx-field">Phone<select v-if="picked && picked.phones.length && !typePhone" v-model="f.phone"><option v-for="p in picked.phones" :key="p.number" :value="p.number">{{ p.number }} ({{ p.source }})</option><option value="other">Another number…</option></select><input v-else v-model="f.phone" type="tel" placeholder="No phone on file" /></label>
             </div>
             <template v-if="meeting">
-              <label class="cx-field">Meeting app<span class="ev-app"><ProviderLogo :name="appName" :size="22" /><select v-model="f.meetingApp" :disabled="Boolean(event && event.meetingUrl)"><option value="jitsi">Elite video room (link made when you save)</option><option value="zoom" :disabled="!zoom">Zoom{{ zoom ? ' (link made when you save)' : ' (not connected)' }}</option><option value="meet" :disabled="!meet">Google Meet{{ meet ? ' (link made when you save)' : ' (connect Google Calendar first)' }}</option><option value="link">Teams or other (paste the link)</option></select></span></label>
+              <label class="cx-field">Meeting app<span class="ev-app"><ProviderLogo :name="appName" :size="22" /><select v-model="f.meetingApp" :disabled="Boolean(event && event.meetingUrl)"><option value="jitsi">Elite video room (link made when you save)</option><option value="zoom" :disabled="!zoom">Zoom{{ zoom ? ' (link made when you save)' : ' (not connected)' }}</option><option value="meet" :disabled="!meet">Google Meet{{ meet ? ' (link made when you save)' : ' (connect Google Calendar first)' }}</option><option value="webex" :disabled="!webex">Webex{{ webex ? ' (link made when you save)' : ' (connect Webex first)' }}</option><option value="link">Teams or other (paste the link)</option></select></span></label>
               <label v-if="f.meetingApp === 'link'" class="cx-field">Meeting link<input v-model="f.meetingUrl" type="url" required placeholder="https://meet.google.com/…" /></label>
               <label class="ev-check"><input v-model="email" type="checkbox" /> Email the link to {{ f.contactEmail || 'the client' }}</label>
               <label class="ev-check"><input v-model="text" type="checkbox" /> Text the link to {{ f.phone && f.phone !== 'other' ? f.phone : 'the client' }}</label>
@@ -79,7 +79,7 @@ import ProviderLogo from './ProviderLogo.vue';
 let n = 0;
 export default {
   name: 'EventForm',
-  props: { meeting: Boolean, meet: Boolean, event: { type: Object, default: null }, start: { type: Object, default: () => ({}) }, types: { type: Array, default: () => [] }, zoom: Boolean, booked: { type: Array, default: () => [] } },
+  props: { meeting: Boolean, meet: Boolean, webex: Boolean, event: { type: Object, default: null }, start: { type: Object, default: () => ({}) }, types: { type: Array, default: () => [] }, zoom: Boolean, booked: { type: Array, default: () => [] } },
   emits: ['close', 'saved'],
   components: { ProviderLogo },
   data() {
@@ -90,7 +90,7 @@ export default {
   },
   computed: {
     // The platform the meeting will run on, so its logo shows next to the picker.
-    appName() { const f = this.f || {}; return f.meetingApp === 'jitsi' ? 'Elite' : f.meetingApp === 'zoom' ? 'Zoom' : f.meetingApp === 'meet' ? 'Google Meet' : f.meetingUrl || (this.event && this.event.meetingUrl) || 'Meeting link'; },
+    appName() { const f = this.f || {}; return f.meetingApp === 'jitsi' ? 'Elite' : f.meetingApp === 'zoom' ? 'Zoom' : f.meetingApp === 'meet' ? 'Google Meet' : f.meetingApp === 'webex' ? 'Webex' : f.meetingUrl || (this.event && this.event.meetingUrl) || 'Meeting link'; },
     heading() { return (this.event ? 'Edit ' : this.meeting ? 'Schedule ' : 'New ') + (this.meeting ? 'Meeting' : 'Event'); },
     people() {
       const names = this.members.map(m => m.name), team = this.members.filter(m => !m.shared).map(m => m.name), list = names.map(x => ({ v: x, l: x === this.me ? x + ' (you)' : x }));

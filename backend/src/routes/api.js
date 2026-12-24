@@ -5655,6 +5655,7 @@ apiRouter.post('/calendar', async (req, res) => {
         if (channels.length && !easternInstant(date, time)) return res.status(400).json({ error: 'Choose a start time first.' });
         if (extras.meetingApp === 'zoom') { const m = await Zoom.create({ topic: title, date, time, durationMinutes: extras.durationMinutes || 60 }); extras.meetingUrl = m.joinUrl; extras.zoomMeetingId = m.id; }
         else if (extras.meetingApp === 'meet') { const m = await CalendarSync.createMeet({ title, date, time, durationMinutes: extras.durationMinutes || 60, notes }); extras.meetingUrl = m.joinUrl; extras.googleEventId = m.externalId; }
+        else if (extras.meetingApp === 'webex') { const m = await CalendarSync.createWebex({ title, date, time, durationMinutes: extras.durationMinutes || 60, notes }); extras.meetingUrl = m.joinUrl; extras.webexMeetingId = m.externalId; }
         else if (extras.meetingApp === 'jitsi') extras.meetingUrl = `https://meet.jit.si/EliteHomesUSA-${crypto.randomBytes(6).toString('hex')}`;
 
         const event = {
@@ -5684,6 +5685,7 @@ apiRouter.patch('/calendar/events/:id', async (req, res) => {
         // A meeting saved without a link gets one when an app is chosen.
         if (!event.meetingUrl && !extras.meetingUrl && extras.meetingApp === 'zoom') { const m = await Zoom.create({ topic: b.title || event.title, date: b.date || event.date, time: b.time || event.time, durationMinutes: extras.durationMinutes || event.durationMinutes || 60 }); extras.meetingUrl = m.joinUrl; extras.zoomMeetingId = m.id; }
         else if (!event.meetingUrl && !extras.meetingUrl && extras.meetingApp === 'meet') { const m = await CalendarSync.createMeet({ title: b.title || event.title, date: b.date || event.date, time: b.time || event.time, durationMinutes: extras.durationMinutes || event.durationMinutes || 60, notes: b.notes ?? event.notes }); extras.meetingUrl = m.joinUrl; extras.googleEventId = m.externalId; }
+        else if (!event.meetingUrl && !extras.meetingUrl && extras.meetingApp === 'webex') { const m = await CalendarSync.createWebex({ title: b.title || event.title, date: b.date || event.date, time: b.time || event.time, durationMinutes: extras.durationMinutes || event.durationMinutes || 60, notes: b.notes ?? event.notes }); extras.meetingUrl = m.joinUrl; extras.webexMeetingId = m.externalId; }
         else if (!event.meetingUrl && !extras.meetingUrl && extras.meetingApp === 'jitsi') extras.meetingUrl = `https://meet.jit.si/EliteHomesUSA-${crypto.randomBytes(6).toString('hex')}`;
         Object.assign(event, extras);
     } catch (err) { return res.status(err.status || 500).json({ error: err.message }); }
@@ -6189,9 +6191,9 @@ apiRouter.get('/calendar-sync/:provider/callback', async (req, res) => {
         // Zoho adds the account's region (accounts-server); it is checked before anything is sent there.
         const out = await CalendarSync.finish(req.params.provider, { code: String(req.query.code || ''), state: String(req.query.state || ''), accountsServer: req.query['accounts-server'] ? String(req.query['accounts-server']) : '' });
         db.logAudit({ actor: out.actor || 'Calendar sign-in', action: 'CALENDAR_CONNECTED', entityType: 'INTEGRATION', entityId: req.params.provider, redactedDiff: { provider: req.params.provider } });
-        res.redirect(302, `/calendar?synced=${encodeURIComponent(out.provider)}`);
+        res.redirect(302, out.provider === 'webex' ? '/video-meetings?synced=webex' : `/calendar?synced=${encodeURIComponent(out.provider)}`);
     } catch (err) {
-        res.redirect(302, `/calendar?sync_error=${encodeURIComponent(err.message)}`);
+        res.redirect(302, `${req.params.provider === 'webex' ? '/video-meetings' : '/calendar'}?sync_error=${encodeURIComponent(err.message)}`);
     }
 });
 
