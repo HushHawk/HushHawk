@@ -344,3 +344,12 @@ html:not(.ww-app-theme-dark) .an .an-f b { color: #f1c75b; } html:not(.ww-app-th
 html:not(.ww-app-theme-dark) .propc .pc-photo-count { color: #fff !important; } html:not(.ww-app-theme-dark) .propc .pc-photo-empty small { color: #5b6b86; }
 html:not(.ww-app-theme-dark) .slc .sl-d-photo b { color: #fff; }
 html:not(.ww-app-theme-dark) .cm .pc-tabs button:not(.on) { background: #f2f5fa; border-color: #c9d5e8; color: #13213a; }
+/* Dashboard: Latest Messages / Newest Leads rows and the Texts / Social / Calls tabs (light mode) */
+html:not(.ww-app-theme-dark) .cdash .cd-feedlist button { background: #ffffff; border-color: #d3dcea; color: #13213a; }
+html:not(.ww-app-theme-dark) .cdash .cd-feedlist button:hover, html:not(.ww-app-theme-dark) .cdash .cd-feedlist button:focus-visible { background: #f5f8fd; border-color: #d6a446; }
+html:not(.ww-app-theme-dark) .cdash .cd-feedlist button.fresh { border-left-color: #d6a446; background: #fffaf0; }
+html:not(.ww-app-theme-dark) .cdash .cd-feedlist .hh-icon { color: #a87a1c; }
+html:not(.ww-app-theme-dark) .cdash .cd-feedlist b { color: #0c1a33; } html:not(.ww-app-theme-dark) .cdash .cd-feedlist small { color: #4f5f7a; }
+html:not(.ww-app-theme-dark) .cdash .cd-feedlist em { color: #5b6b86; } html:not(.ww-app-theme-dark) .cdash .cd-feedlist em i { color: #9a6d12; }
+html:not(.ww-app-theme-dark) .cdash .cd-mq-tabs button:not(.on) { background: linear-gradient(180deg, #ffffff, #f2f5fa); border-color: #c9d5e8; color: #13213a; }
+html:not(.ww-app-theme-dark) .cdash .cd-feed-toggle:hover { color: #0c1a33; }
