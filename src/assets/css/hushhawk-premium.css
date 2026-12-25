@@ -238,16 +238,16 @@ html:not(.ww-app-theme-dark) .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk
 html:not(.ww-app-theme-dark) .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold .sidebar.sidebar .sidebar-logout-btn:hover { color: #b3261e !important; }
 }
 
-/* Light theme keeps its navy panels, so text inside them stays light. */
-html:not(.ww-app-theme-dark) .hushhawk-gold .cx-page .cx-panel:not(.light) table:not(.light) :is(tbody, tfoot) { --hh-text: #e6eefb; }
+/* Light theme: panels are white, so table text inside them is dark. */
+html:not(.ww-app-theme-dark) .hushhawk-gold .cx-page .cx-panel:not(.light) table:not(.light) :is(tbody, tfoot) { --hh-text: #15233a; }
 html:not(.ww-app-theme-dark) .hushhawk-gold .cx-page .cd-dt { --hh-gold: #fff; --hh-text: #fff; }
 html:not(.ww-app-theme-dark) .hushhawk-gold .cx-page :is(.co-send span, a.da-classic, .dm-strip span) { color: #33435f !important; }
 
 /* Pale chips and labels that sat on white panels with no light version. */
-html .hushhawk-gold .cx-page .cx-panel.light .cx-chip.pink { background: #fdecef; color: #a8283a; border-color: #f3c4cb; }
-html .hushhawk-gold .cx-page .cx-panel.light .tk-perf .cx-up { color: #137a40; }
-html .hushhawk-gold .cx-page .cb-step .cx-chip.green { background: #e7f8ee; color: #137a40; border-color: #b9e6cb; }
-html .hushhawk-gold .cx-page .cb-step .cx-muted { color: #5b6b86; }
+html:not(.ww-app-theme-dark) .hushhawk-gold .cx-page .cx-panel.light .cx-chip.pink { background: #fdecef; color: #a8283a; border-color: #f3c4cb; }
+html:not(.ww-app-theme-dark) .hushhawk-gold .cx-page .cx-panel.light .tk-perf .cx-up { color: #137a40; }
+html:not(.ww-app-theme-dark) .hushhawk-gold .cx-page .cb-step .cx-chip.green { background: #e7f8ee; color: #137a40; border-color: #b9e6cb; }
+html:not(.ww-app-theme-dark) .hushhawk-gold .cx-page .cb-step .cx-muted { color: #5b6b86; }
 
 /* Filter rows: two per line on a tablet (phones show one). */
 @media (min-width: 641px) and (max-width: 1200px) {
