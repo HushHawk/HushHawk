@@ -27,13 +27,14 @@ export const NAV_GROUPS = [
   { label: 'Communications', items: [
     { name: 'Contacts', path: '/contacts' },
     { name: 'Communications', path: '/communications' },
-    { name: 'Video Meetings', path: '/video-meetings' }
+    { name: 'Video Meetings', path: '/video-meetings' },
+    { name: 'Calendar & Scheduling', path: '/calendar' }
   ] },
   { label: 'Operations', items: [
     { name: 'Document Center', path: '/document-center' },
     { name: 'Contracts', path: '/contracts' },
+    { name: 'Title & Escrow', path: '/title-escrow' },
     { name: 'Tasks', path: '/tasks' },
-    { name: 'Calendar & Scheduling', path: '/calendar' },
     { name: 'Automations', path: '/automations' },
     { name: 'Team & Operations', path: '/team' }
   ] },

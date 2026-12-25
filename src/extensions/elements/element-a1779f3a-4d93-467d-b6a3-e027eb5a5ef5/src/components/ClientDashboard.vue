@@ -1,13 +1,8 @@
 <template>
   <div class="cx-page cdash">
     <!-- Live line: what is arriving from Podio and when this page last changed -->
-    <!-- KPI strip -->
-    <div class="cx-panel cx-kpis cd-kpis">
-      <a v-for="k in kpis" :key="k.label" class="cx-kpi cd-kpi" :href="k.path" :title="[k.note, k.help].filter(Boolean).join(' · ')" @click="go(k.path, $event)">
-        <span class="cx-kpi-ico" :class="'cd-k-' + k.tone"><HhIcon :name="k.icon" /></span><div><strong>{{ k.value }}</strong><span>{{ k.label }}</span><small v-if="k.short" class="cd-note">{{ k.short }}</small></div>
-      </a>
-      <Teleport defer to="#hh-live-slot"><button class="cd-livechip" :class="{ off: live && !live.ok }" :disabled="refreshing" :title="(live && !live.ok ? 'Reconnecting… ' : 'Live · ') + liveText + (refreshNote ? ' · ' + refreshNote : '') + ' · Click to read Podio now'" @click="refreshNow"><span class="cd-live-dot" :class="{ off: live && !live.ok }"></span><b>{{ refreshing ? 'Refreshing' : live && !live.ok ? 'Reconnecting' : 'Live' }}</b><HhIcon name="refresh" :class="{ spin: refreshing }" /></button></Teleport>
-    </div>
+    <!-- The top KPI strip was removed (Dec 24 notes, item 3); its pages stay reachable from the panels and the menu. -->
+    <Teleport defer to="#hh-live-slot"><button class="cd-livechip" :class="{ off: live && !live.ok }" :disabled="refreshing" :title="(live && !live.ok ? 'Reconnecting… ' : 'Live · ') + liveText + (refreshNote ? ' · ' + refreshNote : '') + ' · Click to read Podio now'" @click="refreshNow"><span class="cd-live-dot" :class="{ off: live && !live.ok }"></span><b>{{ refreshing ? 'Refreshing' : live && !live.ok ? 'Reconnecting' : 'Live' }}</b><HhIcon name="refresh" :class="{ spin: refreshing }" /></button></Teleport>
 
     <div class="cx-row cd-row1">
       <!-- Work these first -->
@@ -25,12 +20,13 @@
           <button class="cx-btn red" :class="{ sel: workTab === 'act' }" @click="workTab = 'act'"><HhIcon name="flame" /> Act Now ({{ d.work.counts.actNow || 0 }})</button>
           <button class="cx-btn" :class="{ sel: workTab === 'new' }" @click="workTab = 'new'"><span class="cx-up"><HhIcon name="plus" /></span> New Leads ({{ d.work.counts.newLeads || 0 }})</button>
           <button class="cx-btn" @click="go('/follow-ups')"><HhIcon name="refresh" /> Follow-Ups ({{ d.work.counts.followUps || 0 }})</button>
-          <button class="cx-btn" :class="{ sel: workTab === 'offer' }" @click="workTab = 'offer'"><HhIcon name="tag" /> Offer Ready ({{ d.work.counts.offerReady || 0 }})</button>
+          <button class="cx-btn" :class="{ sel: workTab === 'docs' }" @click="workTab = 'docs'"><HhIcon name="file" /> Generate Documents</button>
         </div>
-        <div v-if="workRows.length" class="cx-table-wrap">
+        <GenerateDocuments v-if="workTab === 'docs'" :start="docAsk" />
+        <div v-else-if="workRows.length" class="cx-table-wrap">
           <table class="cx-table cd-fixed">
-            <colgroup><col style="width:10%"><col style="width:14%"><col style="width:16%"><col style="width:13%"><col style="width:17%"><col style="width:20%"><col style="width:10%"></colgroup>
-            <thead><tr><th title="Priority"><span class="cd-th-l">Priority</span><span class="cd-th-s">Pri.</span></th><th>Source</th><th>Lead / Property</th><th>Owner</th><th title="Signal / Reason"><span class="cd-th-l">Signal / Reason</span><span class="cd-th-s">Signal</span></th><th title="Next Action"><span class="cd-th-l">Next Action</span><span class="cd-th-s">Action</span></th><th title="Assigned"><span class="cd-th-l">Assigned</span><span class="cd-th-s">Who</span></th></tr></thead>
+            <colgroup><col style="width:9%"><col style="width:12%"><col style="width:16%"><col style="width:12%"><col style="width:16%"><col style="width:17%"><col style="width:8%"><col style="width:10%"></colgroup>
+            <thead><tr><th title="Priority"><span class="cd-th-l">Priority</span><span class="cd-th-s">Pri.</span></th><th>Source</th><th>Lead / Property</th><th>Owner</th><th title="Signal / Reason"><span class="cd-th-l">Signal / Reason</span><span class="cd-th-s">Signal</span></th><th title="Next Action"><span class="cd-th-l">Next Action</span><span class="cd-th-s">Action</span></th><th title="Assigned"><span class="cd-th-l">Assigned</span><span class="cd-th-s">Who</span></th><th title="Mark it done"><span class="cd-th-l">Complete</span><span class="cd-th-s">Done</span></th></tr></thead>
             <tbody>
               <tr v-for="w in workShown" :key="w.id">
                 <td><span class="cx-chip" :class="prioClass(w.priority)">{{ w.priority }}</span></td>
@@ -38,34 +34,37 @@
                 <td class="cd-ellip"><a class="cd-lead" :href="'/seller-leads?lead=' + encodeURIComponent(w.id)" :title="'Open ' + w.lead" @click="go('/seller-leads?lead=' + encodeURIComponent(w.id), $event)">{{ w.lead }}</a></td>
                 <td class="cd-ellip">{{ w.owner }}</td>
                 <td><span class="cx-chip pink">{{ w.signals.length ? w.signals.slice(0, 2).join(' + ') : 'New lead' }}</span></td>
-                <td><button class="cx-btn gold sm" @click="doAction(w)"><HhIcon :name="actIcon(w.nextAction)" /> {{ w.nextAction }}</button></td>
+                <td><button class="cx-btn gold sm" :title="actionTitle(w)" @click="doAction(w)"><HhIcon :name="actIcon(w.nextAction)" /> {{ w.nextAction }}</button></td>
                 <td><span class="cd-av" :title="assignee(w) || 'Unassigned'">{{ initials(assignee(w)) }}</span></td>
+                <td><button class="cd-done" :disabled="completing === w.id" :title="'Mark ' + w.lead + ' complete. It leaves this list and stays in the history.'" :aria-label="'Complete ' + w.lead" @click="complete(w)"><HhIcon name="check" /></button></td>
               </tr>
             </tbody>
           </table>
         </div>
         <div v-else class="cx-empty">{{ loaded ? 'Nothing waiting here right now.' : 'Loading…' }}</div>
-        <div v-if="workRows.length > 5" class="cd-more"><button class="cx-link" @click="workAll = !workAll">{{ workAll ? 'Show fewer' : `View All (${workRows.length})` }}</button><button class="cx-link" @click="go('/seller-leads')">Open Seller Leads</button></div>
+        <p v-if="workNote" class="cd-worknote" role="status">{{ workNote.text }} <button v-if="workNote.undo" class="cx-link" @click="reopen(workNote.undo)">Undo</button></p>
+        <div v-if="workTab !== 'docs'" class="cd-more"><button class="cx-link" @click="openHistory"><HhIcon name="clock" /> Completed (last 30 days)</button><template v-if="workRows.length > 5"><button class="cx-link" @click="workAll = !workAll">{{ workAll ? 'Show fewer' : `View All (${workRows.length})` }}</button><button class="cx-link" @click="go('/seller-leads')">Open Seller Leads</button></template></div>
       </div>
 
       <!-- Deals in progress -->
       <div class="cx-panel">
         <div class="cx-head"><span class="cd-badge gold" aria-hidden="true"><HhIcon name="handshake" /></span><div><h3>Deals in Progress</h3><p>Track every active deal from contract to closing.</p></div></div>
         <div class="cd-deal-tiles">
-          <div class="cd-dt green"><span><HhIcon name="folderOpen" /></span><b>{{ d.deals.counts.inEscrow || 0 }}</b><small>In Escrow</small></div>
-          <div class="cd-dt blue"><span><HhIcon name="landmark" /></span><b>{{ d.deals.counts.inTitle || 0 }}</b><small>Dispositions</small></div>
-          <div class="cd-dt gold"><span><HhIcon name="file" /></span><b>{{ d.deals.counts.underContract || 0 }}</b><small>Under Contract</small></div>
-          <div class="cd-dt purple"><span><HhIcon name="calendar" /></span><b>{{ d.deals.counts.closingSoon || 0 }}</b><small>Closing Soon (≤ 30 Days)</small></div>
-          <div class="cd-dt red"><span><HhIcon name="alert" /></span><b>{{ d.deals.counts.stalled || 0 }}</b><small>Stalled</small></div>
+          <button class="cd-dt total" title="Every property under contract right now, in every stage" @click="go('/title-escrow?show=all')"><span><HhIcon name="handshake" /></span><b>{{ d.deals.counts.totalUnderContract || 0 }}</b><small>Total Under Contract</small></button>
+          <button class="cd-dt green" title="Open Title &amp; Escrow" @click="go('/title-escrow')"><span><HhIcon name="folderOpen" /></span><b>{{ d.deals.counts.inEscrow || 0 }}</b><small>In Escrow</small></button>
+          <button class="cd-dt blue" title="Open Dispositions" @click="go('/dispositions')"><span><HhIcon name="landmark" /></span><b>{{ d.deals.counts.inTitle || 0 }}</b><small>Dispositions</small></button>
+          <button class="cd-dt gold" title="Open Contracts" @click="go('/contracts')"><span><HhIcon name="file" /></span><b>{{ d.deals.counts.underContract || 0 }}</b><small>Under Contract</small></button>
+          <button class="cd-dt purple" title="Open Title &amp; Escrow, closing in 30 days" @click="go('/title-escrow?show=soon')"><span><HhIcon name="calendar" /></span><b>{{ d.deals.counts.closingSoon || 0 }}</b><small>Closing Soon (≤ 30 Days)</small></button>
+          <button class="cd-dt red" title="Open Acquisitions" @click="go('/acquisitions')"><span><HhIcon name="alert" /></span><b>{{ d.deals.counts.stalled || 0 }}</b><small>Stalled</small></button>
         </div>
-        <div v-if="d.deals.rows.length" class="cx-table-wrap cd-scroll">
-          <table class="cx-table cd-fixed2">
+        <div v-if="d.deals.rows.length" class="cx-table-wrap cd-scroll cd-deals-scroll">
+          <table class="cx-table cd-fixed2 cd-deals-table">
             <colgroup><col style="width:27%"><col style="width:17%"><col style="width:38%"><col style="width:18%"></colgroup>
             <thead><tr><th>Property / Deal</th><th>Status</th><th>Deal Progress (Milestones)</th><th>Target Close</th></tr></thead>
             <tbody>
               <tr v-for="r in d.deals.rows" :key="r.id" class="cd-rowlink" title="Open this deal" @click="go('/acquisitions?deal=' + encodeURIComponent(r.id))">
                 <td><div class="cd-prop"><span class="cd-thumb"><HhIcon name="home" /></span><div><b>{{ r.address }}</b><small class="cx-muted">{{ r.city || 'Jacksonville, FL' }}</small></div></div></td>
-                <td><span class="cx-chip" :class="stageClass(r.status)">{{ r.status }}</span></td>
+                <td><span class="cx-chip" :class="stageClass(r.status)" @click.stop="r.status === 'In Escrow' && go('/title-escrow?deal=' + encodeURIComponent(r.id))">{{ r.status }}</span></td>
                 <td>
                   <div class="cd-steps">
                     <span v-for="(s, i) in r.steps" :key="s.name" class="cd-step" :class="{ done: s.done }"><i></i><small>{{ s.name }}</small><em v-if="i < r.steps.length - 1" :class="{ done: s.done && r.steps[i + 1].done }"></em></span>
@@ -81,26 +80,30 @@
     </div>
 
     <div class="cx-row cd-row2">
-      <!-- messages -->
+      <!-- Messages & Calls (Dec 24 notes, item 8, Option A): pick a channel, then a mailbox. Each count opens that exact filtered list. -->
       <div class="cx-panel">
-        <div class="cx-head"><span class="cd-badge gold" aria-hidden="true"><HhIcon name="message" /></span><div><h3>Messages &amp; Calls</h3><p>All your emails, texts and phone calls in one place.</p></div></div>
-        <div class="cd-tabs4 three">
-          <button class="cx-btn" :class="{ gold: msgTab === '' }" @click="msgTab = ''"><HhIcon name="inbox" /> All ({{ d.messages.total }})</button>
-          <button class="cx-btn" :class="{ gold: msgTab === 'email' }" @click="msgTab = 'email'"><HhIcon name="mail" /> Email ({{ d.messages.email.threads || 0 }})</button>
-          <button class="cx-btn" :class="{ gold: msgTab === 'text' }" @click="msgTab = 'text'"><HhIcon name="message" /> Text ({{ d.messages.text.threads || 0 }})</button>
-          <button class="cx-btn" :class="{ gold: msgTab === 'calls' }" @click="msgTab = 'calls'"><HhIcon name="phone" /> Calls ({{ d.messages.calls.threads || 0 }})</button>
+        <div class="cx-head"><span class="cd-badge gold" aria-hidden="true"><HhIcon name="message" /></span><div><h3>Messages &amp; Calls</h3><p>Choose a channel, then open a mailbox.</p></div></div>
+        <div class="cd-mq-tabs">
+          <button :class="{ on: msgTab === 'email' }" @click="msgTab = 'email'"><HhIcon name="mail" /> Email · {{ q.emailUnread }} unread</button>
+          <button :class="{ on: msgTab === 'text' }" @click="msgTab = 'text'"><HhIcon name="message" /> Texts · {{ q.text.unread }} unread</button>
+          <button :class="{ on: msgTab === 'calls' }" @click="msgTab = 'calls'"><HhIcon name="phone" /> {{ q.calls.missed }} missed call{{ q.calls.missed === 1 ? '' : 's' }}</button>
+          <button :class="{ on: msgTab === 'social' }" @click="msgTab = 'social'"><HhIcon name="users" /> Social · {{ q.social.unread }} unread</button>
         </div>
-        <div class="cd-msg-grid">
-          <div class="cd-msg-accounts">
-            <label class="cd-acct" :class="{ dim: msgTab && msgTab !== 'email' }"><span><HhIcon name="mail" /> Email Account</span><select class="cx-input" @change="openChannel('email')"><option>{{ channelLabel('email') }} ({{ d.messages.email.threads || 0 }})</option></select></label>
-            <label class="cd-acct" :class="{ dim: msgTab && msgTab !== 'text' }"><span><HhIcon name="message" /> Text Number</span><select class="cx-input" @change="openChannel('text')"><option>{{ channelLabel('text') }} ({{ d.messages.text.threads || 0 }})</option></select></label>
-            <label class="cd-acct" :class="{ dim: msgTab && msgTab !== 'calls' }"><span><HhIcon name="phone" /> Call Line</span><select class="cx-input" @change="openChannel('calls')"><option>{{ channelLabel('calls') }} ({{ d.messages.calls.threads || 0 }})</option></select></label>
-          </div>
-          <div class="cd-msg-counts">
-            <button v-for="c in channels" :key="c.k" :class="{ dim: msgTab && msgTab !== c.k }" @click="openChannel(c.k)"><span><HhIcon :name="c.i" /></span><b>{{ c.l }}</b><em :class="{ zero: !(d.messages[c.k] || {}).unread }">{{ (d.messages[c.k] || {}).unread || 0 }} Unread</em></button>
-          </div>
+        <div class="cd-mq-wrap">
+          <table class="cd-mq">
+            <thead><tr><th>{{ msgTab === 'email' ? 'Mailbox' : msgTab === 'calls' ? 'Line' : msgTab === 'text' ? 'Number' : 'Account' }}</th><th>{{ msgTab === 'calls' ? 'Missed' : 'Unread' }}</th><th v-if="msgTab !== 'calls'">Needs a reply</th><th>Action</th></tr></thead>
+            <tbody>
+              <tr v-for="r in mqRows" :key="r.key">
+                <td><span class="cd-mq-ico"><HhIcon :name="r.icon" /></span><span class="cd-mq-name"><b>{{ r.name }}</b><small v-if="r.sub">{{ r.sub }}</small></span></td>
+                <td><button class="cd-mq-n blue" :class="{ zero: !r.unread }" :title="'Open ' + (msgTab === 'calls' ? 'missed calls' : 'unread messages') + ' in ' + r.name" @click="go(r.unreadLink)">{{ r.unread }}</button></td>
+                <td v-if="msgTab !== 'calls'"><button class="cd-mq-n" :class="r.needsReply ? 'red' : 'green'" :title="r.needsReply ? 'Open the ones waiting on us' : 'Nothing waiting on us'" @click="go(r.replyLink)">{{ r.needsReply || '' }}<HhIcon v-if="!r.needsReply" name="check" /></button></td>
+                <td><button class="cx-btn gold sm" @click="go(r.openLink)">{{ msgTab === 'calls' ? 'Open calls' : 'Open mailbox' }}</button></td>
+              </tr>
+              <tr v-if="!mqRows.length"><td colspan="4" class="cx-muted">{{ loaded ? 'Nothing here yet.' : 'Loading…' }}</td></tr>
+            </tbody>
+          </table>
         </div>
-        <button class="cx-btn block cd-open" @click="go('/communications')"><HhIcon name="mail" /> Open Communications</button>
+        <small class="cd-mq-note">{{ msgTab === 'calls' ? 'Missed calls open only missed and unanswered calls.' : 'Unread and Needs a reply are separate lists; one message can be in both. Red turns green once answered, and every message stays in the full log.' }}</small>
       </div>
 
       <!-- live data -->
@@ -179,6 +182,15 @@
       </div>
     </div>
     <p v-if="error" class="cx-muted">{{ error }}</p>
+
+    <Teleport to="body"><div v-if="history" class="cd-hist-bg" @click.self="history = null"><div class="cx-panel cd-hist" role="dialog" aria-label="Completed in the last 30 days">
+      <div class="cx-head"><span class="cx-ico"><HhIcon name="clock" /></span><div><h3>Completed (last 30 days)</h3><p>Who signed off each item, and when.</p></div><button class="cx-btn sm cd-hist-x" title="Close" @click="history = null"><HhIcon name="x" /></button></div>
+      <div v-if="history.length" class="cd-hist-list">
+        <table class="cx-table"><thead><tr><th>Lead / Property</th><th>Owner</th><th>Signed off by</th><th>When</th><th></th></tr></thead>
+          <tbody><tr v-for="h in history" :key="h.id + h.at"><td>{{ h.lead || h.id }}</td><td>{{ h.owner || '—' }}</td><td>{{ h.by }}</td><td class="cd-nowrap">{{ dateTime(h.at) }}</td><td><button class="cx-link" @click="reopen(h.id)">Reopen</button></td></tr></tbody></table>
+      </div>
+      <div v-else class="cx-empty">Nothing completed in the last 30 days.</div>
+    </div></div></Teleport>
   </div>
 </template>
 
@@ -186,12 +198,24 @@
 import { onLive } from '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/live.js';
 import { dial } from '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/dial.js';
 import { when } from '@/_front/helpers/when.js';
+import GenerateDocuments from './GenerateDocuments.vue';
 const EMPTY = { kpis: {}, work: { counts: {}, rows: [] }, deals: { counts: {}, rows: [] }, messages: { email: {}, text: {}, calls: {}, total: 0 }, liveData: { total: 0, byPillar: [], feed: [] }, radar: { rows: [], total: 0 } };
 export default {
   name: 'ClientDashboard',
+  components: { GenerateDocuments },
   emits: ['navigate'],
-  data() { return { d: EMPTY, loaded: false, error: '', workTab: 'act', liveFilter: '', msgTab: '', leads: {}, rSort: 'score', rSignal: '', rCounty: '', workAll: false, feedOpen: false, live: null, refreshing: false, refreshNote: '', changedAt: 0, now: Date.now() }; },
+  data() { return { d: EMPTY, loaded: false, error: '', workTab: 'act', liveFilter: '', msgTab: 'email', leads: {}, docAsk: '', completing: '', workNote: null, history: null, rSort: 'score', rSignal: '', rCounty: '', workAll: false, feedOpen: false, live: null, refreshing: false, refreshNote: '', changedAt: 0, now: Date.now() }; },
   computed: {
+    q() { const x = (this.d.messages || {}).queue || {}; return { mailboxes: x.mailboxes || [], emailUnread: x.emailUnread || 0, emailNeedsReply: x.emailNeedsReply || 0, text: x.text || { unread: 0, needsReply: 0 }, calls: x.calls || { missed: 0 }, social: x.social || { unread: 0, needsReply: 0 } }; },
+    // One row per mailbox (email), or one row for texts, calls and social. Each number opens the same filter in Communications.
+    mqRows() {
+      const C = (ch, extra) => '/communications?channel=' + ch + extra;
+      if (this.msgTab === 'email') return this.q.mailboxes.map(m => { const mb = '&mailbox=' + encodeURIComponent(m.addr || '_none');
+        return { key: m.addr || '_none', name: m.name, sub: m.addr && m.addr !== m.name ? m.addr : '', icon: this.mailIcon(m.name), unread: m.unread, needsReply: m.needsReply, unreadLink: C('Email', mb + '&status=Unread'), replyLink: C('Email', mb + '&status=' + encodeURIComponent('Awaiting Response')), openLink: C('Email', mb) }; });
+      if (this.msgTab === 'text') return [{ key: 'text', name: 'All text numbers', sub: 'smrtPhone through Podio', icon: 'message', unread: this.q.text.unread, needsReply: this.q.text.needsReply, unreadLink: C('Text', '&status=Unread'), replyLink: C('Text', '&status=' + encodeURIComponent('Awaiting Response')), openLink: C('Text', '') }];
+      if (this.msgTab === 'calls') return [{ key: 'calls', name: 'All call lines', sub: 'smrtPhone', icon: 'phone', unread: this.q.calls.missed, unreadLink: C('Calls', '&only=missed'), openLink: C('Calls', '') }];
+      return [{ key: 'social', name: 'Facebook, Instagram and WhatsApp', sub: '', icon: 'users', unread: this.q.social.unread, needsReply: this.q.social.needsReply, unreadLink: '/communications?status=Unread&channel=Social', replyLink: '/communications?channel=Social&status=' + encodeURIComponent('Awaiting Response'), openLink: '/communications?channel=Social' }];
+    },
     recentMsgs() { return ((this.d.messages || {}).recent || []).slice(0, 8); },
     newestLeads() { return (this.d.work.rows || []).slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 8); },
     liveText() {
@@ -217,7 +241,7 @@ export default {
     workRows() {
       const rows = this.d.work.rows || [];
       if (this.workTab === 'new') return rows.filter(r => String(r.status).toUpperCase() === 'NEW');
-      if (this.workTab === 'offer') return rows.filter(r => /OFFER/i.test(r.status));
+
       return rows.filter(r => r.priority !== 'Medium').concat(rows.filter(r => r.priority === 'Medium')).slice(0, 25);
     },
     workShown() { return this.workAll ? this.workRows : this.workRows.slice(0, 5); },
@@ -287,13 +311,37 @@ export default {
     assignee(w) { const l = this.leads[w.id]; return (l && l.assignee) || ''; },
     initials(n) { n = String(n || '').trim(); if (!n) return '—'; const p = n.split(/\s+/); return ((p[0] || '')[0] + ((p[1] || '')[0] || '')).toUpperCase(); },
     shortSrc(s) { return String(s || 'Unknown').replace(/ Campaign$/, '').replace(/ CRM Sync$/, '').replace(/ \(Detail Required\)$/, ''); },
+    // Each action goes to this lead's own conversation (exact person, channel and thread), never to a general inbox (item 5).
     doAction(w) {
-      const l = this.leads[w.id] || {}, a = String(w.nextAction || '');
-      if (/call/i.test(a) && l.phone) { dial(l.phone); return; }
-      if (/reply|text|email/i.test(a)) return this.go('/communications');
-      if (/offer/i.test(a)) return this.go('/deal-analyzer');
-      this.go('/seller-leads');
+      const l = this.leads[w.id] || {}, a = String(w.nextAction || ''), c = w.conversation, phone = l.phone || w.phone;
+      if (/call/i.test(a) && phone) { dial(phone); return; }
+      if (/offer/i.test(a)) { this.docAsk = 'Purchase agreement for ' + (w.lead && w.lead !== '—' ? w.lead : w.owner); this.workTab = 'docs'; return; }
+      if (c) return this.go('/communications?thread=' + encodeURIComponent(c.threadId) + '&focus=' + (/text/i.test(a) && c.channel === 'text' ? 'text' : c.channel) + '&who=' + encodeURIComponent(w.owner));
+      this.workNote = { text: `There is no conversation with ${w.owner} yet${w.email || phone ? ' (' + (w.email || phone) + ')' : ''}. Open the lead to reach them.` };
+      this.go('/seller-leads?lead=' + encodeURIComponent(w.id));
     },
+    actionTitle(w) { const c = w.conversation; return c ? `${w.nextAction}: opens ${w.owner}'s ${c.channel === 'email' ? 'email' : 'text'} conversation with ${c.to}` : `No conversation with ${w.owner} yet`; },
+    async complete(w) {
+      this.completing = w.id;
+      try {
+        const r = await fetch('/api/v1/dashboard/work/' + encodeURIComponent(w.id) + '/complete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lead: w.lead, owner: w.owner, action: w.nextAction }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'Could not complete it.');
+        this.d = { ...this.d, work: { ...this.d.work, rows: this.d.work.rows.filter(x => x.id !== w.id) } };
+        this.workNote = { text: `${w.lead} marked complete by ${j.by}.`, undo: w.id };
+      } catch (e) { this.workNote = { text: e.message }; } finally { this.completing = ''; }
+    },
+    async reopen(id) {
+      const r = await fetch('/api/v1/dashboard/work/' + encodeURIComponent(id) + '/complete', { method: 'DELETE' }).catch(() => null);
+      this.workNote = r && r.ok ? { text: 'Reopened. It is back in the list.' } : { text: 'Could not reopen it.' };
+      if (this.history) this.history = this.history.filter(h => h.id !== id);
+      this.load(true);
+    },
+    async openHistory() {
+      const r = await fetch('/api/v1/dashboard/work/history?days=30').catch(() => null), j = r && r.ok ? await r.json() : { items: [] };
+      this.history = j.items || [];
+    },
+    mailIcon(n) { n = String(n || ''); return /acqui|offer|deal/i.test(n) ? 'home' : /title|clos|escrow/i.test(n) ? 'file' : /market|outreach/i.test(n) ? 'megaphone' : /client|relation/i.test(n) ? 'users' : 'mail'; },
     channelLabel(k) { const c = (this.d.messages[k] || {}).platform_id; return k === 'email' ? 'All inboxes' : k === 'text' ? (c ? 'All numbers' : 'No number yet') : (c ? 'All lines' : 'No line yet'); },
     openChannel(k) { this.msgTab = k; this.go('/communications?channel=' + ({ email: 'Email', text: 'Text', calls: 'Calls' }[k] || '')); },
     // Live Data opens County Data Operations, carrying the picked signal category.
@@ -355,7 +403,28 @@ export default {
 .cd-cat.on { border-color: #f1c75b; background: linear-gradient(180deg, rgba(241, 199, 91, .22), rgba(241, 199, 91, .08)); } .cd-cat.empty { opacity: .6; }
 .cd-feed { display: flex; gap: 6px; align-items: flex-start; } .cd-feed > .hh-icon { color: #f1c75b; margin-top: 2px; }
 .cd-radar-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; } .cd-radar-filters label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #9fb4d3; } .cd-radar-filters .cx-input { padding: 5px 8px; font-size: 12px; }
-.cd-deal-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.cd-deal-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+button.cd-dt { font: inherit; text-align: left; cursor: pointer; } button.cd-dt:hover { filter: brightness(1.12); box-shadow: 0 0 0 2px rgba(241, 199, 91, .55); }
+.cd-dt.total { background: linear-gradient(180deg, #f3d27c, #c99a2e); border-color: #ffe7a3; color: #1a1205; } .cd-dt.total small { font-weight: 700; }
+/* Deals table: scrolls inside its own box both ways, so the dashboard never stretches (item 7). */
+.cd-deals-scroll { max-height: 250px; overflow: auto !important; } .cd-deals-table { min-width: 720px; } .cd-deals-scroll thead th { position: sticky; top: 0; z-index: 1; background: #0b1f3d; }
+/* Work These First: Complete action and history (item 4) */
+.cd-done { width: 30px; height: 30px; border-radius: 50%; border: 1px solid #3fd07b; background: rgba(47, 191, 113, .14); color: #7fe0a8; display: grid; place-items: center; cursor: pointer; } .cd-done:hover { background: #1f9a52; color: #fff; } .cd-done:disabled { opacity: .5; }
+.cd-worknote { margin: 6px 2px 0; font-size: 12.5px; color: #cfe0f7; } .cd-more .cx-link { display: inline-flex; gap: 5px; align-items: center; }
+.cd-hist-bg { position: fixed; inset: 0; z-index: 9000; background: rgba(2, 8, 20, .6); display: grid; place-items: center; padding: 16px; }
+.cd-hist { width: min(760px, 100%); max-height: 86vh; overflow: auto; position: relative; padding: 18px; } .cd-hist .cx-head p { margin: 2px 0 0; font-size: 12.5px; color: #b9c6db; } .cd-hist-x { position: absolute; top: 12px; right: 12px; }
+/* Messages & Calls, Option A (item 8) */
+.cd-mq-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+.cd-mq-tabs button { display: inline-flex; gap: 6px; align-items: center; justify-content: center; padding: 7px 6px; border-radius: 8px; border: 1px solid rgba(86, 160, 255, .45); background: rgba(8, 22, 45, .7); color: #e8eef8; font: 700 12px 'Inter', sans-serif; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cd-mq-tabs button.on { background: linear-gradient(180deg, #f8d977, #e0aa2c); color: #1a1205; border-color: #ffe7a3; }
+.cd-mq-wrap { max-height: 210px; overflow: auto; border-radius: 9px; background: #f4f8fd; }
+.cd-mq { width: 100%; border-collapse: collapse; color: #0f1d33; font-size: 13px; } .cd-mq th { position: sticky; top: 0; background: #dce8f6; color: #2c4466; text-align: left; font-weight: 700; padding: 7px 10px; font-size: 12px; }
+.cd-mq th:nth-child(n+2) { text-align: center; } .cd-mq td { padding: 6px 10px; border-top: 1px solid #e1e9f3; } .cd-mq td:nth-child(n+2) { text-align: center; } .cd-mq td:first-child { display: flex; gap: 8px; align-items: center; }
+.cd-mq-ico { flex: none; width: 30px; height: 30px; border-radius: 50%; background: #e3eefb; color: #2a5ea8; display: grid; place-items: center; } .cd-mq-name { display: flex; flex-direction: column; min-width: 0; } .cd-mq-name small { color: #5a6b85; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+.cd-mq-n { border: 0; background: transparent; font: 800 18px 'Inter', sans-serif; cursor: pointer; padding: 2px 8px; border-radius: 6px; display: inline-flex; align-items: center; } .cd-mq-n:hover { background: rgba(42, 94, 168, .1); }
+.cd-mq-n.blue { color: #1d5ead; } .cd-mq-n.red { color: #c0262d; } .cd-mq-n.green { color: #1f9a52; } .cd-mq-n.zero { color: #8a9ab3; }
+.cd-mq-note { display: block; margin-top: 6px; font-size: 11.5px; color: #a9b8cf; }
+@media (max-width: 1450px) { .cd-deal-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cd-mq-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .cd-dt { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 8px; padding: 8px 10px; border-radius: 9px; color: #fff; border: 1px solid transparent; }
 .cd-dt span { grid-row: span 2; font-size: 24px; } .cd-dt b { font-size: 22px; line-height: 1; } .cd-dt small { font-size: 11.5px; line-height: 1.15; }
 .cd-dt.green { background: linear-gradient(180deg, #1f9a52, #0f6a37); border-color: #3fd07b; } .cd-dt.blue { background: linear-gradient(180deg, #2f7fd6, #1a4f99); border-color: #5aa7f0; }

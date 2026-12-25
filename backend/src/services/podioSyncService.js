@@ -525,6 +525,9 @@ export class PodioSyncService {
         const isEmail = typeText.toLowerCase().includes('email') && !typeText.toLowerCase().includes('call');
         const phone = !isEmail && typeof contactPhone === 'string' ? contactPhone.trim() || null : null;
         const email = typeof contactEmail === 'string' ? contactEmail.trim() || null : null;
+        // Our own side of the message: the mailbox it came to (or went out from), for the mailbox tabs in Communications.
+        const ownSide = fMap[isInbound ? 'To Email' : 'From Email'];
+        const mailbox = isEmail && typeof ownSide === 'string' && ownSide.includes('@') ? ownSide.trim().toLowerCase() : null;
         // On an email we sent, the caller name is our own address; the conversation is with the person it went to.
         if (isEmail && !isInbound && email && String(callerName).includes('@')) callerName = email;
 
@@ -593,8 +596,8 @@ export class PodioSyncService {
         // Upsert thread in core.conversation_desk_threads
         const { rows: [thread] } = await pool.query(`
             INSERT INTO core.conversation_desk_threads 
-            (id, platform_id, contact_name, contact_phone, contact_email, property_address, property_city, property_state, status, unread_count, last_message_preview, last_message_at, created_at, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, '', '', 'Active', $7, $8, $9, $9, $9)
+            (id, platform_id, contact_name, contact_phone, contact_email, property_address, property_city, property_state, status, unread_count, last_message_preview, last_message_at, created_at, updated_at, mailbox)
+            VALUES ($1, $2, $3, $4, $5, $6, '', '', 'Active', $7, $8, $9, $9, $9, $10)
             ON CONFLICT (id) DO UPDATE SET
                 last_message_preview = CASE
                     WHEN EXCLUDED.last_message_at >= core.conversation_desk_threads.last_message_at
@@ -602,6 +605,7 @@ export class PodioSyncService {
                 last_message_at = GREATEST(core.conversation_desk_threads.last_message_at, EXCLUDED.last_message_at),
                 contact_phone = CASE WHEN EXCLUDED.platform_id = 'email' THEN core.conversation_desk_threads.contact_phone ELSE COALESCE(EXCLUDED.contact_phone, core.conversation_desk_threads.contact_phone) END,
                 contact_email = COALESCE(EXCLUDED.contact_email, core.conversation_desk_threads.contact_email),
+                mailbox = COALESCE(EXCLUDED.mailbox, core.conversation_desk_threads.mailbox),
                 updated_at = NOW()
             RETURNING (xmax = 0) AS created
         `, [
@@ -613,7 +617,8 @@ export class PodioSyncService {
             propAddress,
             isInbound ? 1 : 0,
             content.slice(0, 200),
-            itemDate
+            itemDate,
+            mailbox
         ]);
 
         // The app's item list only gives a file count; the files themselves come with the full item.

@@ -116,7 +116,7 @@ export class AppointmentService {
         for (const event of db.data.crm.calendar_events) {
             const team = cleanMinutes(event.reminders), client = event.clientReminders ? [1440, 30] : [];
             const slack = Slack.configured() && Slack.wants(event) ? [SLACK_REMINDER_MINUTES] : [];
-            if (event.completed || (!team.length && !client.length && !slack.length)) continue;
+            if (event.completed || event.status === 'Canceled' || (!team.length && !client.length && !slack.length)) continue;
             for (const date of occurrenceDates(event, from, to)) {
                 const at = easternInstant(date, event.time); if (!at) continue;
                 const due = n => { const t = at.getTime() - n * MIN; return now.getTime() >= t && now < at && new Date(event.reminders_set_at || event.created_at).getTime() <= t; };

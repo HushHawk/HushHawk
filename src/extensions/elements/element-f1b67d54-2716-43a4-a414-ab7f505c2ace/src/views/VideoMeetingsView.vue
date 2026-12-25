@@ -42,7 +42,9 @@
                 <tr v-for="m in upcoming" :key="m.id" :class="{ sel: selected && selected.id === m.id }" @click="selected = m">
                   <td>{{ m.dayLabel }}</td><td>{{ m.time }}</td><td><b>{{ m.title }}</b></td><td><span class="vm-plat"><ProviderLogo :name="m.platform" :size="18" /> {{ m.platform }}</span></td><td>{{ m.rep || '—' }}</td><td><HhIcon name="users" /> {{ people(m) }}</td>
                   <td><span class="vm-pill">{{ m.address || 'Company' }}</span></td>
-                  <td><button class="cx-btn green sm" :disabled="!m.link" :title="m.link ? 'Open the meeting link' : 'No meeting link on this appointment'" @click.stop="open(m.link)"><HhIcon name="play" /> Join</button></td>
+                  <td class="vm-acts"><button class="cx-btn green sm" :disabled="!m.link" :title="m.link ? 'Open the meeting link' : 'No meeting link on this appointment'" @click.stop="open(m.link)"><HhIcon name="play" /> Join</button>
+                    <button class="cx-btn sm vm-ico" title="Reschedule" aria-label="Reschedule this meeting" @click.stop="selected = m; form = { event: m }"><HhIcon name="calendar" /></button>
+                    <button class="cx-btn sm vm-ico" title="Cancel meeting" aria-label="Cancel this meeting" @click.stop="askCancel(m)"><HhIcon name="x" /></button></td>
                 </tr>
               </tbody>
             </table>
@@ -55,8 +57,8 @@
             <dt>Jitsi Meet</dt><dd><span class="cx-chip green">Works now</span> <small class="cx-muted">No account needed.</small></dd></dl>
           <p class="cx-muted">With Zoom connected, Start Meeting Now and Schedule Meeting create real Zoom meetings, cloud recordings are turned on, and recordings and transcripts show below.</p></div>
         <template v-else-if="tab === 'Meeting History'">
-          <div v-if="past.length" class="cx-table-wrap"><table class="cx-table light"><thead><tr><th>Date</th><th>Time</th><th>Meeting Title</th><th>Platform</th><th>Host</th><th>Property / Deal</th></tr></thead>
-            <tbody><tr v-for="m in past" :key="'p' + m.id" :class="{ sel: selected && selected.id === m.id }" @click="selected = m"><td>{{ m.dayLabel }}</td><td>{{ m.time }}</td><td><b>{{ m.title }}</b></td><td><span class="vm-plat"><ProviderLogo :name="m.platform" :size="18" /> {{ m.platform }}</span></td><td>{{ m.rep || '—' }}</td><td><span class="vm-pill">{{ m.address || 'Company' }}</span></td></tr></tbody></table></div>
+          <div v-if="past.length" class="cx-table-wrap"><table class="cx-table light"><thead><tr><th>Date</th><th>Time</th><th>Meeting Title</th><th>Platform</th><th>Host</th><th>Property / Deal</th><th>Status</th></tr></thead>
+            <tbody><tr v-for="m in past" :key="'p' + m.id" :class="{ sel: selected && selected.id === m.id }" @click="selected = m"><td>{{ m.dayLabel }}</td><td>{{ m.time }}</td><td><b>{{ m.title }}</b></td><td><span class="vm-plat"><ProviderLogo :name="m.platform" :size="18" /> {{ m.platform }}</span></td><td>{{ m.rep || '—' }}</td><td><span class="vm-pill">{{ m.address || 'Company' }}</span></td><td><span class="cx-chip" :class="statusOf(m).cls">{{ statusOf(m).text }}</span></td></tr></tbody></table></div>
           <div v-else class="cx-empty">No past meetings yet.</div>
         </template>
         <template v-else>
@@ -70,15 +72,21 @@
       <div class="vm-right">
         <div class="cx-panel light">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="calendar" /></span><div><h3>Today's Schedule — {{ todayLabel }}</h3></div></div>
-          <ul v-if="today.length" class="vm-today">
-            <li v-for="m in today" :key="'t' + m.id"><i></i><b>{{ m.time }}</b><ProviderLogo :name="m.platform" :size="16" /><span>{{ m.title }}</span></li>
+          <ul v-if="today.length" class="vm-today" aria-label="Today's meetings">
+            <li v-for="m in today" :key="'t' + m.id"><button type="button" :class="{ sel: selected && selected.id === m.id }" :title="m.title + ' at ' + m.time" @click="selected = m">
+              <b class="vm-slot">{{ m.time }}</b><span class="vm-slot-t"><ProviderLogo :name="m.platform" :size="14" /> {{ m.title }}</span><small>{{ m.platform }}</small></button></li>
           </ul>
           <div v-else class="cx-empty">Nothing scheduled today.</div>
         </div>
         <div class="cx-panel light">
           <div class="cx-head"><span class="cx-ico"><HhIcon name="video" /></span><div><h3>Selected Meeting Details</h3></div></div>
           <template v-if="selected">
-            <div class="vm-detail-head"><div><b>{{ selected.title }}</b><small>{{ selected.address || 'Company meeting' }}</small></div><span v-if="sentLine(selected)" class="cx-chip" :class="sentLine(selected).ok ? 'green' : 'red'">{{ sentLine(selected).ok ? 'Sent' : 'Not sent' }}</span><span v-else class="cx-chip gray">Client not told</span></div>
+            <div class="vm-detail-head"><div><b>{{ selected.title }}</b><small>{{ selected.address || 'Company meeting' }}</small></div> <span v-if="selected.status === 'Canceled'" class="cx-chip red">Canceled</span><span v-else-if="sentLine(selected)" class="cx-chip" :class="sentLine(selected).ok ? 'green' : 'red'">{{ sentLine(selected).ok ? 'Sent' : 'Not sent' }}</span><span v-else-if="selected.status !== 'Canceled'" class="cx-chip gray">Client not told</span></div>
+            <div v-if="selected.status === 'Canceled'" class="vm-canceled">
+              <p><b>Canceled</b> {{ selected.canceledAt ? 'on ' + fmtDay(selected.canceledAt) : '' }}{{ selected.canceledBy ? ' by ' + selected.canceledBy : '' }}.{{ selected.cancelReason ? ' Reason: ' + selected.cancelReason : '' }}</p>
+              <ul><li v-for="(n, i) in selected.cancelNotices || []" :key="i" :class="n.status === 'SENT' ? 'cx-up' : 'cx-down'">{{ noticeLine(n) }}</li></ul>
+              <p class="cx-muted">To meet again, use Schedule Meeting to book a new time; the canceled meeting stays in Meeting History.</p>
+            </div>
             <ul class="vm-detail">
               <li><span><HhIcon name="video" /> Platform:</span><b class="vm-plat"><ProviderLogo :name="selected.platform" :size="18" /> {{ selected.platform }}</b></li>
               <li><span><HhIcon name="calendar" /> Date &amp; Time:</span><b>{{ selected.dayLabel }} • {{ selected.time }}</b></li>
@@ -88,12 +96,13 @@
               <li><span><HhIcon name="edit" /> Agenda:</span><b>{{ selected.notes || '—' }}</b></li>
             </ul>
             <div class="vm-devs"><span><HhIcon name="video" /> Camera: <b :class="dev.cam === 'Ready' ? 'cx-up' : dev.cam === 'Not checked' ? '' : 'cx-down'">{{ dev.cam }}</b></span><span><HhIcon name="mic" /> Mic: <b :class="dev.mic === 'Ready' ? 'cx-up' : dev.mic === 'Not checked' ? '' : 'cx-down'">{{ dev.mic }}</b></span><button class="cx-btn sm" @click="checkDevices">Test camera &amp; mic</button></div>
-            <div class="vm-detail-actions">
+ <div v-if="selected.status !== 'Canceled'" class="vm-detail-actions">
               <button class="cx-btn green" :disabled="!selected.link" @click="open(selected.link)"><HhIcon name="play" /> Open Meeting Link</button>
               <button class="cx-btn" :disabled="zbusy" title="Creates a follow-up task for this meeting" @click="followUpTask(selected)"><HhIcon name="checkSquare" /> Create Tasks</button>
               <button class="cx-btn" title="Downloads an invite file for Google, Outlook or Apple Calendar" @click="downloadIcs(selected)"><HhIcon name="calendar" /> Add to Calendar</button>
               <button class="cx-btn" title="Change the meeting or send the link by email or text" @click="form = { event: selected }"><HhIcon name="send" /> Edit / Send Link</button>
-              <button class="cx-btn" :disabled="zbusy" @click="cancelMeeting(selected)"><HhIcon name="x" /> Cancel Meeting</button>
+              <button class="cx-btn" title="Pick a new date or time; the client can be sent the change" @click="form = { event: selected }"><HhIcon name="calendar" /> Reschedule</button>
+              <button class="cx-btn vm-cancel" :disabled="zbusy" @click="askCancel(selected)"><HhIcon name="x" /> Cancel Meeting</button>
             </div>
           </template>
           <div v-else class="cx-empty">Select a meeting to see its details.</div>
@@ -109,7 +118,7 @@
         <ul v-else-if="htab === 'Transcripts' && recs.some(r => r.hasTranscript)" class="cx-list vm-history"><li v-for="r in recs.filter(x => x.hasTranscript)" :key="'t' + r.uuid"><span class="cx-muted">{{ fmtDay(r.start) }}</span><b>{{ r.topic }}</b><button class="cx-btn sm" :disabled="zbusy" @click="viewTranscript(r)"><HhIcon name="file" /> Open</button></li></ul>
         <ul v-else-if="htab === 'Action Items' && actions.length" class="cx-list vm-history"><li v-for="(a, i) in actions" :key="'a' + i"><HhIcon name="checkSquare" class="cx-gold" /><b>{{ a }}</b></li></ul>
         <div v-else-if="htab !== 'All Meetings'" class="cx-empty">{{ htab === 'Action Items' ? 'No action items yet. Summarize a recorded meeting to pull them out.' : zoomOn ? 'No ' + htab.toLowerCase() + ' in the last 30 days.' : 'No ' + htab.toLowerCase() + ' yet. They appear here once Zoom is connected.' }}</div>
-        <ul v-else-if="past.length" class="cx-list vm-history"><li v-for="m in past" :key="'h' + m.id"><span class="cx-muted">{{ m.dayLabel }}</span><b>{{ m.title }}</b><span class="cx-chip gray">{{ m.completed ? 'Completed' : 'Held' }}</span></li></ul>
+        <ul v-else-if="past.length" class="cx-list vm-history"><li v-for="m in past" :key="'h' + m.id"><span class="cx-muted">{{ m.dayLabel }}</span><b>{{ m.title }}</b><span class="cx-chip" :class="statusOf(m).cls">{{ statusOf(m).text }}</span></li></ul>
         <div v-else class="cx-empty">No past meetings yet.</div>
         <button class="cx-btn sm vm-full" @click="tab = 'Meeting History'; $el.scrollIntoView({ behavior: 'smooth' })">View Full Meeting History <HhIcon name="arrowRight" /></button>
       </div>
@@ -140,8 +149,20 @@
         <div class="tm-btns"><button type="button" class="cx-btn" @click="teamsDlg = null">Cancel</button><button type="submit" class="cx-btn gold" :disabled="teamsDlg.busy || !teamsDlg.url">{{ teamsDlg.busy ? 'Saving…' : 'Save Teams Link' }}</button></div>
       </form>
     </div>
+    <div v-if="cx" class="tm-back" @mousedown.self="cx = null" @keydown.esc="cx = null">
+      <form class="cx-panel tm-dlg" role="dialog" aria-modal="true" aria-labelledby="cx-title" @submit.prevent="cancelMeeting">
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="x" /></span><div><h3 id="cx-title">Cancel this meeting?</h3><p>{{ cx.m.title }} · {{ cx.m.dayLabel }} at {{ cx.m.time }}</p></div></div>
+        <p class="tm-info"><HhIcon name="info" /> It is marked Canceled and kept in Meeting History. Its Zoom, Meet, Webex and calendar copies are removed. The organizer ({{ cx.m.rep || 'host' }}) is notified in HushHawk.</p>
+        <fieldset class="vm-tell"><legend>Tell {{ cx.m.contactName || 'the participants' }}</legend>
+          <label :class="{ off: !cx.m.contactEmail }"><input v-model="cx.email" type="checkbox" :disabled="!cx.m.contactEmail" /> By email {{ cx.m.contactEmail ? '(' + cx.m.contactEmail + ')' : '(no email on this meeting)' }}</label>
+          <label :class="{ off: !cx.m.phone }"><input v-model="cx.text" type="checkbox" :disabled="!cx.m.phone" /> By text {{ cx.m.phone ? '(' + cx.m.phone + ')' : '(no phone on this meeting)' }}</label></fieldset>
+        <label class="cx-field">Reason (optional)<input v-model="cx.reason" maxlength="300" placeholder="e.g. Seller asked to move it" /></label>
+        <p v-if="cx.error" class="tm-err" role="alert">{{ cx.error }}</p>
+        <div class="tm-btns"><button type="button" class="cx-btn" @click="cx = null">Keep meeting</button><button type="submit" class="cx-btn vm-cancel" :disabled="zbusy">{{ zbusy ? 'Canceling…' : 'Cancel meeting' }}</button></div>
+      </form>
+    </div>
     <ConnectionAlert @problems="onProblems" />
-    <EventForm v-if="form" meeting :event="form.event" :booked="events" :zoom="zoomOn" :meet="meetOn" :webex="Boolean(webex.connected)" :teams="Boolean(teamsLink)" @close="form = null" @saved="onSaved" />
+    <EventForm v-if="form" meeting :event="form.event" :booked="events.filter(e => e.status !== 'Canceled')" :zoom="zoomOn" :meet="meetOn" :webex="Boolean(webex.connected)" :teams="Boolean(teamsLink)" @close="form = null" @saved="onSaved" />
     <div v-if="transcript" class="vm-modal" @click.self="transcript = null">
       <div class="cx-panel vm-form wide"><div class="cx-head"><span class="cx-ico"><HhIcon name="file" /></span><div><h3>{{ transcript.topic }}</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="transcript = null"><HhIcon name="x" /></button></div></div><pre class="vm-transcript">{{ transcript.text }}</pre></div>
     </div>
@@ -162,7 +183,7 @@ export default {
   components: { EventForm, ProviderLogo, ConnectionAlert },
   data() {
     return {
-      loaded: false, events: [], selected: null, dev: { cam: 'Not checked', mic: 'Not checked' }, tab: 'Upcoming Meetings', htab: 'All Meetings',
+      loaded: false, events: [], selected: null, cx: null, dev: { cam: 'Not checked', mic: 'Not checked' }, tab: 'Upcoming Meetings', htab: 'All Meetings',
       caps: {}, meetOn: false, webex: {}, teamsLink: '', teamsDlg: null, recs: [], recsLoaded: false, form: null, note: '', zbusy: false, znote: '', transcript: null, summary: null, actions: [],
       tabs: ['Upcoming Meetings', 'Meeting History', 'Recordings & Notes', 'Settings'],
       platforms: [
@@ -181,19 +202,22 @@ export default {
   computed: {
     normalized() {
       const linkIn = e => { if (e.meetingUrl) return e.meetingUrl; const m = String(`${e.notes || ''} ${e.address || ''}`).match(/https?:\/\/\S+/); return m ? m[0] : ''; };
+      const minutesOf = t => { const m = String(t || '').match(/(\d{1,2})(?::(\d{2}))?\s*([ap])?/i); if (!m) return 9999; let h = Number(m[1]); if (m[3]) h = (h % 12) + (/p/i.test(m[3]) ? 12 : 0); else if (h < 7) h += 12; return h * 60 + Number(m[2] || 0); };
       const platformOf = link => /zoom/i.test(link) ? 'Zoom' : /meet\.google/i.test(link) ? 'Google Meet' : /teams/i.test(link) ? 'Teams' : /webex/i.test(link) ? 'Webex' : /jit\.si/i.test(link) ? 'Jitsi Meet' : /goto/i.test(link) ? 'GoTo Meeting' : /ringcentral/i.test(link) ? 'RingCentral' : /slack/i.test(link) ? 'Slack Huddles' : /hushhawk/i.test(link) ? 'HushHawk Meeting Room' : 'In person';
       return this.events.map(e => {
         const link = linkIn(e);
         const d = new Date(`${e.date}T12:00:00`);
-        return { ...e, link, platform: platformOf(link), when: d, dayLabel: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) };
-      });
+        return { ...e, link, platform: platformOf(link), when: d, mins: minutesOf(e.time), dayLabel: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) };
+      }).sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.mins - b.mins);
     },
     startOfToday() { const d = new Date(); d.setHours(0, 0, 0, 0); return d; },
-    upcoming() { const end = new Date(this.startOfToday.getTime() + 7 * 86400000); return this.normalized.filter(m => m.when >= this.startOfToday && m.when < end); },
-    today() { const end = new Date(this.startOfToday.getTime() + 86400000); return this.normalized.filter(m => m.when >= this.startOfToday && m.when < end); },
+    live() { return this.normalized.filter(m => m.status !== 'Canceled'); },
+    upcoming() { const end = new Date(this.startOfToday.getTime() + 7 * 86400000); return this.live.filter(m => m.when >= this.startOfToday && m.when < end); },
+    today() { const end = new Date(this.startOfToday.getTime() + 86400000); return this.live.filter(m => m.when >= this.startOfToday && m.when < end); },
     zoomOn() { return Boolean(this.caps.zoom && this.caps.zoom.configured); },
     aiOn() { return Boolean(this.caps.ai && this.caps.ai.configured); },
-    past() { return this.normalized.filter(m => m.when < this.startOfToday).slice(-6).reverse(); },
+    // Past meetings and every canceled one (Dec 24 notes, item 26), newest first.
+    past() { return this.normalized.filter(m => m.when < this.startOfToday || m.status === 'Canceled').sort((a, b) => b.when - a.when || String(b.canceledAt || '').localeCompare(String(a.canceledAt || ''))).slice(0, 12); },
     todayLabel() { return new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }); },
     rangeLabel() { const s = this.startOfToday, e = new Date(s.getTime() + 6 * 86400000); const f = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); return `${f(s)} – ${f(e)}, ${e.getFullYear()}`; }
   },
@@ -204,7 +228,7 @@ export default {
     // The notice is shown once: drop ?synced / ?sync_error from the address so a refresh or bookmark does not show it again.
     if (q.has('synced') || q.has('sync_error')) { q.delete('synced'); q.delete('sync_error'); const rest = q.toString(); window.history.replaceState(window.history.state, '', window.location.pathname + (rest ? '?' + rest : '') + window.location.hash); }
     this.loadCaps();
-    try { const r = await fetch('/api/v1/calendar'); if (r.ok) this.events = (await r.json()).events || []; } catch (e) { /* empty state */ }
+    try { const r = await fetch('/api/v1/calendar?include=canceled'); if (r.ok) this.events = (await r.json()).events || []; } catch (e) { /* empty state */ }
     this.loaded = true;
     this.selected = this.upcoming[0] || null;
   },
@@ -287,18 +311,23 @@ export default {
     sentLine,
     // Zoom's connection is checked on the server; a broken one is shown on its tile as well as in the pop-up.
     onProblems(list) { const z = list.find(p => p.key === 'zoom'), t = this.platforms.find(p => p.name === 'Zoom'); if (z && t) { t.badge = 'Disconnected'; t.badgeClass = 'red'; t.note = 'Disconnected: ' + z.reason; } },
-    async loadEvents() { const r = await fetch('/api/v1/calendar').catch(() => null); if (r && r.ok) this.events = (await r.json()).events || []; },
+    async loadEvents() { const r = await fetch('/api/v1/calendar?include=canceled').catch(() => null); if (r && r.ok) this.events = (await r.json()).events || []; },
     async onSaved(ev, note) { this.form = null; this.note = note; await this.loadEvents(); this.selected = this.normalized.find(m => ev && m.id === ev.id) || this.selected; },
-    async cancelMeeting(m) {
-      if (!window.confirm('Cancel "' + m.title + '"? It comes off the calendar.')) return;
-      const told = [...new Set((m.sends || []).filter(x => x.status === 'SENT' && x.kind !== 'cancelled').map(x => x.channel))];
-      const tell = told.length && m.when >= this.startOfToday && window.confirm((m.contactName || 'The client') + ' was sent this meeting. Send them a cancellation by ' + told.join(' and ') + '?\n\nOK sends it. Cancel removes the meeting without telling them.');
-      this.zbusy = true;
+    statusOf(m) { return m.status === 'Canceled' ? { text: 'Canceled', cls: 'red' } : m.completed ? { text: 'Completed', cls: 'green' } : m.when >= this.startOfToday ? { text: 'Scheduled', cls: 'blue' } : { text: 'Held', cls: 'gray' }; },
+    noticeLine(n) {
+      const how = n.channel === 'notification' ? 'HushHawk notification' : n.channel === 'email' ? 'email' : 'text';
+      return (n.channel === 'notification' ? 'Organizer ' + n.to : n.to || 'Participant') + ' by ' + how + ': ' + (n.status === 'SENT' ? 'sent' : 'not sent' + (n.error ? ' (' + n.error + ')' : ''));
+    },
+    askCancel(m) { this.selected = m; this.cx = { m, email: Boolean(m.contactEmail), text: Boolean(m.phone) && !m.contactEmail, reason: '', error: '' }; },
+    async cancelMeeting() {
+      const cx = this.cx, m = cx.m, channels = [cx.email && 'email', cx.text && 'text'].filter(Boolean);
+      this.zbusy = true; cx.error = '';
       try {
-        let said = '';
-        if (tell) { const r = await apiSend('/api/v1/calendar/events/' + m.id + '/send', 'POST', { kind: 'cancelled', channels: told }), bad = r.results.filter(x => x.status !== 'SENT'); if (bad.length) throw new Error('the cancellation was not sent (' + bad[0].error + '). The meeting is still here'); said = ' Cancellation sent to ' + r.results.map(x => x.to).join(' and ') + '.'; }
-        const del = await apiSend('/api/v1/calendar/events/' + m.id, 'DELETE'); this.selected = null; this.note = 'Meeting cancelled.' + said + outsideCopiesNote(del); await this.loadEvents();
-      } catch (e) { this.note = 'Not cancelled: ' + e.message; }
+        const r = await apiSend('/api/v1/calendar/events/' + m.id + '/cancel', 'POST', { channels, reason: cx.reason });
+        this.cx = null; await this.loadEvents();
+        this.selected = this.normalized.find(x => x.id === m.id) || null;
+        this.note = 'Meeting canceled. ' + (r.notices || []).map(n => this.noticeLine(n)).join('. ') + '.' + outsideCopiesNote(r);
+      } catch (e) { cx.error = 'Not canceled: ' + e.message; }
       this.zbusy = false;
     },
     async viewTranscript(r) { this.zbusy = true; try { this.transcript = await this.api('/api/v1/meetings/zoom/transcript?uuid=' + encodeURIComponent(r.uuid)); } catch (e) { this.znote = 'Transcript: ' + e.message; } this.zbusy = false; },
@@ -379,7 +408,13 @@ export default {
 .vm-tabs button { flex: 1; min-width: 160px; padding: 11px 14px; border-radius: 10px; border: 1px solid rgba(64, 140, 230, .55); background: #0b1d3d; color: #fff; font: 800 15px 'Inter', Arial, sans-serif; cursor: pointer; }
 .vm-tabs button.on { background: linear-gradient(180deg, #f8d66c, #dfa835); color: #18130a; border-color: #f1c75b; }
 .vm-sync { border: 0; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; border-radius: 10px; background: #f7f9fd; color: #0c1a33; font-weight: 700; font-size: 13px; }
-.vm-main { grid-template-columns: minmax(0, 2.1fr) minmax(300px, 1fr); }
+.vm-main { grid-template-columns: minmax(0, 2.1fr) minmax(300px, 1fr); align-items: start; }
+/* Upcoming Meetings fits its rows and scrolls inside only past about ten (Dec 24 notes, item 27). */
+.vm-main > .cx-panel > .cx-table-wrap { max-height: 470px; overflow: auto; } .vm-main > .cx-panel > .cx-table-wrap thead th { position: sticky; top: 0; z-index: 1; }
+.vm-acts { white-space: nowrap; } .vm-acts .cx-btn + .cx-btn { margin-left: 4px; } .vm-ico { padding: 4px 7px; }
+.vm-cancel { color: #ffd2cc; background: rgba(160, 52, 44, .55); border-color: rgba(214, 92, 80, .6); } .vm-cancel:hover:not(:disabled) { background: rgba(176, 58, 48, .75); }
+.vm-canceled { margin: 6px 0 2px; padding: 8px 10px; border: 1px solid rgba(180, 35, 24, .3); border-radius: 8px; font-size: 12.5px; } .vm-canceled p { margin: 0 0 4px; } .vm-canceled ul { margin: 0 0 4px; padding-left: 18px; }
+.vm-tell { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 8px 10px; border: 1px solid rgba(148, 170, 205, .3); border-radius: 8px; font-size: 13px; } .vm-tell label.off { opacity: .55; }
 .cx-panel.light { background: #f7f9fd; border-color: #c9d5e8; color: #13213a; }
 .cx-panel.light .cx-head h3 { color: #0c1a33; } .cx-panel.light .cx-empty { color: #4a5a75; border-color: #b9c7dd; } .cx-panel.light .cx-list li { color: #13213a; }
 .cx-panel.light .cx-tabs button { background: #e9eef7; color: #13213a; border-color: #c9d5e8; } .cx-panel.light .cx-tabs button.on { background: linear-gradient(180deg, #f8d66c, #dfa835); }
@@ -387,9 +422,11 @@ export default {
 .vm-pill { padding: 3px 10px; border-radius: 999px; background: #dcebfb; color: #0c3a73; font-size: 12px; font-weight: 700; }
 .cx-table tr.sel td { background: #fff4cf; }
 .vm-right { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.vm-today { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.vm-today li { display: grid; grid-template-columns: 4px 70px 1fr; gap: 10px; align-items: center; font-size: 13.5px; }
-.vm-today li i { width: 4px; height: 22px; border-radius: 2px; background: #1d9a55; }
+/* Today's Schedule: time-slot cards side by side, wrapping to a new row only when needed (Dec 24 notes, item 28). */
+.vm-today { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
+.vm-today button { display: flex; flex-direction: column; gap: 3px; width: 100%; height: 100%; padding: 7px 9px; border: 1px solid rgba(29, 154, 85, .35); border-left: 4px solid #1d9a55; border-radius: 8px; background: rgba(29, 154, 85, .06); color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.vm-today button.sel, .vm-today button:hover { border-color: #1d9a55; background: rgba(29, 154, 85, .14); }
+.vm-slot { font-size: 13px; } .vm-slot-t { display: flex; gap: 5px; align-items: center; font-size: 12.5px; font-weight: 600; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } .vm-today small { font-size: 11px; opacity: .7; }
 .vm-detail-head { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 8px; } .vm-detail-head b { display: block; font-size: 16px; } .vm-detail-head small { color: #4a5a75; }
 .vm-detail { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
 .vm-detail li { display: grid; grid-template-columns: 130px 1fr; gap: 8px; }
@@ -407,6 +444,6 @@ export default {
 .vm-settings dl { display: grid; grid-template-columns: 130px 1fr; gap: 8px 12px; margin: 0 0 10px; color: #13213a; font-size: 13.5px; } .vm-settings dt { font-weight: 800; } .vm-settings dd { margin: 0; }
 .vm-devs { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 8px 0; font-size: 12.5px; } .vm-full { margin-top: 8px; }
 .vm-plat { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.vm-today li .pv-logo { margin: 0 2px; }
+.vm-today .pv-logo { margin: 0 2px 0 0; vertical-align: -2px; }
 .vm-p-ico { background: none !important; box-shadow: none !important; }
 </style>

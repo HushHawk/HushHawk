@@ -5,8 +5,8 @@
       <div><h1>Contacts</h1><p>People, companies and deal opportunities</p></div>
       <div class="cx-title-actions">
         <button class="cx-btn gold" @click="openForm()"><HhIcon name="userPlus" /> Add Contact</button>
-        <button class="cx-btn" @click="go('/contacts?classic=1')"><HhIcon name="upload" /> Import / Lists</button>
-        <button class="cx-btn" @click="exportCsv"><HhIcon name="download" /> Export</button>
+        <button class="cx-btn ct-soon" disabled title="Coming soon" aria-label="Import / Lists (coming soon)"><HhIcon name="upload" /> Import / Lists</button>
+        <button class="cx-btn ct-soon" disabled title="Coming soon" aria-label="Export (coming soon)"><HhIcon name="download" /> Export</button>
       </div>
     </div>
 
@@ -17,35 +17,21 @@
       <button class="cx-panel ct-kpi" :class="{ on: touch === 'due' }" @click="touch = touch === 'due' ? '' : 'due'"><span>Follow-ups due</span><strong>{{ dueCount }}</strong><small>Prioritize outreach</small></button>
     </div>
 
-    <div class="cx-panel ct-filters">
-      <label class="ct-search"><HhIcon name="search" /><input v-model="q" placeholder="Search by name, company, phone, email, office or tag…" /></label>
-      <select v-model="seg" class="cx-input" aria-label="Category"><option v-for="s in segRows" :key="s.key" :value="s.key">{{ s.key === 'all' ? 'Category: all' : s.label }}</option></select>
-      <select v-model="status" class="cx-input" aria-label="Status"><option value="">Status: all</option><option>Active</option><option>Inactive</option></select>
-      <select v-model="touch" class="cx-input" aria-label="Last touch"><option value="">Last touch: any</option><option value="7">Within 7 days</option><option value="30">Within 30 days</option><option value="90">Within 90 days</option><option value="old">Over 90 days</option><option value="never">Never reached</option><option value="due">Follow-up due</option></select>
-      <select v-model="owner" class="cx-input" aria-label="Owner"><option value="">Owner: anyone</option><option value="__none">No owner</option><option v-for="o in owners" :key="o">{{ o }}</option></select>
-      <select v-model="company" class="cx-input" aria-label="Company"><option value="">Company: any</option><option value="__none">No company</option><option v-for="c in companyNames" :key="c.id" :value="c.id">{{ c.name }}</option></select>
-      <select v-model="city" class="cx-input" aria-label="Location"><option value="">Location: any</option><option v-for="c in cities" :key="c">{{ c }}</option></select>
-      <select v-model="reply" class="cx-input" aria-label="Last reply"><option value="">Last reply: any</option><option value="30">Within 30 days</option><option value="90">Within 90 days</option><option value="365">Within a year</option><option value="old">Over a year</option><option value="never">Never replied</option></select>
-      <select v-model="potential" class="cx-input" aria-label="Deal potential"><option value="">Potential: any</option><option>High</option><option>Medium</option><option>Low</option><option value="__none">Not rated</option></select>
-      <select v-model="complete" class="cx-input" aria-label="Completeness"><option value="">Details: any</option><option value="missing">Missing details</option><option value="complete">Complete</option></select>
-      <button class="cx-btn sm" @click="resetFilters"><HhIcon name="refresh" /> Reset</button>
-    </div>
-
     <div class="ct-grid">
       <div class="cx-panel ct-segs">
-        <h4>Contact segments</h4>
+        <h4>Contacts</h4>
+        <label class="ct-search"><HhIcon name="search" /><input v-model="q" placeholder="Search name or company" aria-label="Search contacts" /></label>
         <button v-for="s in segRows" :key="s.key" :class="{ on: seg === s.key }" @click="seg = s.key"><span>{{ s.label }}</span><em>{{ s.count }}</em></button>
       </div>
 
       <div class="cx-panel ct-dir">
-        <div class="ct-dir-head"><h4>Directory</h4><label>Sort<select v-model="sort" class="cx-input"><option value="outreach">Last outreach</option><option value="reply">Last reply</option><option value="name">Name</option><option value="added">Newest</option></select></label></div>
-        <div class="cx-table-wrap"><table class="cx-table light ct-fixed"><colgroup><col style="width:52%"><col style="width:28%"><col style="width:20%"></colgroup>
-          <thead><tr><th>Name / company</th><th>Category</th><th>Last touch</th></tr></thead>
+        <div class="ct-dir-head"><h4>Directory</h4><label>Sort<select v-model="sort" class="cx-input" aria-label="Sort contacts"><option value="az">A–Z (last name)</option><option value="za">Z–A (last name)</option><option value="outreach">Last outreach</option><option value="reply">Last reply</option><option value="added">Newest</option></select></label></div>
+        <div class="cx-table-wrap"><table class="cx-table light ct-fixed"><colgroup><col style="width:64%"><col style="width:36%"></colgroup>
+          <thead><tr><th>Name / company</th><th>Category</th></tr></thead>
           <tbody><tr v-for="c in pageRows" :key="c.id" :class="{ on: sel && sel.id === c.id }" @click="pick(c)">
             <td><div class="ct-who"><span class="ct-av" :class="{ img: c.photo }"><img v-if="c.photo" :src="c.photo" alt="" />{{ c.photo ? '' : c.initials || initials(c.name) }}</span><div><b>{{ c.name || 'No name yet' }}</b><small>{{ c.company || c.property || '—' }}</small></div></div></td>
-            <td><span class="ct-type">{{ catLabel(c) }}</span><i v-if="c.missing && c.missing.length" class="ct-miss" :title="'Missing: ' + c.missing.join(', ')"></i></td>
-            <td class="ct-muted">{{ c.lastTouch ? short(c.lastTouch) : '—' }}</td></tr>
-            <tr v-if="!pageRows.length"><td colspan="3" class="cx-muted">{{ loaded ? 'No contacts match.' : 'Loading contacts…' }}</td></tr></tbody></table></div>
+            <td><span class="ct-type">{{ catLabel(c) }}</span><i v-if="c.missing && c.missing.length" class="ct-miss" :title="'Missing: ' + c.missing.join(', ')"></i></td></tr>
+            <tr v-if="!pageRows.length"><td colspan="2" class="cx-muted">{{ loaded ? 'No contacts match.' : 'Loading contacts…' }}</td></tr></tbody></table></div>
         <div class="ct-foot"><span>Showing {{ filtered.length ? (page - 1) * per + 1 : 0 }}–{{ Math.min(page * per, filtered.length) }} of {{ filtered.length.toLocaleString('en-US') }}</span>
           <span class="ct-pages"><button class="cx-btn xs" :disabled="page === 1" aria-label="Previous page" @click="page--"><HhIcon name="arrowLeft" /></button><button v-for="n in pageNums" :key="n" class="cx-btn xs" :class="{ gold: n === page }" @click="page = n">{{ n }}</button><button class="cx-btn xs" :disabled="page >= pages" aria-label="Next page" @click="page++"><HhIcon name="arrowRight" /></button></span></div>
       </div>
@@ -84,10 +70,18 @@
             <div><span>Last reply</span><b>{{ hist.lastReply ? long(hist.lastReply) : sel.lastReply ? long(sel.lastReply) : '—' }}</b></div>
             <div><span>Next follow-up</span><b :class="{ 'cx-down': sel.nextFollowUp && sel.nextFollowUp <= today }">{{ sel.nextFollowUp ? long(sel.nextFollowUp + 'T12:00:00') : '—' }}</b></div>
           </div>
-          <div class="ct-p-sec"><b>Activity history</b><button class="cx-link" @click="histPop = true">View all</button></div>
+          <div class="ct-p-sec"><b>Activity history</b><span class="ct-sec-acts"><button class="cx-link" @click="histPop = true">View all</button><button class="cx-btn gold sm" @click="openLink"><HhIcon name="link" /> Link deal</button></span></div>
           <ul class="ct-hist"><li v-for="h in hist.items.slice(0, 3)" :key="h.id"><b>{{ short(h.at) }}</b> | {{ histLine(h) }}</li><li v-if="!hist.items.length" class="cx-muted">{{ hist.loading ? 'Loading…' : 'Nothing logged yet.' }}</li></ul>
+          <div class="ct-stars-row">
+            <span class="ct-stars" role="group" :aria-label="closed.length + ' closed deals'">
+              <button v-for="n in 5" :key="n" type="button" class="ct-star" :class="{ on: n <= closed.length }" :disabled="n > closed.length"
+                :title="n <= closed.length ? closed[n - 1].address : 'No closed deal yet'" :aria-label="n <= closed.length ? 'Closed deal ' + n + ': ' + closed[n - 1].address : 'Empty star'"
+                @click="starPick = n"><HhIcon name="star" :size="16" /></button></span>
+            <b>{{ closed.length }} closed deal{{ closed.length === 1 ? '' : 's' }}</b>
+            <button v-if="closed.length" class="cx-link" @click="closedPop = true">{{ closed.length > 5 ? 'All ' + closed.length + ' closed transactions' : 'View properties' }}</button>
+            <small v-if="starPick && closed[starPick - 1]" class="ct-star-addr">Deal {{ starPick }} / {{ closed[starPick - 1].address }}</small>
+          </div>
           <div class="ct-p-btns">
-            <button class="cx-btn navy sm" @click="linkDeal"><HhIcon name="link" /> Link deal</button>
             <button class="cx-btn gold sm" @click="fu = { date: tomorrow, note: 'Follow up with ' + (sel.name || 'contact') }"><HhIcon name="calendar" /> Create follow-up</button>
             <button class="cx-btn sm" :disabled="busy || sel.optedOut || (!sel.phone && !sel.email)" :title="sel.optedOut ? 'Opted out of messages' : sel.missing && sel.missing.length ? 'Ask for: ' + sel.missing.join(', ') : 'Ask for company contacts'" @click="openRequest"><HhIcon name="send" /> Request info</button>
           </div>
@@ -169,6 +163,27 @@
     </form></div></Teleport>
 
     <!-- Follow-up -->
+    <Teleport to="body"><div v-if="lk && sel" class="ct-pop-bg" @click.self="lk = null">
+      <form class="cx-panel ct-pop ct-link-pop" role="dialog" aria-label="Link a deal" @submit.prevent="saveLink">
+        <h3><HhIcon name="link" /> Link a deal – {{ sel.name || 'this contact' }}</h3>
+        <p class="ct-pop-note">Pick the transaction, then the email or text it came from. The link and the source conversation stay on this contact's record.</p>
+        <label>Find the deal<input v-model="lk.q" class="cx-input" placeholder="Address, deal code, file number or seller" @input="findDeals()" /></label>
+        <div class="ct-link-list" role="listbox" aria-label="Deals">
+          <button v-for="m in lk.matches" :key="m.kind + m.id" type="button" role="option" :aria-selected="lk.pick === m" :class="{ on: lk.pick === m }" @click="pickDeal(m)"><b>{{ m.label }}</b><small>{{ m.sub }}</small></button>
+          <p v-if="!lk.matches.length" class="ct-pop-note">{{ lk.loading ? 'Searching…' : 'No deals found. Try the street address or deal code.' }}</p>
+        </div>
+        <label>Source conversation<select v-model="lk.source" class="cx-input"><option value="">None (link without a conversation)</option>
+          <option v-for="h in convoItems" :key="h.id" :value="h.id">{{ short(h.at) }} · {{ h.channel }} {{ h.direction === 'INBOUND' ? 'from' : 'to' }} {{ sel.name || 'contact' }}: {{ (h.text || '').slice(0, 70) }}</option></select></label>
+        <div class="ct-pop-btns"><button type="button" class="cx-btn" @click="lk = null">Cancel</button><button class="cx-btn gold" :disabled="Boolean(busy || !lk.pick)">{{ busy ? 'Linking…' : 'Link deal' }}</button></div>
+      </form>
+    </div></Teleport>
+    <Teleport to="body"><div v-if="closedPop && sel" class="ct-pop-bg" @click.self="closedPop = false">
+      <div class="cx-panel ct-pop" role="dialog" aria-label="Closed deals">
+        <h3><HhIcon name="star" /> Closed deals – {{ sel.name || 'this contact' }} ({{ closed.length }})</h3>
+        <ol class="ct-closed-list"><li v-for="(d, i) in closed" :key="i"><b>{{ d.address }}</b><small>{{ d.code ? d.code + ' · ' : '' }}Closed {{ long(d.at) }}</small></li></ol>
+        <div class="ct-pop-btns"><button class="cx-btn" @click="closedPop = false">Close</button></div>
+      </div>
+    </div></Teleport>
     <Teleport to="body"><div v-if="fu && sel" class="ct-pop-bg" @click.self="fu = null"><form class="cx-panel ct-pop" role="dialog" aria-label="Create follow-up" @submit.prevent="saveFollowUp">
       <h3><HhIcon name="calendar" /> Create follow-up – {{ sel.name }}</h3>
       <label>Follow up on<input v-model="fu.date" type="date" class="cx-input" :min="today" required /></label>
@@ -211,8 +226,8 @@ const ymd = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York'
 export default {
   name: 'ContactsClientView',
   emits: ['navigate'],
-  data: () => ({ SEGS, TYPES, RESULTS, RESULT_NAMES, ASKABLE, contacts: [], companies: [], loaded: false, q: '', seg: 'all', status: '', touch: '', owner: '', complete: '', company: '', city: '', reply: '', potential: '', sort: 'outreach', page: 1, per: 7,
-    month: { outreach: 0, responses: 0, opportunities: 0, referrals: 0, dealsLinked: 0, contracts: 0, closed: 0, sourced: 0 }, monthPop: false, ri: null,
+  data: () => ({ SEGS, TYPES, RESULTS, RESULT_NAMES, ASKABLE, contacts: [], companies: [], loaded: false, q: '', seg: 'all', status: '', touch: '', owner: '', complete: '', company: '', city: '', reply: '', potential: '', sort: 'az', page: 1, per: 7,
+    month: { outreach: 0, responses: 0, opportunities: 0, referrals: 0, dealsLinked: 0, contracts: 0, closed: 0, sourced: 0 }, monthPop: false, ri: null, lk: null, closedPop: false, starPick: 0,
     sel: null, notice: '', busy: false, ef: null, formErr: '', hist: { items: [], loading: false }, histPop: false, companyPop: null, fu: null,
     lg: { channel: 'Call', direction: 'OUTBOUND', date: '', note: '', outcome: '', deal: '' } }),
   computed: {
@@ -251,12 +266,14 @@ export default {
       });
       const t = v => (v ? new Date(v).getTime() : 0);
       const by = { outreach: (a, b) => t(b.lastOutreach) - t(a.lastOutreach) || t(b.lastTouch) - t(a.lastTouch), reply: (a, b) => t(b.lastReply) - t(a.lastReply) || t(b.lastTouch) - t(a.lastTouch),
-        name: (a, b) => (a.name || '').localeCompare(b.name || ''), added: (a, b) => t(b.created_at) - t(a.created_at) }[this.sort];
+        az: (a, b) => this.sortKey(a).localeCompare(this.sortKey(b)), za: (a, b) => this.sortKey(b).localeCompare(this.sortKey(a)), added: (a, b) => t(b.created_at) - t(a.created_at) }[this.sort];
       return rows.sort(by);
     },
     pages() { return Math.max(1, Math.ceil(this.filtered.length / this.per)); },
     pageNums() { const s = Math.max(1, Math.min(this.page - 1, this.pages - 2)); return Array.from({ length: Math.min(3, this.pages) }, (_, i) => s + i); },
     pageRows() { return this.filtered.slice((this.page - 1) * this.per, this.page * this.per); },
+    closed() { return (this.hist && this.hist.closedDeals) || []; },
+    convoItems() { return ((this.hist && this.hist.items) || []).filter(h => h.kind === 'MESSAGE').slice(0, 30); },
     coworkers() { const s = this.sel; return s && s.companyId ? this.contacts.filter(c => c.companyId === s.companyId && c.id !== s.id) : []; },
     companyPeople() { const p = this.companyPop; return p ? this.contacts.filter(c => c.companyId === p.id) : []; },
     socialLine() {
@@ -266,11 +283,12 @@ export default {
       return [linked.join(', '), open.length ? open.join(' / ') + ' available to connect' : ''].filter(Boolean).join(' | ') || 'None linked';
     }
   },
-  watch: { q() { this.page = 1; }, seg() { this.page = 1; }, status() { this.page = 1; }, touch() { this.page = 1; }, owner() { this.page = 1; }, complete() { this.page = 1; }, company() { this.page = 1; }, city() { this.page = 1; }, reply() { this.page = 1; }, potential() { this.page = 1; }, sort() { this.page = 1; },
+  watch: { sort(v) { try { localStorage.setItem(this.sortStoreKey(), v); } catch (e) { /* private mode */ } this.page = 1; }, q() { this.page = 1; }, seg() { this.page = 1; }, status() { this.page = 1; }, touch() { this.page = 1; }, owner() { this.page = 1; }, complete() { this.page = 1; }, company() { this.page = 1; }, city() { this.page = 1; }, reply() { this.page = 1; }, potential() { this.page = 1; }, sort() { this.page = 1; },
     filtered(v) { if (!this.sel || !v.some(c => c.id === this.sel.id)) this.pick(v[0] || null); } },
   async mounted() {
     const qs = new URLSearchParams(window.location.search);
     this.q = (qs.get('q') || '').slice(0, 120);
+    try { const saved = localStorage.getItem(this.sortStoreKey()); if (['az', 'za', 'outreach', 'reply', 'added'].includes(saved)) this.sort = saved; } catch (e) { /* private mode */ }
     await this.load();
     const want = qs.get('id'); if (want) this.pick(this.contacts.find(c => c.id === want) || this.sel);
     this.stopLive = onLive(() => this.load());
@@ -278,6 +296,13 @@ export default {
   beforeUnmount() { if (this.stopLive) this.stopLive(); },
   methods: {
     go(p) { this.$emit('navigate', p); },
+    // Each employee's own sort choice is remembered on this device (Dec 24 notes, item 13).
+    sortStoreKey() { let who = ''; try { const u = JSON.parse(localStorage.getItem('hushhawk_user') || '{}'); who = u.email || u.id || ''; } catch (e) { /* none */ } return 'hh-contacts-sort:' + who; },
+    sortKey(c) {
+      const parts = String(c.name || '').trim().split(/\s+/).filter(Boolean);
+      const last = c.lastName || (c.firstName || parts.length < 2 || c.automated ? '' : parts[parts.length - 1]) || '';
+      return (last + ' ' + (c.firstName || parts.slice(0, -1).join(' ') || c.name || c.company || '')).trim().toLowerCase() || '\uffff';
+    },
     inSeg(c, s) {
       if (s.key === 'all') return true;
       const text = [c.type, c.role, ...(c.segments || [])].join(' ');
@@ -316,7 +341,7 @@ export default {
       this.sel = (openId && this.contacts.find(x => x.id === openId)) || this.sel;
     },
     async pick(c) {
-      this.sel = c; this.notice = ''; this.hist = { items: [], loading: !!c };
+      this.sel = c; this.notice = ''; this.starPick = 0; this.hist = { items: [], loading: !!c };
       if (!c) return;
       try { const h = await this.api('/api/v1/contacts/' + encodeURIComponent(c.id) + '/activity'); if (this.sel && this.sel.id === c.id) this.hist = { ...h, loading: false }; } catch (e) { this.hist = { items: [], loading: false }; }
     },
@@ -359,9 +384,38 @@ export default {
       try { await this.api('/api/v1/outreach-actions/texts/send', 'POST', { recipientPhone: s.phone, contactName: s.name, message: m.trim() }); this.notice = 'Text sent.'; await this.log('Text', m.trim().slice(0, 200), { outcome: 'SENT' }); }
       catch (e) { this.notice = 'Text not sent: ' + e.message; } this.busy = false;
     },
-    async linkDeal() {
-      const d = window.prompt('Deal or property address to link to ' + this.sel.name + ':'); if (!d || !d.trim()) return;
-      this.busy = true; try { await this.api('/api/v1/contacts/' + encodeURIComponent(this.sel.id) + '/activity', 'POST', { channel: 'Deal', deal: d.trim() }); this.notice = 'Deal linked. It counts toward this month\'s network target.'; await this.refreshSel(); } catch (e) { this.notice = e.message; } this.busy = false;
+    openLink() {
+      const s = this.sel, first = this.convoItems[0];
+      this.lk = { q: '', matches: [], pick: null, loading: false, source: first ? first.id : '' };
+      this.findDeals(s.email || s.name || '');
+    },
+    findDeals(preset) {
+      const lk = this.lk; if (!lk) return;
+      const q = String(preset !== undefined ? preset : lk.q).trim(); clearTimeout(this.findT);
+      if (q.length < 2) { lk.matches = []; return; }
+      this.findT = setTimeout(async () => {
+        lk.loading = true;
+        try { const r = await this.api('/api/v1/documents/find?q=' + encodeURIComponent(q)); lk.matches = r.matches || []; }
+        catch (err) { lk.matches = []; }
+        lk.loading = false;
+        if (preset !== undefined && !lk.matches.length && this.sel && this.sel.name && preset !== this.sel.name) this.findDeals(this.sel.name);
+      }, preset !== undefined ? 0 : 250);
+    },
+    pickDeal(m) {
+      this.lk.pick = m;
+      const street = String(m.label || '').toLowerCase(), hit = street && this.convoItems.find(h => String(h.text || '').toLowerCase().includes(street));
+      if (hit) this.lk.source = hit.id;
+    },
+    async saveLink() {
+      const lk = this.lk, m = lk.pick, src = this.convoItems.find(h => h.id === lk.source);
+      const deal = [m.deal && m.deal.code, m.label].filter(Boolean).join(' · ');
+      const note = src ? 'From the ' + String(src.channel).toLowerCase() + ' of ' + this.long(src.at) + (src.threadId ? ' (conversation ' + src.threadId + ')' : '') + ': ' + (src.text || '').slice(0, 160) : '';
+      this.busy = true;
+      try {
+        await this.api('/api/v1/contacts/' + encodeURIComponent(this.sel.id) + '/activity', 'POST', { channel: 'Deal', deal, note });
+        this.lk = null; await this.refreshSel(); this.notice = 'Deal linked: ' + deal + '. A star is added when it closes.';
+      } catch (err) { this.notice = 'Not linked: ' + err.message; }
+      this.busy = false;
     },
     async saveFollowUp() {
       const s = this.sel, f = this.fu; this.busy = true;
@@ -442,7 +496,21 @@ export default {
 .ct-filters { display: grid; grid-template-columns: minmax(200px, 1fr) repeat(9, 136px) auto; gap: 8px; padding: 8px 12px; align-items: center; }
 .ct-filters .cx-input { height: 34px; padding: 4px 8px; font-size: 12.5px; }
 .ct-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 10px; background: #fff; color: #33445e; } .ct-search input { flex: 1; height: 34px; border: 0; outline: none; background: transparent !important; font: 500 13px 'Inter', sans-serif; color: #13213a; }
-.ct-grid { display: grid; grid-template-columns: 230px minmax(0, 1fr) minmax(380px, 1.05fr); gap: 10px; min-height: 0; height: calc(100vh - 440px); min-height: 480px; }
+.ct-grid { display: grid; grid-template-columns: 230px minmax(0, 1fr) minmax(0, 1.05fr); gap: 10px; min-height: 0; height: calc(100vh - 380px); min-height: 480px; }
+.ct, .ct-grid > .cx-panel { min-width: 0; max-width: 100%; } .ct-prof { overflow-x: hidden; }
+.ct-soon:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(1); }
+.ct-segs .ct-search { margin: 0 0 8px; height: 30px; padding: 0 9px; border: 1px solid rgba(148, 170, 205, .35); border-radius: 8px; background: rgba(255, 255, 255, .06); color: #9fb3d4; box-shadow: none; }
+.ct-segs .ct-search input { height: 28px; font-size: 12px; color: #e8eef8; } .ct-segs .ct-search:focus-within { border-color: #7fa6dc; outline: none; box-shadow: none; }
+.ct-sec-acts { display: flex; gap: 10px; align-items: center; }
+.ct-stars-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 6px 0; border-top: 1px solid rgba(148, 170, 205, .18); }
+.ct-stars { display: inline-flex; gap: 2px; } .ct-star { padding: 1px; border: 0; background: none; color: #8a7442; cursor: default; line-height: 0; }
+.ct-star.on { color: #f3c454; cursor: pointer; } .ct-star.on :deep(svg) { fill: currentColor; } .ct-star:focus-visible { outline: 2px solid #7fa6dc; border-radius: 4px; }
+.ct-stars-row b { font-size: 12.5px; color: #fff; } .ct-star-addr { flex-basis: 100%; color: #c9d6ea; font-size: 12px; }
+.ct-link-pop { width: min(560px, 94vw); } .ct-pop-note { margin: 0; font-size: 12.5px; color: #9fb3d4; }
+.ct-link-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
+.ct-link-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border: 1px solid rgba(148, 170, 205, .25); border-radius: 8px; background: rgba(255, 255, 255, .04); color: #e8eef8; text-align: left; cursor: pointer; font: 500 13px 'Inter', sans-serif; }
+.ct-link-list button.on { border-color: #e0b75a; background: rgba(224, 183, 90, .14); } .ct-link-list small { color: #9fb3d4; font-size: 11.5px; }
+.ct-closed-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow: auto; } .ct-closed-list small { display: block; color: #9fb3d4; font-size: 11.5px; }
 .ct-grid > .cx-panel { min-height: 0; overflow: auto; }
 .ct-segs { display: flex; flex-direction: column; gap: 1px; padding: 10px; }
 .ct-segs h4, .ct-dir h4 { margin: 0 0 6px; font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #fff; }
@@ -486,7 +554,7 @@ export default {
 .ct-ferr { margin: 0; font-size: 12.5px; } .ct-pop-btns { display: flex; justify-content: flex-end; gap: 8px; } .ct-pop-x { position: absolute; top: 12px; right: 12px; }
 .ct-log { display: grid; grid-template-columns: 110px 140px 140px 1fr 140px auto; gap: 6px; } .ct-log .cx-input { height: 32px; font-size: 12.5px; padding: 4px 8px; }
 .ct-co-h { color: #fff; font-size: 13px; } .ct-co-list { list-style: none; margin: 0; padding: 0; max-height: 200px; overflow: auto; } .ct-co-list li { display: flex; gap: 8px; align-items: baseline; padding: 6px 4px; border-bottom: 1px solid var(--cx-line); color: #dbe5f5; font-size: 12.5px; cursor: pointer; } .ct-co-list small { margin-left: auto; color: #9fb3d4; }
-@media (max-width: 1500px) { .ct-filters { grid-template-columns: 1fr repeat(3, 130px); } .ct-grid { grid-template-columns: 200px minmax(0, 1fr) minmax(340px, 1fr); } .ct-chan { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 1500px) { .ct-filters { grid-template-columns: 1fr repeat(3, 130px); } .ct-grid { grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1fr); } .ct-chan { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 1100px) { .ct-grid { grid-template-columns: 1fr; height: auto; } .ct-kpis { grid-template-columns: 1fr 1fr; } .ct-log { grid-template-columns: 1fr 1fr; } }
 .ct-chips { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .ct-att { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; font-size: 11.5px; color: #8cc0ff; }

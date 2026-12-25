@@ -25,6 +25,9 @@ import { LeadDeskService } from '../services/leadDeskService.js';
 import { OutreachActionsService } from '../services/outreachActionsService.js';
 import { PodioSyncService, fetchPodioFile } from '../services/podioSyncService.js';
 import { DeliveryService, podioDelivers, podioEmails, podioTexts } from '../services/deliveryService.js';
+import { propertyFor, personContact, channelThread, sameRecipient, senders, detailsFor } from '../services/personConversation.js';
+import { screenJunk } from '../services/junkScreen.js';
+import { runCommFollowUps } from '../services/commFollowUp.js';
 import { MetaService, META_PLATFORMS } from '../services/metaService.js';
 import { LeadClassifierService } from '../services/leadClassifierService.js';
 import { CountyRollService } from '../services/countyRollService.js';
@@ -3897,7 +3900,16 @@ apiRouter.get('/contacts/:id/activity', async (req, res) => {
             ...tasks.rows.map(r => ({ id: 't-' + r.id, at: r.at, channel: 'Task', direction: 'NOTE', kind: 'TASK', by: r.owner_id, text: r.title + (r.due_time ? ' (due ' + r.due_time + ')' : ''), outcome: r.status }))
         ].sort((a, b) => new Date(b.at) - new Date(a.at));
         const last = dir => items.find(i => i.direction === dir)?.at || null;
-        res.json({ items, lastOutreach: last('OUTBOUND'), lastReply: last('INBOUND'), lastConversation: items.find(i => i.kind === 'MESSAGE')?.at || null,
+        // Closed deals with this contact (Dec 24 notes, item 12): one star each, counted only once a deal has actually closed.
+        const linked = own.rows.filter(r => r.kind === 'DEAL_LINK' && r.deal_ref).map(r => r.deal_ref);
+        const closedDeals = own.rows.filter(r => r.kind === 'CLOSED_DEAL' && r.deal_ref).map(r => ({ address: r.deal_ref, at: r.at, source: 'logged' }));
+        if (linked.length) {
+            const { rows: done } = await pool.query(`SELECT code, address, coalesce(closing_date::timestamptz, updated_at) AS at FROM crm.deal_funnel
+                WHERE milestone_index >= 11 AND (code = ANY($1) OR address = ANY($1) OR EXISTS (SELECT 1 FROM unnest($1::text[]) x WHERE x LIKE code || ' ·%'))`, [linked]);
+            for (const d of done) if (!closedDeals.some(x => x.address.toLowerCase().includes(String(d.address || '').toLowerCase()))) closedDeals.push({ address: d.address, at: d.at, source: 'deal', code: d.code });
+        }
+        closedDeals.sort((a, b) => new Date(b.at) - new Date(a.at));
+        res.json({ items, closedDeals, lastOutreach: last('OUTBOUND'), lastReply: last('INBOUND'), lastConversation: items.find(i => i.kind === 'MESSAGE')?.at || null,
             nextFollowUp: c.next_follow_up ? ymdIn(new Date(c.next_follow_up)) : null });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -4994,6 +5006,7 @@ apiRouter.get('/communications', async (req, res) => {
                 t.unread_count,
                 t.last_message_preview,
                 t.last_message_at,
+                t.mailbox,
                 p.parcel_raw
             FROM core.conversation_desk_threads t
             LEFT JOIN core.properties p ON t.property_id = p.property_id
@@ -5040,6 +5053,7 @@ apiRouter.get('/communications', async (req, res) => {
             else if (t.platform_id === 'email' || t.platform_id === 'gmail') commType = 'Email';
             else if (['zillow', 'trulia', 'homesdotcom', 'realtor'].includes(t.platform_id)) commType = 'Buyers';
             else if (t.platform_id === 'podio') commType = 'Podio';
+            else if (['facebook', 'instagram', 'messenger', 'whatsapp', 'meta'].includes(t.platform_id)) commType = 'Social';
 
             return {
                 id: t.id,
@@ -5062,11 +5076,23 @@ apiRouter.get('/communications', async (req, res) => {
                 note: state.note || '',
                 time: t.last_message_at ? deskTimeFormat.format(new Date(t.last_message_at)) : '',
                 unread: (t.unread_count || 0) > 0,
+                // Read and answered are separate (Dec 24 notes, item 16): when they last wrote, when we last answered, and what the team marked.
+                mailbox: t.mailbox || '',
+                lastInAt: [...list].reverse().find(m => !m.outgoing)?.at || null,
+                lastOutAt: [...list].reverse().find(m => m.outgoing && !/^Not sent –/.test(m.text || ''))?.at || null,
+                reviewedAt: state.reviewed || 0,
+                snoozeUntil: state.snoozeUntil || 0,
+                autoSnoozed: state.autoSnoozed || 0,
+                spam: state.spam || '',
+                // Junk review: anything the team marked as spam, plus automated senders nobody has moved to the inbox.
+                junk: state.spam === 'spam' || (automated && state.spam !== 'relevant'),
+                screen: (state.spam === 'spam' || (automated && state.spam !== 'relevant')) ? screenJunk(list.filter(m => !m.outgoing).slice(-5).map(m => m.text)) : null,
                 messages: messagesByThread[t.id] || []
             };
         });
 
-        res.json({ total: threads.length, threads });
+        const { rows: [names] } = await pool.query("SELECT value FROM ops.kv_store WHERE key = 'comm-mailboxes'");
+        res.json({ total: threads.length, threads, mailboxes: names?.value || {} });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -5096,7 +5122,14 @@ apiRouter.put('/communications/state/:threadId', async (req, res) => {
         const body = req.body || {}, patch = {};
         if (body.read === true) {
             await pool.query('UPDATE core.conversation_desk_threads SET unread_count = 0 WHERE id = $1 AND unread_count > 0', [id]);
-            if (Object.keys(body).length === 1) return res.json({ ok: true, read: true });
+            // Read is not answered: the 60-second safeguard starts now (backend/src/services/commFollowUp.js).
+            patch.readAt = Date.now();
+        }
+        if (body.unread === true) { await pool.query('UPDATE core.conversation_desk_threads SET unread_count = greatest(unread_count, 1) WHERE id = $1', [id]); patch.readAt = 0; }
+        if (body.reviewed === true) { patch.reviewed = Date.now(); patch.readAt = 0; }
+        if ('spam' in body) {
+            if (!['spam', 'relevant', ''].includes(body.spam)) return res.status(400).json({ ok: false, error: 'Choose spam, relevant or clear.' });
+            patch.spam = body.spam; patch.spamBy = actorName(req);
         }
         if ('owner' in body) patch.owner = String(body.owner || '').trim().slice(0, 120);
         if ('snoozeUntil' in body) patch.snoozeUntil = Number(body.snoozeUntil) > 0 ? Number(body.snoozeUntil) : 0;
@@ -5125,6 +5158,95 @@ apiRouter.put('/communications/state/:threadId', async (req, res) => {
     } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
+// Names for our own mailboxes (Acquisitions, Title & Closings, ...), shown as tabs above the inbox. Administrators set them.
+apiRouter.put('/communications/mailboxes', async (req, res) => {
+    try {
+        const session = await getAuthenticatedSession(req);
+        if (!session) return res.status(401).json({ error: 'Sign in again.' });
+        if (!session.user.isAdmin) return res.status(403).json({ error: 'Only an administrator can name mailboxes.' });
+        const names = {};
+        for (const [addr, name] of Object.entries(req.body?.names || {}).slice(0, 50)) {
+            const a = String(addr).trim().toLowerCase(), n = String(name || '').trim().slice(0, 40);
+            if (a.includes('@') && n) names[a] = n;
+        }
+        await pool.query(`INSERT INTO ops.kv_store (key, value, updated_at) VALUES ('comm-mailboxes', $1::jsonb, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(names)]);
+        res.json({ ok: true, mailboxes: names });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// Files and voice notes for Communications: uploaded once, stored privately, sent as 7-day download links.
+const COMM_FILE_MAX = 7 * 1024 * 1024;
+async function commAttachments(files) {
+    const list = [];
+    for (const f of (Array.isArray(files) ? files : []).slice(0, 5)) {
+        const key = String(f?.key || '');
+        if (!/^comm-files\/[0-9a-f-]{36}\/[^/]{1,120}$/.test(key)) return { error: 'An attachment could not be found. Attach it again.', list };
+        const name = String(f.name || key.split('/').pop()).slice(0, 120);
+        const signed = await StorageService.getPresignedDownloadUrl({ objectKey: key, filename: name, disposition: 'attachment', expiresInSeconds: 7 * 24 * 3600 });
+        const url = signed.download_url || signed.downloadUrl || signed.url;
+        if (!url) return { error: 'File storage is not available right now.', list };
+        list.push({ name, url, key });
+    }
+    return { list };
+}
+
+apiRouter.post('/communications/files', async (req, res) => {
+    try {
+        const session = await getAuthenticatedSession(req);
+        if (!session || !session.user.permissions.includes('/communications')) return res.status(403).json({ error: 'Your role cannot send files from Communications.' });
+        const name = String(req.body?.name || 'file').replace(/[^\w.\- ()]/g, '_').slice(0, 120) || 'file';
+        const buffer = Buffer.from(String(req.body?.data || ''), 'base64');
+        if (!buffer.length) return res.status(400).json({ error: 'The file is empty.' });
+        if (buffer.length > COMM_FILE_MAX) return res.status(413).json({ error: 'Files can be up to 7 MB.' });
+        if (!process.env.AWS_ACCESS_KEY_ID) return res.status(503).json({ error: 'File storage is not connected yet.' });
+        const key = `comm-files/${crypto.randomUUID()}/${name}`;
+        await StorageService.uploadBuffer({ objectKey: key, buffer, contentType: String(req.body?.type || 'application/octet-stream').slice(0, 100), requireStorage: true });
+        res.status(201).json({ key, name, size: buffer.length, type: req.body?.type || '' });
+    } catch (err) { res.status(500).json({ error: 'The file could not be stored: ' + err.message }); }
+});
+
+// Compose, Reply All and Forward: an email to addresses typed in, one email to each. Each lands in that person's email history.
+apiRouter.post('/communications/compose', async (req, res) => {
+    try {
+        const session = await getAuthenticatedSession(req);
+        if (!session || !session.user.permissions.includes('/communications')) return res.status(403).json({ error: 'Your role cannot send messages from Communications.' });
+        const to = [...new Set(String(req.body?.to || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase()).filter(Boolean))];
+        if (!to.length || to.length > 5 || to.some(a => !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(a))) return res.status(400).json({ error: 'Enter 1 to 5 valid email addresses. Your draft was kept.' });
+        const subject = String(req.body?.subject || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 200);
+        let text = String(req.body?.text || '').trim();
+        if (!subject || !text || text.length > 20000) return res.status(400).json({ error: 'Enter a subject and a message. Your draft was kept.' });
+        const attached = await commAttachments(req.body.files);
+        if (attached.error) return res.status(400).json({ error: attached.error + ' Your draft was kept.' });
+        if (attached.list.length) text += '\n\nAttachments (links work for 7 days):\n' + attached.list.map(a => `• ${a.name}: ${a.url}`).join('\n');
+        const sent = [], failed = [];
+        for (const addr of to) {
+            const carrier = await DeliveryService.email({ to: addr, subject, text });
+            if (!carrier?.success) { failed.push({ to: addr, error: carrier?.error || 'Not accepted.' }); continue; }
+            const tid = await channelThread('email', addr, { contact_name: addr });
+            await pool.query(`INSERT INTO core.conversation_desk_messages (id, thread_id, sender_type, sender_name, content, sent_at, attachments) VALUES ($1, $2, 'agent', $3, $4, now(), $5::jsonb)`,
+                [carrier.itemId ? `msg-podio-${carrier.itemId}` : `msg-${crypto.randomUUID()}`, tid, session.user.name, `Subject: ${subject} — ${text}`, JSON.stringify(attached.list)]).catch(() => {});
+            await pool.query('UPDATE core.conversation_desk_threads SET last_message_preview = $2, last_message_at = now(), updated_at = now() WHERE id = $1', [tid, `Subject: ${subject}`.slice(0, 200)]).catch(() => {});
+            sent.push(addr);
+        }
+        if (!sent.length) return res.status(503).json({ error: `Not sent. ${failed[0].error} Your draft was kept.`, failed });
+        res.status(201).json({ accepted: true, sent, failed });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// Contact details written in a person's messages, checked against Contacts so nothing is duplicated (item 21).
+apiRouter.get('/communications/details', async (req, res) => {
+    try { res.json(await detailsFor(String(req.query.threads || '').split(',').map(x => x.trim()).filter(Boolean))); }
+    catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// The property a person's conversations are about, matched from the addresses in their messages to the county roll.
+apiRouter.get('/communications/property', async (req, res) => {
+    try {
+        const ids = String(req.query.threads || '').split(',').map(s => s.trim()).filter(Boolean);
+        res.json({ ...(await propertyFor(ids, String(req.query.address || ''))), from: senders() });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 apiRouter.post('/communications/messages', async (req, res, next) => {
     try {
         const session = await getAuthenticatedSession(req);
@@ -5133,7 +5255,11 @@ apiRouter.post('/communications/messages', async (req, res, next) => {
             return res.status(403).json({ error: 'Your role cannot send messages from Communications.' });
         }
         const { threadId, text } = req.body;
-        const message = typeof text === 'string' ? text.trim() : '';
+        let message = typeof text === 'string' ? text.trim() : '';
+        // Files and voice notes are kept privately; the message carries a download link that works for 7 days.
+        const attached = await commAttachments(req.body.files);
+        if (attached.error) return res.status(400).json({ error: attached.error + ' Your draft was kept.' });
+        if (attached.list.length) message = (message ? message + '\n\n' : '') + 'Attachments (links work for 7 days):\n' + attached.list.map(a => `• ${a.name}: ${a.url}`).join('\n');
         if (!message || message.length > 10000) {
             return res.status(400).json({ error: 'Enter a message of 1 to 10,000 characters.' });
         }
@@ -5142,14 +5268,28 @@ apiRouter.post('/communications/messages', async (req, res, next) => {
             [threadId]
         );
         if (!thread) return res.status(404).json({ error: 'Conversation not found.' });
-        const isEmail = ['email', 'gmail'].includes(thread.platform_id) || (!thread.contact_phone && Boolean(thread.contact_email));
-        const to = isEmail ? thread.contact_email : thread.contact_phone;
+        let isEmail = ['email', 'gmail'].includes(thread.platform_id) || (!thread.contact_phone && Boolean(thread.contact_email));
+        let to = isEmail ? thread.contact_email : thread.contact_phone, historyThread = threadId;
+        // The Email and Text panels each answer in their own channel: a text from someone we only emailed goes to their phone and into their text thread.
+        const channel = ['email', 'text'].includes(req.body.channel) ? req.body.channel : '';
+        if (channel && !META_PLATFORMS[thread.platform_id] && (channel === 'email') !== isEmail) {
+            isEmail = channel === 'email';
+            const person = await personContact({ email: thread.contact_email, phone: thread.contact_phone });
+            to = isEmail ? thread.contact_email || person?.email || person?.email2 : thread.contact_phone || person?.phone || person?.phone2;
+            if (!to) return res.status(409).json({ error: `${thread.contact_name || 'This contact'} has no ${isEmail ? 'email address' : 'phone number'} on file. Add it in Contacts first. Your draft was kept.` });
+            // Made only once the message is really sent, so a failed send leaves no empty conversation behind.
+            historyThread = await channelThread(channel, to, thread, { create: false });
+        }
         if (!to && !META_PLATFORMS[thread.platform_id]) return res.status(409).json({ error: 'This contact has no address or number for the selected channel.' });
+        // Nothing goes to anyone but the person shown on screen.
+        if (!sameRecipient(req.body.expectTo, to)) {
+            return res.status(409).json({ error: `Not sent. This reply would go to ${to}, not ${String(req.body.expectTo).slice(0, 120)}. Reopen the conversation and try again. Your draft was kept.` });
+        }
 
         // A reply keeps the subject of the message it answers.
         let subject = String(req.body.subject || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 200);
         if (isEmail && !subject) {
-            const { rows } = await pool.query(`SELECT content FROM core.conversation_desk_messages WHERE thread_id = $1 AND content LIKE 'Subject: %' ORDER BY (sender_type = 'lead') DESC, sent_at DESC LIMIT 5`, [threadId]);
+            const { rows } = await pool.query(`SELECT content FROM core.conversation_desk_messages WHERE thread_id = $1 AND content LIKE 'Subject: %' ORDER BY (sender_type = 'lead') DESC, sent_at DESC LIMIT 5`, [historyThread]);
             const original = rows.filter(r => !isInternalAlert(r.content)).map(r => /^Subject:\s*([\s\S]{1,200}?)\s+—\s/.exec(r.content)?.[1]).find(Boolean);
             subject = original ? (/^re:/i.test(original) ? readable(original) : `Re: ${readable(original)}`) : 'Your property';
         }
@@ -5160,6 +5300,7 @@ apiRouter.post('/communications/messages', async (req, res, next) => {
             return res.status(503).json({ error: carrier?.provider === 'meta' && carrier.error ? `${carrier.error} Your draft was kept.` : `${carrier?.error || 'The delivery provider could not accept this message.'} Your draft was kept.` });
         }
 
+        if (!historyThread) historyThread = await channelThread(channel, to, thread);
         // Sent through Podio: keep Podio's item number, so the copy that comes back is the same message and not a second one.
         const feedItem = carrier.itemId || null;
         const id = feedItem ? `msg-podio-${feedItem}` : `msg-${crypto.randomUUID()}`;
@@ -5168,8 +5309,8 @@ apiRouter.post('/communications/messages', async (req, res, next) => {
         try {
             await pool.query(
                 `WITH saved AS (
-                    INSERT INTO core.conversation_desk_messages (id, thread_id, sender_type, sender_name, content, sent_at)
-                    VALUES ($1, $2, 'agent', $3, $4, $5)
+                    INSERT INTO core.conversation_desk_messages (id, thread_id, sender_type, sender_name, content, sent_at, attachments)
+                    VALUES ($1, $2, 'agent', $3, $4, $5, $11::jsonb)
                     ON CONFLICT (id) DO UPDATE SET sender_name = EXCLUDED.sender_name RETURNING id
                  ), updated AS (
                     UPDATE core.conversation_desk_threads
@@ -5178,14 +5319,14 @@ apiRouter.post('/communications/messages', async (req, res, next) => {
                  )
                  INSERT INTO core.interactions (property_id, method, direction, actor_id, result, notes, occurred_at, interaction_id)
                  SELECT $6, $7, 'OUTBOUND', $8, 'ACCEPTED', $9, $5, $10::uuid FROM saved ON CONFLICT (interaction_id) DO NOTHING`,
-                [id, threadId, session.user.name, message, now, thread.property_id,
-                    thread.platform_id === 'whatsapp' ? 'WHATSAPP' : META_PLATFORMS[thread.platform_id] ? 'DM' : isEmail ? 'EMAIL' : 'TEXT', session.user.id, `Accepted by ${carrier.provider}`, feedItem ? PodioSyncService.feedInteractionId(feedItem) : crypto.randomUUID()]
+                [id, historyThread, session.user.name, message, now, thread.property_id,
+                    thread.platform_id === 'whatsapp' ? 'WHATSAPP' : META_PLATFORMS[thread.platform_id] ? 'DM' : isEmail ? 'EMAIL' : 'TEXT', session.user.id, `Accepted by ${carrier.provider}`, feedItem ? PodioSyncService.feedInteractionId(feedItem) : crypto.randomUUID(), JSON.stringify(attached.list)]
             );
             historySaved = true;
         } catch (error) {
             console.error('[Communications history unavailable]', error.message);
         }
-        return res.status(historySaved ? 201 : 202).json({ accepted: true, historySaved });
+        return res.status(historySaved ? 201 : 202).json({ accepted: true, historySaved, threadId: historyThread, to });
     } catch (error) {
         next(error);
     }
@@ -5601,7 +5742,9 @@ function cleanRepeat(r) {
 }
 
 apiRouter.get('/calendar', (req, res) => {
-    const events = [...db.data.crm.calendar_events].sort((a, b) => `${a.date} ${a.sortTime || ''}`.localeCompare(`${b.date} ${b.sortTime || ''}`));
+    // Canceled meetings stay on record for Meeting History (?include=canceled) but leave every calendar view.
+    const all = req.query.include === 'canceled';
+    const events = db.data.crm.calendar_events.filter(e => all || e.status !== 'Canceled').sort((a, b) => `${a.date} ${a.sortTime || ''}`.localeCompare(`${b.date} ${b.sortTime || ''}`));
     res.json({ total: events.length, events });
 });
 
@@ -5708,6 +5851,36 @@ apiRouter.patch('/calendar/events/:id', async (req, res) => {
     }
     db.persist();
     res.json(event);
+});
+
+// Cancel a meeting (Dec 24 notes, item 26): it stays on record with status Canceled for Meeting History, its outside copies
+// (Zoom, Meet, Webex, Google/Outlook/Zoho Calendar) are removed, the participants get a cancellation by email and/or text and the
+// organizer gets a HushHawk notification. Every delivery is recorded on the meeting with its status.
+apiRouter.post('/calendar/events/:id/cancel', async (req, res) => {
+    try {
+        const event = db.data.crm.calendar_events.find(e => e.id === req.params.id);
+        if (!event) return res.status(404).json({ error: 'Appointment not found' });
+        if (event.status === 'Canceled') return res.status(409).json({ error: 'This meeting is already canceled.' });
+        const channels = (Array.isArray(req.body?.channels) ? req.body.channels : []).filter(c => c === 'email' || c === 'text');
+        const reason = String(req.body?.reason || '').trim().slice(0, 300);
+        Object.assign(event, { status: 'Canceled', canceledAt: new Date().toISOString(), canceledBy: actorName(req), cancelReason: reason });
+        db.persist();
+        const outside = await CalendarSync.removeOutside(event).catch(e => ({ removed: [], failed: [{ app: 'Outside apps', error: e.message }] }));
+        const participants = channels.length ? await AppointmentService.notify(event, { kind: 'cancelled', channels, sender: await senderOf(req), user: req.user }) : [];
+        const organizer = event.rep || event.created_by || actorName(req);
+        const orgEntry = { id: crypto.randomUUID(), at: new Date().toISOString(), kind: 'cancelled', channel: 'notification', to: organizer, by: actorName(req) };
+        try {
+            await pool.query(`INSERT INTO ops.notifications (title, body, category, is_read, metadata) VALUES ($1, $2, 'calendar', false, $3)`,
+                ['Meeting canceled: ' + event.title, `${event.title} on ${event.dateString || event.date} at ${event.time} was canceled by ${actorName(req)}.${reason ? ' Reason: ' + reason : ''}`,
+                    JSON.stringify({ eventId: event.id, organizer })]);
+            orgEntry.status = 'SENT'; orgEntry.via = 'HushHawk notification';
+        } catch (e) { orgEntry.status = 'FAILED'; orgEntry.error = String(e.message).slice(0, 240); }
+        event.sends = [...(event.sends || []), orgEntry].slice(-40);
+        event.cancelNotices = [orgEntry, ...participants].map(x => ({ to: x.to, channel: x.channel, status: x.status, error: x.error || '' }));
+        db.persist();
+        db.logAudit({ actor: actorName(req), action: 'CALENDAR_EVENT_CANCELED', entityType: 'CALENDAR_EVENT', entityId: event.id, redactedDiff: { title: event.title, reason, removedFrom: outside.removed, notRemoved: outside.failed.map(f => f.app), notices: event.cancelNotices } });
+        res.json({ event, notices: event.cancelNotices, removedFrom: outside.removed, notRemoved: outside.failed });
+    } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
 });
 
 // Deleting an appointment also deletes its outside copies (the Zoom, Meet or Webex meeting and the Google, Outlook or Zoho Calendar events).
@@ -5993,6 +6166,177 @@ apiRouter.get('/live', async (req, res) => {
     }
 });
 
+// Generate Documents (Dec 24 notes, item 6): find the transaction a request is about, by property, person, file number,
+// parcel number or owner, and return what is needed to fill the document. Nothing is generated until the team reviews it.
+apiRouter.get('/documents/find', async (req, res) => {
+    try {
+        const q = String(req.query.q || '').trim().slice(0, 120);
+        if (q.length < 2) return res.json({ matches: [] });
+        const like = '%' + q.replace(/[%_\\]/g, m => '\\' + m) + '%', digits = q.replace(/\D/g, '');
+        const [{ rows: deals }, { rows: props }] = await Promise.all([
+            pool.query(`SELECT d.id, d.code, d.address, d.city, d.state, d.zip, d.seller, d.phone, d.email, d.buyer, d.buy_price, d.fee, d.title_agency, d.file_number, d.closing_date, d.inspection_date,
+                               d.milestone_index, d.contract_type, p.parcel_raw
+                        FROM crm.deal_funnel d LEFT JOIN core.properties p ON p.property_id = d.property_id
+                        WHERE d.address ILIKE $1 OR d.code ILIKE $1 OR d.file_number ILIKE $1 OR d.seller ILIKE $1 OR d.buyer ILIKE $1 OR d.email ILIKE $1
+                           OR p.parcel_raw ILIKE $1 OR ($2 <> '' AND length($2) >= 6 AND regexp_replace(coalesce(p.parcel_raw, ''), '\D', '', 'g') LIKE '%' || $2 || '%')
+                        ORDER BY d.updated_at DESC NULLS LAST LIMIT 8`, [like, digits]),
+            pool.query(`SELECT p.property_id, p.address_line1, p.city, p.state_code, p.postal_code, p.parcel_raw, p.metadata->>'owner_name' AS owner
+                        FROM core.properties p
+                        WHERE p.address_line1 ILIKE $1 OR p.parcel_raw ILIKE $1 OR p.metadata->>'owner_name' ILIKE $1
+                           OR ($2 <> '' AND length($2) >= 6 AND regexp_replace(coalesce(p.parcel_raw, ''), '\D', '', 'g') LIKE '%' || $2 || '%')
+                        LIMIT 6`, [like, digits])
+        ]);
+        const seen = new Set(deals.map(d => String(d.address || '').toLowerCase()));
+        const matches = [
+            ...deals.map(d => ({ kind: 'deal', id: d.id, label: d.address, sub: [d.code, stageGroupOf(d.milestone_index).name, d.seller && 'Seller ' + d.seller].filter(Boolean).join(' · '),
+                deal: { id: d.id, code: d.code, address: d.address, city: d.city, state: d.state, zip: d.zip, seller: d.seller, buyer: d.buyer, buyPrice: Number(d.buy_price) || null, fee: Number(d.fee) || null,
+                    titleAgency: d.title_agency, fileNumber: d.file_number, closingDate: d.closing_date, inspectionDate: d.inspection_date, parcel: d.parcel_raw, contractType: d.contract_type } })),
+            ...props.filter(p => !seen.has(String(p.address_line1 || '').toLowerCase())).map(p => ({ kind: 'property', id: p.property_id, label: p.address_line1, sub: ['No deal yet', p.parcel_raw && 'Parcel ' + p.parcel_raw, p.owner && 'Owner ' + p.owner].filter(Boolean).join(' · '),
+                deal: { address: p.address_line1, city: p.city, state: p.state_code, zip: p.postal_code, seller: p.owner || '', parcel: p.parcel_raw } }))
+        ];
+        res.json({ matches });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// Title & Escrow workspace (Dec 24 notes, item 1): every deal in escrow or with title, its title company, contact,
+// escrow deposit, estimated closing, settlement statement (HUD) and what is still outstanding before closing.
+const ESCROW_PREFIX = 'escrow:';
+const ESCROW_DEPOSIT = ['Not received', 'Received', 'Verified'];
+const ESCROW_HUD = ['Not received', 'Preliminary received', 'Approved'];
+apiRouter.get('/title-escrow', async (req, res) => {
+    try {
+        const [{ rows: deals }, { rows: extra }, { rows: titleContacts }] = await Promise.all([
+            pool.query(`SELECT id, code, address, city, state, zip, milestone_index, seller, phone, email, buyer, buy_price, fee, title_agency, file_number, closing_date, assigned_to, inspection_date, history, created_at
+                        FROM crm.deal_funnel WHERE milestone_index >= 4 AND milestone_index < 11 ORDER BY closing_date NULLS LAST, created_at DESC`),
+            pool.query('SELECT key, value FROM ops.kv_store WHERE key LIKE $1', [ESCROW_PREFIX + '%']),
+            pool.query(`SELECT seller_name, company, phone, email FROM crm.seller_contacts WHERE company IS NOT NULL AND (contact_type ILIKE '%title%' OR company ILIKE '%title%')`).catch(() => ({ rows: [] }))
+        ]);
+        const ext = new Map(extra.map(r => [r.key.slice(ESCROW_PREFIX.length), r.value || {}]));
+        const rows = deals.map(d => {
+            const deal = { milestoneIndex: d.milestone_index, buyer: d.buyer, titleAgency: d.title_agency, closingDate: d.closing_date };
+            const stage = reachedStage(deal, d.history), steps = closingSteps({ ...deal, milestoneIndex: stage }, d.history).milestones, e = ext.get(d.id) || {};
+            const tc = d.title_agency ? titleContacts.find(c => String(c.company).toLowerCase() === String(d.title_agency).toLowerCase()) : null;
+            const emd = steps.find(s => s.key === 'emd');
+            const outstanding = [...steps.filter(s => !s.completed).map(s => ({ text: s.name, source: 'step', detail: s.detail || '' })),
+                ...(Array.isArray(e.requirements) ? e.requirements.filter(r => !r.done).map(r => ({ text: r.text, source: 'custom' })) : [])];
+            return {
+                id: d.id, code: d.code, address: d.address, city: [d.city, [d.state, d.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+                stage: stageGroupOf(stage).name, inEscrow: stage >= 6 && stage < 8,
+                titleCompany: d.title_agency || '', fileNumber: d.file_number || '',
+                agent: d.assigned_to || '',
+                contact: { name: e.contactName || tc?.seller_name || '', phone: e.contactPhone || tc?.phone || '', email: e.contactEmail || tc?.email || '' },
+                seller: d.seller || '', buyer: d.buyer || '', price: Number(d.buy_price) || null, fee: Number(d.fee) || null,
+                deposit: { amount: Number(e.depositAmount) || null, status: e.depositStatus || (emd?.completed ? 'Received' : 'Not received') },
+                closingDate: d.closing_date, hud: { status: e.hudStatus || 'Not received', link: e.hudLink || '' },
+                requirements: Array.isArray(e.requirements) ? e.requirements : [], outstanding, notes: e.notes || '', updatedBy: e.updatedBy || '', updatedAt: e.updatedAt || null
+            };
+        });
+        res.json({ rows, depositStatuses: ESCROW_DEPOSIT, hudStatuses: ESCROW_HUD });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+apiRouter.put('/title-escrow/:id', async (req, res) => {
+    try {
+        const session = await getAuthenticatedSession(req);
+        if (!session) return res.status(401).json({ error: 'Sign in again to save.' });
+        const { rows: [deal] } = await pool.query('SELECT id FROM crm.deal_funnel WHERE id = $1', [req.params.id]);
+        if (!deal) return res.status(404).json({ error: 'Deal not found.' });
+        const b = req.body || {}, t = (v, n = 200) => String(v ?? '').trim().slice(0, n);
+        if (b.depositStatus && !ESCROW_DEPOSIT.includes(b.depositStatus)) return res.status(400).json({ error: 'Pick a deposit status from the list.' });
+        if (b.hudStatus && !ESCROW_HUD.includes(b.hudStatus)) return res.status(400).json({ error: 'Pick a settlement statement status from the list.' });
+        if (b.hudLink && !/^https?:\/\//i.test(String(b.hudLink))) return res.status(400).json({ error: 'The settlement statement link must start with http.' });
+        const { rows: [old] } = await pool.query('SELECT value FROM ops.kv_store WHERE key = $1', [ESCROW_PREFIX + deal.id]);
+        const v = { ...(old?.value || {}) };
+        for (const k of ['contactName', 'contactPhone', 'contactEmail', 'depositStatus', 'hudStatus', 'hudLink']) if (k in b) v[k] = t(b[k], k === 'hudLink' ? 1000 : 200);
+        if ('notes' in b) v.notes = t(b.notes, 4000);
+        if ('depositAmount' in b) { const n = Number(String(b.depositAmount).replace(/[$,\s]/g, '')); v.depositAmount = b.depositAmount === '' || b.depositAmount == null ? null : Number.isFinite(n) && n >= 0 ? n : v.depositAmount; }
+        if ('requirements' in b) v.requirements = (Array.isArray(b.requirements) ? b.requirements : []).slice(0, 40).map(r => ({ text: t(r?.text, 200), done: Boolean(r?.done), by: r?.done ? t(r.by || session.user.name, 80) : '' })).filter(r => r.text);
+        v.updatedBy = session.user.name; v.updatedAt = new Date().toISOString();
+        await pool.query(`INSERT INTO ops.kv_store (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [ESCROW_PREFIX + deal.id, JSON.stringify(v)]);
+        await audit(pool, { actor: session.user.name, action: 'ESCROW_UPDATED', entityType: 'DEAL', entityId: crypto.randomUUID(), diff: { dealId: deal.id, fields: Object.keys(b) } }).catch(() => {});
+        res.json({ ok: true, escrow: v });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// Work These First: a lead marked Complete leaves the active list; who signed it off, and when, is kept for 90 days.
+const WORK_DONE_KEY = 'dashboard-work-done';
+async function workDoneList() {
+    const { rows: [r] } = await pool.query('SELECT value FROM ops.kv_store WHERE key = $1', [WORK_DONE_KEY]).catch(() => ({ rows: [] }));
+    const cutoff = Date.now() - 90 * 86400000;
+    return (Array.isArray(r?.value) ? r.value : []).filter(x => x && x.id && new Date(x.at).getTime() >= cutoff);
+}
+async function saveWorkDone(list) {
+    await pool.query(`INSERT INTO ops.kv_store (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [WORK_DONE_KEY, JSON.stringify(list.slice(-2000))]);
+}
+apiRouter.get('/dashboard/work/history', async (req, res) => {
+    try { const days = Math.min(90, Math.max(1, Number(req.query.days) || 30)), from = Date.now() - days * 86400000; res.json({ days, items: (await workDoneList()).filter(x => new Date(x.at).getTime() >= from).reverse() }); }
+    catch (err) { res.status(500).json({ error: err.message }); }
+});
+apiRouter.post('/dashboard/work/:id/complete', async (req, res) => {
+    try {
+        const session = await getAuthenticatedSession(req);
+        if (!session) return res.status(401).json({ error: 'Sign in again to complete this item.' });
+        const id = String(req.params.id).slice(0, 120), b = req.body || {};
+        const list = (await workDoneList()).filter(x => x.id !== id);
+        const item = { id, lead: String(b.lead || '').slice(0, 200), owner: String(b.owner || '').slice(0, 200), action: String(b.action || '').slice(0, 60), by: session.user.name, at: new Date().toISOString() };
+        list.push(item); await saveWorkDone(list);
+        await audit(pool, { actor: session.user.name, action: 'WORK_ITEM_COMPLETED', entityType: 'LEAD', entityId: crypto.randomUUID(), diff: { leadId: id, lead: item.lead } }).catch(() => {});
+        res.status(201).json(item);
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+apiRouter.delete('/dashboard/work/:id/complete', async (req, res) => {
+    try {
+        const session = await getAuthenticatedSession(req);
+        if (!session) return res.status(401).json({ error: 'Sign in again.' });
+        const list = await workDoneList(), id = String(req.params.id);
+        if (!list.some(x => x.id === id)) return res.status(404).json({ error: 'Not in the completed list.' });
+        await saveWorkDone(list.filter(x => x.id !== id));
+        await audit(pool, { actor: session.user.name, action: 'WORK_ITEM_REOPENED', entityType: 'LEAD', entityId: crypto.randomUUID(), diff: { leadId: id } }).catch(() => {});
+        res.json({ ok: true });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// Messages & Calls on the dashboard (Dec 24 notes, item 8, Option A): per mailbox, how many are unread and how many need a reply.
+// Same rules as the Communications filters, so each number matches the list it opens.
+const MISSED_CALL = /missed|no answer|voicemail/i;
+const channelOf = p => (['email', 'gmail'].includes(p) ? 'email' : ['smrtphone', 'calls'].includes(p) ? 'calls' : ['facebook', 'instagram', 'messenger', 'whatsapp', 'meta'].includes(p) ? 'social' : 'text');
+async function commCounts(db = pool) {
+    const [{ rows: threads }, { rows: msgs }, { rows: stateRows }, { rows: [names] }] = await Promise.all([
+        db.query('SELECT id, platform_id, mailbox, contact_email, unread_count FROM core.conversation_desk_threads'),
+        db.query('SELECT thread_id, sender_type, sent_at, left(content, 300) AS content FROM core.conversation_desk_messages ORDER BY sent_at ASC'),
+        db.query('SELECT key, value FROM ops.kv_store WHERE key LIKE $1', [COMM_STATE_PREFIX + '%']),
+        db.query("SELECT value FROM ops.kv_store WHERE key = 'comm-mailboxes'")
+    ]);
+    const states = new Map(stateRows.map(r => [r.key.slice(COMM_STATE_PREFIX.length), r.value || {}]));
+    const per = new Map();
+    for (const m of msgs) {
+        const incoming = m.sender_type === 'lead';
+        if (!incoming && (isInternalAlert(m.content) || /^Not sent –/.test(readable(m.content)))) continue;
+        const x = per.get(m.thread_id) || { lastIn: 0, lastOut: 0, last: '' };
+        const at = new Date(m.sent_at).getTime() || 0;
+        if (incoming) x.lastIn = Math.max(x.lastIn, at); else x.lastOut = Math.max(x.lastOut, at);
+        x.last = readable(m.content); per.set(m.thread_id, x);
+    }
+    const out = { email: new Map(), text: { unread: 0, needsReply: 0 }, calls: { missed: 0, total: 0 }, social: { unread: 0, needsReply: 0 } };
+    const mailNames = names?.value || {};
+    for (const t of threads) {
+        const st = states.get(t.id) || {}, m = per.get(t.id);
+        if (!m) continue;
+        const junk = st.spam === 'spam' || (isAutomatedSender(t.contact_email) && st.spam !== 'relevant');
+        if (junk) continue;
+        const unread = (t.unread_count || 0) > 0;
+        const needsReply = Boolean(m.lastIn) && m.lastOut < m.lastIn && Math.max(st.reviewed || 0, st.done || 0) < m.lastIn;
+        const ch = channelOf(t.platform_id);
+        if (ch === 'email') {
+            const addr = t.mailbox || '';
+            const row = out.email.get(addr) || { addr, name: mailNames[addr] || (addr || 'Main inbox'), unread: 0, needsReply: 0, total: 0 };
+            row.total++; if (unread) row.unread++; if (needsReply) row.needsReply++; out.email.set(addr, row);
+        } else if (ch === 'calls') { out.calls.total++; if (MISSED_CALL.test(m.last)) out.calls.missed++; }
+        else { const b = out[ch]; if (unread) b.unread++; if (needsReply) b.needsReply++; }
+    }
+    const mailboxes = [...out.email.values()].sort((a, b) => b.unread - a.unread || a.name.localeCompare(b.name));
+    return { mailboxes, emailUnread: mailboxes.reduce((n, r) => n + r.unread, 0), emailNeedsReply: mailboxes.reduce((n, r) => n + r.needsReply, 0), text: out.text, calls: out.calls, social: out.social };
+}
+
 apiRouter.get('/dashboard/overview', async (req, res) => {
     try {
         const [props, deals, leads, followUps, threads, events, radar, recent, pillarCounts] = await Promise.all([
@@ -6023,6 +6367,18 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
             // Every recorded signal, counted in full (the feed above only carries the newest 200).
             pool.query(`SELECT pillar_code, count(*)::int AS n FROM core.pillar_events WHERE verification_status <> 'REJECTED' GROUP BY pillar_code`)
         ]);
+        const queue = await commCounts().catch(err => { console.error('[Dashboard messages]', err.message); return null; });
+        // Reply, Send Text and Return Call open that person's own conversation (Dec 24 notes, item 5), never a general inbox.
+        const { rows: convs } = await pool.query('SELECT id, platform_id, contact_email, contact_phone, mailbox FROM core.conversation_desk_threads ORDER BY last_message_at DESC NULLS LAST');
+        const last10 = v => String(v || '').replace(/\D/g, '').slice(-10);
+        const convFor = (email, phone, want) => {
+            const e = String(email || '').toLowerCase(), ph = last10(phone);
+            const isMail = c => ['email', 'gmail'].includes(c.platform_id);
+            const byMail = e ? convs.find(c => isMail(c) && String(c.contact_email || '').toLowerCase() === e) : null;
+            const byPhone = ph.length === 10 ? convs.find(c => !isMail(c) && last10(c.contact_phone) === ph) : null;
+            const c = want === 'email' ? (byMail || byPhone) : (byPhone || byMail);
+            return c ? { threadId: c.id, channel: isMail(c) ? 'email' : 'text', to: isMail(c) ? c.contact_email : c.contact_phone, mailbox: c.mailbox || '' } : null;
+        };
         const now = Date.now();
         // Steps ticked in Contracts count here too, so this page and Contracts always agree.
         const D = deals.rows.map(d => {
@@ -6048,9 +6404,12 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
             const pillars = l.pillars || [];
             const priority = pillars.length >= 2 || ageH <= 48 ? 'Urgent' : String(l.status).toUpperCase() === 'NEW' ? 'High' : 'Medium';
             return { id: l.lead_id, priority, source: l.source, lead: l.address_line1 || l.primary_email || l.primary_phone || '—', city: l.city || '',
-                owner: l.full_name || '—', signals: pillars.map(pillarName), status: l.status, nextAction: nextAction(l.source), createdAt: l.created_at };
+                owner: l.full_name || '—', signals: pillars.map(pillarName), status: l.status, nextAction: nextAction(l.source), createdAt: l.created_at,
+                email: l.primary_email || '', phone: l.primary_phone || '', conversation: convFor(l.primary_email, l.primary_phone, /reply|offer/i.test(nextAction(l.source)) ? 'email' : 'text') };
         });
         const rank = { Urgent: 0, High: 1, Medium: 2 };
+        const doneIds = new Set((await workDoneList()).map(x => x.id));
+        for (let i = work.length - 1; i >= 0; i--) if (doneIds.has(work[i].id)) work.splice(i, 1);
         work.sort((a, b) => rank[a.priority] - rank[b.priority] || new Date(b.createdAt) - new Date(a.createdAt));
 
         const byPillar = {}; pillarCounts.rows.forEach(e => { byPillar[e.pillar_code] = e.n; });
@@ -6070,12 +6429,13 @@ apiRouter.get('/dashboard/overview', async (req, res) => {
                 rows: work.slice(0, 40)
             },
             deals: {
-                counts: { inEscrow: escrow.length, inTitle: title.length, underContract: contractStage.length, closingSoon: closingSoon.length, stalled: stalled.length },
-                rows: open.filter(d => d.milestone_index >= 4).slice(0, 12).map(d => ({ id: d.id, address: d.address, city: `${d.city || ''}${d.state ? ', ' + d.state : ''}`,
+                // Total Under Contract: every current property under contract, whatever its stage (Dec 24 notes, item 2).
+                counts: { inEscrow: escrow.length, inTitle: title.length, underContract: contractStage.length, totalUnderContract: contractStage.length + escrow.length + title.length, closingSoon: closingSoon.length, stalled: stalled.length },
+                rows: open.filter(d => d.milestone_index >= 4).slice(0, 60).map(d => ({ id: d.id, address: d.address, city: `${d.city || ''}${d.state ? ', ' + d.state : ''}`,
                     status: stageOf(d.milestone_index), steps: steps(d), targetClose: d.closing_date }))
             },
             messages: {
-                email: platform('email'), text: platform('podio'), calls: platform('smrtphone'),
+                email: platform('email'), text: platform('podio'), calls: platform('smrtphone'), queue,
                 recent: recent.rows.filter(m => !isInternalAlert(m.content)).slice(0, 12).map(m => ({
                     id: m.id, threadId: m.thread_id, contact: m.contact_name || m.contact_email || m.contact_phone || 'Unknown contact', incoming: m.sender_type === 'lead',
                     kind: m.platform_id === 'email' ? 'Email' : m.platform_id === 'smrtphone' ? 'Call' : 'Text', unread: m.unread_count > 0, files: m.files, at: m.sent_at,
