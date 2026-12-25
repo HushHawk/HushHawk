@@ -22,6 +22,7 @@ import { CompsService } from './services/compsService.js';
 import { createScheduler } from './services/jobScheduler.js';
 import { CountyFilesService } from './services/countyFilesService.js';
 import { AppointmentService } from './services/appointmentService.js';
+import { runCommFollowUps } from './services/commFollowUp.js';
 import { ConnectionHealth } from './services/integrationHub.js';
 
 const app = express();
@@ -139,6 +140,11 @@ function startScheduler() {
         const sent = await AppointmentService.runReminders();
         if (sent.team || sent.client) console.log(`[Scheduler:event-reminders] ${JSON.stringify(sent)}`);
     }, { now: true });
+    // Unanswered messages: back to unread a minute after being opened without a reply, Snoozed after 18 hours, hourly reminders.
+    schedule('comm-follow-ups', 30_000, async () => {
+        const r = await runCommFollowUps();
+        if (r.unreadAgain.length || r.snoozed.length || r.reminded.length) console.log(`[Scheduler:comm-follow-ups] ${JSON.stringify({ unreadAgain: r.unreadAgain.length, snoozed: r.snoozed.length, reminded: r.reminded })}`);
+    });
     // A compressed copy of the whole database goes to the private S3 bucket once a day (only when storage is configured).
     if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
         schedule('db-backup', 60 * 60_000, async () => {

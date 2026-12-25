@@ -25,7 +25,8 @@ export const navigation = [
   { name: 'HawkAI', icon: 'zap', path: '/hawkai' },
   { name: 'Digital Intelligence & Growth', icon: 'megaphone', path: '/digital-intelligence' },
   { name: 'Video Meetings', icon: 'calendar', path: '/video-meetings' },
-  { name: 'Document Center', icon: 'file', path: '/document-center' }
+  { name: 'Document Center', icon: 'file', path: '/document-center' },
+  { name: 'Title & Escrow', icon: 'landmark', path: '/title-escrow' }
 ];
 
 // New sections a role can open when it already has the older section they grew out of.
@@ -33,5 +34,6 @@ export const DERIVED_ACCESS = {
   '/hawkai': ['/home'],
   '/digital-intelligence': ['/facebook-leads', '/marketing'],
   '/video-meetings': ['/calendar', '/communications'],
-  '/document-center': ['/vault', '/properties', '/contracts']
+  '/document-center': ['/vault', '/properties', '/contracts'],
+  '/title-escrow': ['/contracts']
 };

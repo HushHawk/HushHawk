@@ -2435,3 +2435,132 @@ test('Webex: the sign-in return address works without a HushHawk session and sen
     assert.equal(r.status, 302);
     assert.match(r.headers.get('location'), /^\/video-meetings\?sync_error=/);
 });
+
+test('one person, every channel: the property comes from their messages, and each panel replies only to the person on screen', async () => {
+    const { findAddresses, sameRecipient, propertyFor } = await import('../backend/src/services/personConversation.js');
+    assert.deepEqual(findAddresses(['Can you look at 4038 Lockhart Drive, Jacksonville FL 32210?', 'also 1863 E 27th St']).map(a => [a.street, a.zip]), [['4038 LOCKHART DR', '32210'], ['1863 E 27TH ST', '']]);
+    assert.equal(sameRecipient('(904) 555-0101', '+19045550101'), true);
+    assert.equal(sameRecipient('pat@example.com', 'other@example.com'), false);
+    assert.equal(sameRecipient('', 'anyone@example.com'), true);
+
+    const word = 'Zq' + run.replace(/\d/g, '').slice(0, 4).toLowerCase() + 'x', street = `4038 ${word.toUpperCase()} DR`, phone = '904' + String(Date.now()).slice(-7);
+    await pool.query(`INSERT INTO intel.county_parcels (county_code, parcel_id, address_line1, city, postal_code, living_area, bedrooms, bathrooms) VALUES ('DUV', $1, $2, 'JACKSONVILLE', '32210', 1482, 3, 2)`, [`PC-${run}`, street]);
+    const email = `pc-${run.toLowerCase()}@example.com`, thread = `th-pc-${run}`;
+    await pool.query("INSERT INTO core.conversation_desk_threads (id, platform_id, contact_name, contact_email, property_address, status) VALUES ($1, 'email', 'Jamie Panel', $2, '', 'OPEN')", [thread, email]);
+    await pool.query(`INSERT INTO core.conversation_desk_messages (id, thread_id, sender_type, sender_name, content, sent_at) VALUES ($1, $2, 'lead', 'Jamie Panel', $3, now())`, [`m-pc-${run}`, thread, `Subject: Estimate — The roof at 4038 ${word} Drive needs work.`]);
+    await pool.query('INSERT INTO crm.seller_contacts (id, seller_name, email, phone) VALUES ($1, $2, $3, $4)', [`ct-pc-${run}`, 'Jamie Panel', email, phone]);
+
+    const found = await asJson(await json('GET', `/communications/property?threads=${thread}`));
+    assert.equal(found.status, 200);
+    assert.equal(found.body.property.address, street);
+    assert.deepEqual([found.body.property.zip, found.body.property.livingArea, found.body.property.beds, found.body.property.baths], ['32210', 1482, 3, 2]);
+    assert.ok(found.body.from.email && found.body.from.text);
+    assert.equal((await propertyFor([`th-none-${run}`])).property, null);
+
+    // A reply that would reach someone other than the person on screen is refused, and nothing is sent.
+    const wrong = await asJson(await json('POST', '/communications/messages', { threadId: thread, text: 'Hello', channel: 'email', expectTo: 'someone-else@example.com' }));
+    assert.equal(wrong.status, 409);
+    assert.match(wrong.body.error, /would go to .*not someone-else@example.com.*draft was kept/);
+    // A text from the email conversation goes to the phone on their Contacts record; a send that fails leaves no empty text conversation.
+    const text = await asJson(await json('POST', '/communications/messages', { threadId: thread, text: 'Hi Jamie', channel: 'text', expectTo: phone }));
+    assert.notEqual(text.status, 409, JSON.stringify(text.body));
+    const { rows } = await pool.query(`SELECT id FROM core.conversation_desk_threads WHERE contact_phone = $1`, [phone]);
+    if (text.status >= 400) assert.equal(rows.length, 0);
+    else assert.equal(rows.length, 1);
+    await pool.query('DELETE FROM core.conversation_desk_messages WHERE thread_id = $1', [thread]);
+    await pool.query('DELETE FROM core.conversation_desk_threads WHERE id = $1 OR contact_phone = $2', [thread, phone]);
+    await pool.query('DELETE FROM crm.seller_contacts WHERE email = $1', [email]);
+    await pool.query('DELETE FROM intel.county_parcels WHERE parcel_id = $1', [`PC-${run}`]);
+});
+
+test('Dec 24 notes: spam screening never opens links, and a reply is owed only when they wrote last and nobody answered or reviewed it', async () => {
+    const { screenJunk } = await import('../backend/src/services/junkScreen.js');
+    const { waitingOnUs } = await import('../backend/src/services/commFollowUp.js');
+    assert.equal(screenJunk('You are a lottery winner! Verify your account to claim the prize: https://x.example').color, 'red');
+    assert.equal(screenJunk('Would you make a cash offer on 4038 Lockhart Drive, Jacksonville FL 32210?').color, 'green');
+    assert.equal(screenJunk('Hello there').color, 'amber');
+    for (const t of ['prize winner verify your account', 'cash offer on 12 Main St', 'hi']) assert.match(screenJunk(t).reason, /Links and attachments were not opened\.$/);
+    assert.equal(waitingOnUs({ lastIn: 10, lastOut: 5 }), true);
+    assert.equal(waitingOnUs({ lastIn: 10, lastOut: 12 }), false);
+    assert.equal(waitingOnUs({ lastIn: 10, lastOut: 5 }, { reviewed: 11 }), false);
+    assert.equal(waitingOnUs({ lastIn: 10, lastOut: 5 }, { spam: 'spam' }), false);
+});
+
+test('Dec 24 notes: Work These First Complete keeps 30 days of sign-offs, and reopening brings the item back', async () => {
+    const id = `work-${run}`;
+    const done = await asJson(await json('POST', `/dashboard/work/${id}/complete`, { title: 'Call Sam' }));
+    assert.equal(done.status, 201, JSON.stringify(done.body));
+    let hist = await asJson(await json('GET', '/dashboard/work/history?days=30'));
+    assert.equal(hist.status, 200);
+    const item = (hist.body.items || []).find(x => x.id === id);
+    assert.ok(item && item.by && item.at, JSON.stringify(hist.body).slice(0, 300));
+    assert.equal((await asJson(await json('DELETE', `/dashboard/work/${id}/complete`))).status, 200);
+    hist = await asJson(await json('GET', '/dashboard/work/history?days=30'));
+    assert.equal((hist.body.items || []).some(x => x.id === id), false);
+});
+
+test('Dec 24 notes: Title & Escrow lists in-escrow deals with outstanding items and saves the escrow file; documents are found by address', async () => {
+    const id = `d-te-${run}`, address = `${run} Escrow Lane`;
+    await pool.query(`INSERT INTO crm.deal_funnel (id, code, milestone_index, address, seller, title_agency) VALUES ($1, $1, 6, $2, 'Tia Seller', 'First Coast Title')`, [id, address]);
+    try {
+        const list = await asJson(await json('GET', '/title-escrow'));
+        assert.equal(list.status, 200);
+        const row = list.body.rows.find(d => d.id === id);
+        assert.ok(row, 'the in-escrow deal is listed');
+        assert.ok(row.outstanding.length > 0);
+        const bad = await asJson(await json('PUT', `/title-escrow/${id}`, { depositStatus: 'Maybe' }));
+        assert.equal(bad.status, 400);
+        const saved = await asJson(await json('PUT', `/title-escrow/${id}`, { contactName: 'Pat Closer', depositAmount: 5000, depositStatus: 'Received', requirements: [{ text: 'HOA estoppel letter', done: false }] }));
+        assert.equal(saved.status, 200, JSON.stringify(saved.body));
+        const again = (await asJson(await json('GET', '/title-escrow'))).body.rows.find(d => d.id === id);
+        assert.equal(again.contact.name, 'Pat Closer');
+        assert.equal(again.deposit.status, 'Received');
+        assert.equal(again.inEscrow, true);
+        assert.ok(again.outstanding.some(o => /HOA estoppel/.test(o.text)));
+        const found = await asJson(await json('GET', `/documents/find?q=${encodeURIComponent(address)}`));
+        assert.equal(found.status, 200);
+        assert.equal(found.body.matches[0].kind, 'deal');
+        assert.equal(found.body.matches[0].deal.seller, 'Tia Seller');
+    } finally {
+        await pool.query('DELETE FROM crm.deal_funnel WHERE id = $1', [id]);
+        await pool.query('DELETE FROM ops.kv_store WHERE key = $1', [`escrow:${id}`]);
+    }
+});
+
+test('Dec 24 notes: a contact earns one star per closed deal, and a linked deal adds a star only once it closes', async () => {
+    const contact = `ct-star-${run}`, deal = `d-star-${run}`, address = `${run} Star Court`;
+    await pool.query('INSERT INTO crm.seller_contacts (id, seller_name, email) VALUES ($1, $2, $3)', [contact, 'Star Person', `star-${run.toLowerCase()}@example.com`]);
+    await pool.query(`INSERT INTO crm.deal_funnel (id, code, milestone_index, address, seller) VALUES ($1, $1, 6, $2, 'Star Person')`, [deal, address]);
+    try {
+        assert.equal((await asJson(await json('POST', `/contacts/${contact}/activity`, { channel: 'Deal', deal: `${deal} · ${address}`, note: 'From the email of Dec 19' }))).status, 201);
+        let act = await asJson(await json('GET', `/contacts/${contact}/activity`));
+        assert.equal(act.body.closedDeals.length, 0, 'not closed yet, no star');
+        await pool.query('UPDATE crm.deal_funnel SET milestone_index = 11 WHERE id = $1', [deal]);
+        assert.equal((await asJson(await json('POST', `/contacts/${contact}/activity`, { channel: 'Closed', deal: '9 Other St' }))).status, 201);
+        act = await asJson(await json('GET', `/contacts/${contact}/activity`));
+        assert.deepEqual(act.body.closedDeals.map(d => d.address).sort(), [address, '9 Other St'].sort());
+    } finally {
+        await pool.query('DELETE FROM crm.contact_activity WHERE contact_id = $1', [contact]);
+        await pool.query('DELETE FROM crm.seller_contacts WHERE id = $1', [contact]);
+        await pool.query('DELETE FROM crm.deal_funnel WHERE id = $1', [deal]);
+    }
+});
+
+test('Dec 24 notes: a canceled meeting stays in history as Canceled, leaves the calendar, and the organizer notice is recorded', async () => {
+    const id = crypto.randomUUID();
+    db.data.crm.calendar_events.unshift({ id, date: '2030-01-07', time: '9:00 AM', title: `Cancel test ${run}`, rep: 'Dejon Ellis', contactName: 'Jamie Lee', created_at: new Date().toISOString() });
+    try {
+        const r = await asJson(await json('POST', `/calendar/events/${id}/cancel`, { channels: [], reason: 'Moved' }));
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.equal(r.body.event.status, 'Canceled');
+        assert.equal(r.body.notices[0].channel, 'notification');
+        assert.equal(r.body.notices[0].to, 'Dejon Ellis');
+        assert.equal((await asJson(await json('POST', `/calendar/events/${id}/cancel`, {}))).status, 409);
+        const cal = await asJson(await json('GET', '/calendar'));
+        assert.equal(cal.body.events.some(e => e.id === id), false);
+        const all = await asJson(await json('GET', '/calendar?include=canceled'));
+        assert.equal(all.body.events.find(e => e.id === id).status, 'Canceled');
+    } finally {
+        const i = db.data.crm.calendar_events.findIndex(e => e.id === id); if (i >= 0) db.data.crm.calendar_events.splice(i, 1);
+    }
+});

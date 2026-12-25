@@ -309,6 +309,7 @@ import CashBuyersClientView from './views/CashBuyersClientView.vue';
 import DispositionsClientView from './views/DispositionsClientView.vue';
 import DigitalIntelligenceView from './views/DigitalIntelligenceView.vue';
 import VideoMeetingsView from './views/VideoMeetingsView.vue';
+import TitleEscrowView from './views/TitleEscrowView.vue';
 import DocumentCenterView from './views/DocumentCenterView.vue';
 import HushHawkNotificationDropdown from '@/_front/components/HushHawkNotificationDropdown.vue';
 import { useNotifications } from '@/_common/use/useNotifications.js';
@@ -336,6 +337,7 @@ const SECTION_TITLES = {
   'hawkai': 'HawkAI Intelligence Center | HushHawk',
   'digital-intelligence': 'Digital Intelligence & Growth | HushHawk',
   'video-meetings': 'Video Meetings | HushHawk',
+  'title-escrow': 'Title & Escrow | HushHawk',
   'document-center': 'Document Center | HushHawk',
   'calendar': 'Field Walkthrough Calendar | HushHawk',
   'vault': 'Media & Asset Vault | HushHawk',
@@ -347,7 +349,7 @@ const SECTION_TITLES = {
 const SHELL_SECTIONS = [
   'properties', 'vault', 'dispositions', 'cash-buyers', 'marketing', 'county-data', 'skip-tracing', 'contracts', 'follow-ups',
   'analytics', 'team', 'settings', 'communications', 'tasks', 'calendar', 'contacts', 'automations', 'facebook-leads',
-  'direct-mail', 'deal-analyzer', 'hawkai', 'digital-intelligence', 'video-meetings', 'document-center'
+  'direct-mail', 'deal-analyzer', 'hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'title-escrow'
 ];
 
 export default {
@@ -376,6 +378,7 @@ export default {
     DispositionsClientView,
     DigitalIntelligenceView,
     VideoMeetingsView,
+    TitleEscrowView,
     DocumentCenterView,
     HushHawkThemeToggle,
     HushHawkNotificationDropdown,
@@ -407,7 +410,7 @@ export default {
       icons,
       navigation,
       // pages rebuilt to the client's Dec 2026 layout: they carry their own title bar, so the old banner is hidden
-      clientDesignSections: ['vault', 'facebook-leads', 'hawkai', 'digital-intelligence', 'video-meetings', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks', 'calendar', 'automations', 'team', 'analytics', 'settings'],
+      clientDesignSections: ['vault', 'facebook-leads', 'hawkai', 'digital-intelligence', 'video-meetings', 'title-escrow', 'document-center', 'skip-tracing', 'county-data', 'deal-analyzer', 'follow-ups', 'dispositions', 'cash-buyers', 'marketing', 'direct-mail', 'contacts', 'communications', 'contracts', 'tasks', 'calendar', 'automations', 'team', 'analytics', 'settings'],
       navOpen: false,
       isQuickAddOpen: false,
       isNotifOpen: false,
@@ -498,6 +501,7 @@ export default {
         if (path.includes('hawkai')) return 'hawkai';
         if (path.includes('digital-intelligence')) return 'digital-intelligence';
         if (path.includes('video-meetings')) return 'video-meetings';
+        if (path.includes('title-escrow')) return 'title-escrow';
         if (path.includes('document-center')) return 'document-center';
         if (path.includes('vault') || path.includes('media')) return 'vault';
         if (path.includes('properties')) return 'properties';
@@ -559,6 +563,7 @@ export default {
         'hawkai': 'HawkAIView',
         'digital-intelligence': 'DigitalIntelligenceView',
         'video-meetings': 'VideoMeetingsView',
+        'title-escrow': 'TitleEscrowView',
         'document-center': 'DocumentCenterView'
       };
       return map[this.activeSectionKey] || 'DispositionsView';
@@ -568,6 +573,7 @@ export default {
         'hawkai': { title: 'HawkAI', subtitle: 'HawkAI Intelligence Center', tagline: 'The AI command center for your real estate business.' },
         'digital-intelligence': { title: 'Digital Intelligence & Growth', subtitle: 'Multi-Platform Marketing, SEO & Lead Intelligence', tagline: 'Discover, rank, reach, engage, convert and grow.' },
         'video-meetings': { title: 'Video Meetings', subtitle: 'Company Meeting & Collaboration Center', tagline: 'Meet. Collaborate. Execute.' },
+        'title-escrow': { title: 'Title & Escrow', subtitle: 'Escrow Workspace', tagline: 'Every title company, escrow deposit and closing requirement in one place.' },
         'document-center': { title: 'Document Center', subtitle: 'Documents, Templates & Packages', tagline: 'Create, manage, automate and share all company documents.' },
         'vault': {
           title: 'Media & File Vault',

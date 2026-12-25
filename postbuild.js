@@ -110,6 +110,7 @@ function enhanceHtmlMetaAndFavicons() {
         'hawkai': 'HawkAI Intelligence Center | HushHawk',
         'digital-intelligence': 'Digital Intelligence & Growth | HushHawk',
         'video-meetings': 'Video Meetings | HushHawk',
+        'title-escrow': 'Title & Escrow | HushHawk',
         'document-center': 'Document Center | HushHawk',
         'calendar': 'Walkthrough Calendar | HushHawk',
         'vault': 'Media & File Vault | HushHawk',
