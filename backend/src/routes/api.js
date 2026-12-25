@@ -6301,7 +6301,7 @@ const MISSED_CALL = /missed|no answer|voicemail/i;
 const channelOf = p => (['email', 'gmail'].includes(p) ? 'email' : ['smrtphone', 'calls'].includes(p) ? 'calls' : ['facebook', 'instagram', 'messenger', 'whatsapp', 'meta'].includes(p) ? 'social' : 'text');
 async function commCounts(db = pool) {
     const [{ rows: threads }, { rows: msgs }, { rows: stateRows }, { rows: [names] }] = await Promise.all([
-        db.query('SELECT id, platform_id, mailbox, contact_email, unread_count FROM core.conversation_desk_threads'),
+        db.query('SELECT id, platform_id, mailbox, contact_email, contact_phone, unread_count FROM core.conversation_desk_threads'),
         db.query('SELECT thread_id, sender_type, sent_at, left(content, 300) AS content FROM core.conversation_desk_messages ORDER BY sent_at ASC'),
         db.query('SELECT key, value FROM ops.kv_store WHERE key LIKE $1', [COMM_STATE_PREFIX + '%']),
         db.query("SELECT value FROM ops.kv_store WHERE key = 'comm-mailboxes'")
@@ -6316,7 +6316,10 @@ async function commCounts(db = pool) {
         if (incoming) x.lastIn = Math.max(x.lastIn, at); else x.lastOut = Math.max(x.lastOut, at);
         x.last = readable(m.content); per.set(m.thread_id, x);
     }
-    const out = { email: new Map(), text: { unread: 0, needsReply: 0 }, calls: { missed: 0, total: 0 }, social: { unread: 0, needsReply: 0 } };
+    // Counted per person, as Communications shows one row per person: two conversations with the same email or phone count once.
+    const person = t => (t.contact_email ? 'e:' + String(t.contact_email).toLowerCase().trim() : '') || (String(t.contact_phone || '').replace(/\D/g, '').slice(-10) ? 'p:' + String(t.contact_phone).replace(/\D/g, '').slice(-10) : 't:' + t.id);
+    const bucket = () => ({ unread: new Set(), needsReply: new Set(), total: new Set() });
+    const out = { email: new Map(), text: bucket(), calls: { missed: 0, total: 0 }, social: bucket() };
     const mailNames = names?.value || {};
     for (const t of threads) {
         const st = states.get(t.id) || {}, m = per.get(t.id);
@@ -6328,12 +6331,14 @@ async function commCounts(db = pool) {
         const ch = channelOf(t.platform_id);
         if (ch === 'email') {
             const addr = t.mailbox || '';
-            const row = out.email.get(addr) || { addr, name: mailNames[addr] || (addr || 'Main inbox'), unread: 0, needsReply: 0, total: 0 };
-            row.total++; if (unread) row.unread++; if (needsReply) row.needsReply++; out.email.set(addr, row);
+            const row = out.email.get(addr) || { addr, name: mailNames[addr] || (addr || 'Main inbox'), ...bucket() };
+            row.total.add(person(t)); if (unread) row.unread.add(person(t)); if (needsReply) row.needsReply.add(person(t)); out.email.set(addr, row);
         } else if (ch === 'calls') { out.calls.total++; if (MISSED_CALL.test(m.last)) out.calls.missed++; }
-        else { const b = out[ch]; if (unread) b.unread++; if (needsReply) b.needsReply++; }
+        else { const b = out[ch]; b.total.add(person(t)); if (unread) b.unread.add(person(t)); if (needsReply) b.needsReply.add(person(t)); }
     }
-    const mailboxes = [...out.email.values()].sort((a, b) => b.unread - a.unread || a.name.localeCompare(b.name));
+    const sizes = b => ({ unread: b.unread.size, needsReply: b.needsReply.size, total: b.total.size });
+    out.text = sizes(out.text); out.social = sizes(out.social);
+    const mailboxes = [...out.email.values()].map(r => ({ addr: r.addr, name: r.name, ...sizes(r) })).sort((a, b) => b.unread - a.unread || a.name.localeCompare(b.name));
     return { mailboxes, emailUnread: mailboxes.reduce((n, r) => n + r.unread, 0), emailNeedsReply: mailboxes.reduce((n, r) => n + r.needsReply, 0), text: out.text, calls: out.calls, social: out.social };
 }
 
