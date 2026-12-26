@@ -7397,6 +7397,7 @@ apiRouter.post('/ai/query', async (req, res) => {
         }
         const { query: userQuery, history, clientHour, timeZone } = req.body || {};
         const result = await processAdminAIQuery(userQuery, { history, clientHour, timeZone });
+        await recordHawkActivity(req, userQuery, result).catch(e => console.warn('[HawkAI] Activity not saved:', e.message));
         res.json({
             ok: true,
             ...result,
@@ -7405,6 +7406,33 @@ apiRouter.post('/ai/query', async (req, res) => {
     } catch (err) {
         console.error('[HawkAI Error]', err);
         res.status(500).json({ ok: false, error: err.message });
+    }
+});
+
+// HawkAI keeps its recent questions and a per-month count, so Recent AI Activity and Usage survive a page refresh.
+const HAWK_ACTIVITY_KEY = 'hawkai:activity';
+const hawkMonthKey = (d = new Date()) => `hawkai:usage:${d.toISOString().slice(0, 7)}`;
+async function recordHawkActivity(req, query, result) {
+    const q = String(query || '').trim();
+    if (!q) return;
+    const who = (req.user && (req.user.name || req.user.email)) || 'Team member';
+    const item = { at: new Date().toISOString(), who, text: q.slice(0, 140), engine: result?.engine || 'built-in' };
+    await pool.query(`INSERT INTO ops.kv_store (key, value, updated_at) VALUES ($1, $2::jsonb, now())
+        ON CONFLICT (key) DO UPDATE SET value = (jsonb_build_array($3::jsonb) || COALESCE(ops.kv_store.value, '[]'::jsonb)) - 20, updated_at = now()`,
+        [HAWK_ACTIVITY_KEY, JSON.stringify([item]), JSON.stringify(item)]);
+    await pool.query(`INSERT INTO ops.kv_store (key, value, updated_at) VALUES ($1, '{"requests":1}'::jsonb, now())
+        ON CONFLICT (key) DO UPDATE SET value = jsonb_build_object('requests', COALESCE((ops.kv_store.value->>'requests')::int, 0) + 1), updated_at = now()`,
+        [hawkMonthKey()]);
+}
+apiRouter.get('/ai/activity', async (req, res) => {
+    try {
+        const { rows } = await pool.query('SELECT key, value FROM ops.kv_store WHERE key = ANY($1)', [[HAWK_ACTIVITY_KEY, hawkMonthKey()]]);
+        const byKey = Object.fromEntries(rows.map(r => [r.key, r.value]));
+        const list = Array.isArray(byKey[HAWK_ACTIVITY_KEY]) ? byKey[HAWK_ACTIVITY_KEY] : [];
+        res.json({ activity: list.slice(0, 10), monthRequests: Number(byKey[hawkMonthKey()]?.requests || 0),
+            aiModel: aiModelConfigured(), model: aiModelName() });
+    } catch (err) {
+        res.status(500).json({ error: 'HawkAI activity is not available.' });
     }
 });
 

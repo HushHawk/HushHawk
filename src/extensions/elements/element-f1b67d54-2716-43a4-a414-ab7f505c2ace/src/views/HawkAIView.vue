@@ -115,7 +115,7 @@
           <li><span>Data Processing (Records)</span><b>{{ usage.records }}</b></li>
           <li><span>Estimated AI Service Cost</span><b>{{ aiConnected ? '—' : '$0.00' }}</b></li>
         </ul>
-        <div class="hk-plan" :class="{ off: !aiConnected }">{{ aiConnected ? 'AI account connected' : 'Basic mode — connect an AI account for full answers' }}</div>
+        <div class="hk-plan" :class="{ off: !aiConnected }">{{ aiConnected ? 'AI connected' + (aiModel ? ' — ' + aiModel : '') : 'Basic mode — connect an AI account for full answers' }}</div>
       </div>
       <div class="cx-panel">
         <div class="cx-head"><span class="cx-ico" v-html="icons.file"></span><div><h3>Knowledge Center / SOPs</h3></div></div>
@@ -136,6 +136,7 @@ import { startDictation } from '@/_front/helpers/voiceInput.js';
 
 const API = '/api/v1';
 const fmtTime = d => { try { return new Date(d).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } };
+const fmtWhen = d => { const x = new Date(d); return x.toDateString() === new Date().toDateString() ? fmtTime(x) : x.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', ' + fmtTime(x); };
 
 export default {
   name: 'HawkAIView',
@@ -143,7 +144,7 @@ export default {
     return {
       icons,
       listening: false, micNote: '', stopMic: null,
-      aiConnected: false,
+      aiConnected: false, aiModel: '',
       scope: 'Entire Company', sources: ['Properties', 'Leads', 'County Data'],
       agentIndex: 0,
       agents: [
@@ -187,7 +188,7 @@ export default {
   methods: {
     async getJson(path) { const r = await fetch(API + path); if (!r.ok) throw new Error(r.status); return r.json(); },
     async load() {
-      const [leads, tasks, quick] = await Promise.allSettled([this.getJson('/seller-leads'), this.getJson('/tasks'), this.getJson('/ai/quick-prompts')]);
+      const [leads, tasks, act] = await Promise.allSettled([this.getJson('/seller-leads'), this.getJson('/tasks'), this.getJson('/ai/activity')]);
       const weekAgo = Date.now() - 7 * 86400000;
       if (leads.status === 'fulfilled') {
         const rows = (leads.value.leads || leads.value.rows || leads.value || []).filter(l => !l.leadKind || ['SELLER', 'NEEDS_REVIEW'].includes(l.leadKind));
@@ -207,7 +208,13 @@ export default {
         this.briefing.blockers = open.filter(t => /inspection|title|doc/i.test(t.title || '')).length + ' waiting on documents or inspections';
       } else { this.briefing.deadlines = 'Tasks unavailable'; this.briefing.blockers = '—'; }
       this.briefing.next = 'Work new leads, clear overdue tasks, review County Data signals';
-      if (quick.status === 'fulfilled') this.aiConnected = Boolean(quick.value && (quick.value.llm || quick.value.provider || quick.value.configured));
+      if (act.status === 'fulfilled') {
+        const v = act.value || {};
+        this.aiConnected = Boolean(v.aiModel);
+        this.aiModel = v.model || '';
+        this.usage.requests = Number(v.monthRequests || 0);
+        this.activity = (v.activity || []).slice(0, 5).map((a, i) => ({ id: a.at + i, text: `${a.who ? a.who + ': ' : ''}${a.text}`, time: fmtWhen(a.at) }));
+      }
     },
     go(path, e) { if (e) e.preventDefault(); if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path; },
     newConversation() { this.messages = []; this.question = ''; },
@@ -240,7 +247,7 @@ export default {
         const text = String(d.answer || '').replace(/[*#`>]/g, '').replace(/\n{3,}/g, '\n\n').trim();
         this.messages.push({ role: 'ai', text: text || 'No answer.', actions: (d.actions || []).filter(a => a.action === 'PROMPT').slice(0, 3) });
         this.usage.requests += 1;
-        this.activity.unshift({ id: Date.now(), text: `Answered: ${q.slice(0, 70)}`, time: fmtTime(new Date()) });
+        this.activity.unshift({ id: Date.now(), text: `You: ${q.slice(0, 140)}`, time: fmtTime(new Date()) });
         this.activity = this.activity.slice(0, 5);
       } catch (e) {
         this.messages.push({ role: 'ai', text: e.message });
