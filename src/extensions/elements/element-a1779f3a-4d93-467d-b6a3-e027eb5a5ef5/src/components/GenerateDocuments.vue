@@ -59,7 +59,7 @@ export default {
   name: 'GenerateDocuments',
   props: { start: { type: String, default: '' } },
   data: () => ({ q: '', busy: false, log: [{ who: 'ai', text: 'Tell me which document you need and the property, person, file number, parcel number or owner. I will find the transaction and fill it for you to review.' }],
-    pick: null, type: 'Assignment', fields: {}, draft: '', making: false, listening: false }),
+    pick: null, type: 'Assignment', fields: {}, draft: '', making: false, listening: false, pendingBuyer: '', pendingAi: null }),
   computed: {
     types() { return CONTRACT_TYPES; },
     canListen() { return typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition); }
@@ -78,6 +78,17 @@ export default {
       term = term.replace(/\b(lease.?option|owner.?financ\w*|subject.?to|joint.?venture|sales? (agreement|contract)|purchase (and sale )?agreement)\b/gi, ' ')
         .replace(/\b\w*(assign|addend|cancel|novation|wholesale)\w*\b/gi, ' ').replace(/\b(psa|option|jv|purchase)\b/gi, ' ');
       term = term.replace(FILLER, ' ').replace(/[^\w#.\-\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      this.pendingAi = null;
+      try { // With an AI key, the AI reads the request; its answer wins where it found something.
+        const r = await fetch('/api/v1/documents/understand', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+        const a = await r.json().catch(() => ({}));
+        if (r.ok && a.engine === 'ai') {
+          if (a.document) this.type = a.document;
+          if (a.search) term = a.search;
+          if (a.buyer) this.pendingBuyer = a.buyer;
+          this.pendingAi = { seller: a.seller, buyPrice: a.price, fee: a.fee };
+        }
+      } catch { /* the page's own rules are used */ }
       if (term.length < 2) { this.say('ai', 'Which property, person, file number, parcel number or owner is it for?'); this.busy = false; return; }
       try {
         const r = await fetch('/api/v1/documents/find?q=' + encodeURIComponent(term)), j = await r.json().catch(() => ({}));
@@ -92,8 +103,9 @@ export default {
     choose(x) {
       this.pick = x; this.draft = '';
       const d = x.deal || {};
-      this.fields = { ...d, buyer: this.pendingBuyer || d.buyer || '', seller: d.seller || '', buyPrice: d.buyPrice || '', fee: d.fee || '' };
-      this.pendingBuyer = '';
+      const ai = this.pendingAi || {};
+      this.fields = { ...d, buyer: this.pendingBuyer || d.buyer || '', seller: ai.seller || d.seller || '', buyPrice: ai.buyPrice || d.buyPrice || '', fee: ai.fee || d.fee || '' };
+      this.pendingBuyer = ''; this.pendingAi = null;
     },
     fill() {
       const num = v => Number(String(v || '').replace(/[$,\s]/g, '')) || null;
