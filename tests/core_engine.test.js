@@ -1576,6 +1576,13 @@ test('HawkAI says which engine answered, and uses its built-in answers when no A
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.engine, 'built-in');
     assert.ok(r.body.answer);
+    // The question is kept, newest first, and counted for this month, so the HawkAI page shows it after a refresh.
+    const act = await asJson(await json('GET', '/ai/activity'));
+    assert.equal(act.status, 200);
+    assert.equal(act.body.activity[0].text, 'What tasks are pending?');
+    assert.equal(act.body.activity[0].engine, 'built-in');
+    assert.ok(act.body.monthRequests >= 1);
+    assert.equal(act.body.aiModel, false);
 });
 
 test('county lead finder: roll rows are scored with reasons, listed by filters, exported, and added to Properties', async () => {
