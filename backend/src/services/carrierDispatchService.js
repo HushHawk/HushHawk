@@ -10,11 +10,14 @@
 
 import nodemailer from 'nodemailer';
 import sgMail from '@sendgrid/mail';
+import { OutlookMail } from './integrationHub.js';
 import twilio from 'twilio';
 
 // Lazy-initialized carrier singletons
 let twilioClient = null;
 let smtpTransporter = null;
+// Whether the connected Microsoft 365 mailbox can send (kept fresh by refreshMailState, read by getCarrierStatus).
+let outlookMail = { ready: false, account: null };
 let sendgridInitialized = false;
 
 function getTwilioClient() {
@@ -163,9 +166,25 @@ export class CarrierDispatchService {
     /**
      * Dispatch an Outbound Email
      */
+    static async refreshMailState() {
+        try { outlookMail = await OutlookMail.state(); } catch (e) { outlookMail = { ready: false, account: null }; }
+        return outlookMail;
+    }
+
     static async dispatchEmail({ to, subject, text, html = null, from = null }) {
         const fromAddress = from || process.env.SENDGRID_FROM_EMAIL || process.env.SMTP_USER || null;
         const nativeUri = `mailto:${encodeURIComponent(to || '')}?subject=${encodeURIComponent(subject || '')}&body=${encodeURIComponent(text || '')}`;
+
+        // 0. The connected Microsoft 365 mailbox (Outlook on the Calendar page): sends as that mailbox, works with MFA.
+        const ms = await CarrierDispatchService.refreshMailState();
+        if (ms.ready && to) {
+            try {
+                await OutlookMail.send({ to, subject, text, html });
+                return { success: true, liveCarrier: true, provider: 'outlook', from: ms.account, nativeUri };
+            } catch (err) {
+                console.error('[CarrierDispatch] Outlook failed:', err.message);
+            }
+        }
 
         // 1. Try SendGrid API
         const sg = getSendgridClient();
@@ -235,11 +254,13 @@ export class CarrierDispatchService {
                 number: process.env.TWILIO_PHONE_NUMBER || 'Not configured'
             },
             email: {
-                provider: process.env.SENDGRID_API_KEY 
-                    ? 'SendGrid (Live)' 
+                provider: outlookMail.ready
+                    ? `Outlook (${outlookMail.account || 'Microsoft 365'})`
+                    : process.env.SENDGRID_API_KEY
+                    ? 'SendGrid (Live)'
                     : (process.env.SMTP_HOST ? `SMTP (${process.env.SMTP_HOST})` : 'Internal DB + Native Device Mailto'),
-                configured: Boolean(process.env.SENDGRID_API_KEY || (process.env.SMTP_HOST && process.env.SMTP_USER)),
-                fromEmail: process.env.SENDGRID_FROM_EMAIL || process.env.SMTP_USER || null
+                configured: Boolean(outlookMail.ready || process.env.SENDGRID_API_KEY || (process.env.SMTP_HOST && process.env.SMTP_USER)),
+                fromEmail: (outlookMail.ready && outlookMail.account) || process.env.SENDGRID_FROM_EMAIL || process.env.SMTP_USER || null
             },
             ai: {
                 provider: process.env.GEMINI_API_KEY ? `Google Gemini (${process.env.GEMINI_MODEL || 'gemini-2.5-flash'})` : (process.env.OPENAI_API_KEY ? 'OpenAI GPT-4o (Live)' : 'HushHawk Built-in Underwriting Engine'),

@@ -2004,7 +2004,8 @@ apiRouter.get('/integrations/smrtphone/status', async (req, res) => {
     });
 });
 
-apiRouter.get('/carrier/status', (req, res) => {
+apiRouter.get('/carrier/status', async (req, res) => {
+    await CarrierDispatchService.refreshMailState();
     res.json(CarrierDispatchService.getCarrierStatus());
 });
 
@@ -3609,7 +3610,8 @@ apiRouter.delete('/contracts/:id', async (req, res) => {
 // Sends the deal packet to cash buyers. Each buyer passes the compliance gate and the email transport individually;
 // the response reports exactly who was sent, blocked or failed, and nothing is logged as sent unless it was.
 // Whether a blast can go out at all, so the page can say so before anyone presses Send.
-apiRouter.get('/dispositions/blast/ready', (req, res) => {
+apiRouter.get('/dispositions/blast/ready', async (req, res) => {
+    await CarrierDispatchService.refreshMailState();
     const email = CarrierDispatchService.getCarrierStatus().email;
     const podio = podioDelivers();
     res.json({ ready: Boolean(email.configured || podio), via: email.configured ? email.provider : podio ? 'Podio Feeds' : '' });
@@ -6955,7 +6957,7 @@ apiRouter.get('/settings', async (req, res) => {
             },
             podio: { appId: process.env.PODIO_APP_ID || null, configured: configured('PODIO_CLIENT_ID', 'PODIO_APP_TOKEN') },
             storage: { ...s3Config, ...(await storageUsed()) },
-            integrations: integrationStatuses(pg.status === 'ONLINE', s3Config, await CalendarSync.status().catch(() => ({})))
+            integrations: integrationStatuses(pg.status === 'ONLINE', s3Config, await CalendarSync.status().catch(() => ({})), await CarrierDispatchService.refreshMailState())
         });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -7019,6 +7021,7 @@ const INTEGRATION_TESTS = {
     carriers: {
         name: 'SMS / Email carriers',
         run: async () => {
+            await CarrierDispatchService.refreshMailState();
             const c = CarrierDispatchService.getCarrierStatus(), podio = podioDelivers(), podioMail = podioEmails(), podioText = podioTexts();
             if (!c.sms.configured && !c.email.configured && !podio && !podioMail && !podioText) throw new Error('No SMS or email carrier is configured, and Podio Feeds is not set up.');
             const via = (direct, provider) => (direct ? provider : podio ? 'via Podio Feeds' : 'not configured');
