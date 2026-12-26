@@ -323,7 +323,8 @@ const CAL = {
         label: 'Outlook (Microsoft 365)', vars: ['MS_CLIENT_ID', 'MS_CLIENT_SECRET'],
         get authUrl() { return `https://login.microsoftonline.com/${env('MS_TENANT_ID') || 'common'}/oauth2/v2.0/authorize`; },
         get tokenUrl() { return `https://login.microsoftonline.com/${env('MS_TENANT_ID') || 'common'}/oauth2/v2.0/token`; },
-        scope: 'offline_access openid email Calendars.ReadWrite User.Read',
+        // Mail.Send lets HushHawk send email as the connected work mailbox (no SMTP password, works with MFA).
+        scope: 'offline_access openid email Calendars.ReadWrite User.Read Mail.Send',
         extra: { prompt: 'select_account' },
         id: () => env('MS_CLIENT_ID'), secret: () => env('MS_CLIENT_SECRET')
     },
@@ -407,7 +408,8 @@ export const CalendarSync = {
         if (!tok.refresh_token) throw new HttpError(400, `${c.label} did not return offline access. Remove HushHawk from the account's connected apps and connect again.`);
         tokenCache.delete(p);
         const account = await CalendarSync.whoAmI(p, tok.access_token, region).catch(() => null);
-        await kvSet(calKey(p), { token: seal({ refresh: tok.refresh_token }), account, connectedAt: new Date().toISOString(), connectedBy: saved.actor, ...region });
+        const mail = p === 'microsoft' && /(^|\s)(https:\/\/graph\.microsoft\.com\/)?Mail\.Send(\s|$)/i.test(String(tok.scope || ''));
+        await kvSet(calKey(p), { token: seal({ refresh: tok.refresh_token }), account, connectedAt: new Date().toISOString(), connectedBy: saved.actor, ...(p === 'microsoft' ? { mail } : {}), ...region });
         await ConnectionHealth.markOk(p);
         return { provider: p, account, actor: saved.actor };
     },
@@ -618,6 +620,39 @@ function shapeExternal(provider, id, title, start, end, allDay, location, link, 
 }
 
 /** Zoho day for a range: 20261210. */
+/**
+ * Email through the connected Microsoft 365 mailbox (Microsoft Graph sendMail). Used before SMTP, because
+ * Microsoft 365 mailboxes with MFA refuse SMTP password sign-in. The sender is the mailbox that was connected.
+ */
+export const OutlookMail = {
+    async state() {
+        if (!CalendarSync.configured('microsoft')) return { ready: false, account: null };
+        const stored = await kvGet(calKey('microsoft')).catch(() => null);
+        return { ready: Boolean(stored?.token && stored.mail), account: stored?.account || null };
+    },
+    async send({ to, subject, text, html }) {
+        const recipients = String(to || '').split(/[,;]/).map(x => x.trim()).filter(Boolean);
+        if (!recipients.length) throw new HttpError(400, 'An email address is required.');
+        const token = await CalendarSync.accessToken('microsoft');
+        const message = {
+            subject: String(subject || ''),
+            body: { contentType: 'HTML', content: html || `<p>${String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>` },
+            toRecipients: recipients.map(address => ({ emailAddress: { address } }))
+        };
+        const res = await fetch('https://graph.microsoft.com/v1.0/me/sendMail', {
+            method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message, saveToSentItems: true }), signal: AbortSignal.timeout(20000)
+        });
+        if (res.status !== 202) {
+            const b = await res.json().catch(() => ({}));
+            const err = new HttpError(502, `Outlook did not send the email: ${b?.error?.message || res.status}`);
+            if (res.status === 401 || res.status === 403) await ConnectionHealth.report('microsoft', err).catch(() => {});
+            throw err;
+        }
+        return { ok: true };
+    }
+};
+
 export function zohoDay(d) { return new Date(d).toISOString().slice(0, 10).replace(/-/g, ''); }
 /** Zoho UTC time: 20261210T193000Z. */
 export function zohoUtc(d) { return new Date(d).toISOString().slice(0, 19).replace(/[-:]/g, '') + 'Z'; }

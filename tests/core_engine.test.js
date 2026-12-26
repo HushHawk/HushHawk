@@ -2042,6 +2042,54 @@ test('Zoho Calendar connects in the account\'s own region, reads events in 31-da
     }
 });
 
+test('email goes out through the connected Microsoft 365 mailbox (Graph, no SMTP password), and only when that mailbox allowed sending', async () => {
+    const hub = await import('../backend/src/services/integrationHub.js');
+    const { CarrierDispatchService } = await import('../backend/src/services/carrierDispatchService.js');
+    const realFetch = globalThis.fetch, calls = [];
+    const reply = (body, status = 200) => new Response(status === 202 ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    let grantedScope = 'openid email Calendars.ReadWrite User.Read Mail.Send';
+    process.env.MS_CLIENT_ID = 'ms-id'; process.env.MS_CLIENT_SECRET = 'ms-secret';
+    try {
+        globalThis.fetch = async (url, init = {}) => {
+            const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? String(init.body) : '', auth: init.headers?.Authorization });
+            if (u === 'https://login.microsoftonline.com/common/oauth2/v2.0/token') return reply(String(init.body).includes('authorization_code') ? { access_token: 'm1', refresh_token: 'mr1', expires_in: 3600, scope: grantedScope } : { access_token: 'm2', expires_in: 3600 });
+            if (u === 'https://graph.microsoft.com/v1.0/me') return reply({ mail: 'darren@hushhawk.example' });
+            if (u === 'https://graph.microsoft.com/v1.0/me/sendMail') return reply(null, 202);
+            return new Response(JSON.stringify({ error: 'unexpected ' + u }), { status: 500 });
+        };
+        const url = new URL(await hub.CalendarSync.startUrl('microsoft', 'Admin'));
+        assert.ok(url.searchParams.get('scope').split(' ').includes('Mail.Send'), 'the Outlook sign-in asks for permission to send mail');
+        await hub.CalendarSync.finish('microsoft', { code: 'c', state: url.searchParams.get('state') });
+        assert.deepEqual(await hub.OutlookMail.state(), { ready: true, account: 'darren@hushhawk.example' });
+
+        const sent = await CarrierDispatchService.dispatchEmail({ to: 'buyer@example.test', subject: 'Deal packet', text: 'Hi <there>\nSee attached' });
+        assert.deepEqual([sent.success, sent.provider, sent.from], [true, 'outlook', 'darren@hushhawk.example']);
+        const mail = calls.find(c => c.u.endsWith('/me/sendMail'));
+        const msg = JSON.parse(mail.body);
+        assert.equal(mail.auth, 'Bearer m2');
+        assert.deepEqual([msg.message.subject, msg.message.toRecipients[0].emailAddress.address, msg.saveToSentItems], ['Deal packet', 'buyer@example.test', true]);
+        assert.equal(msg.message.body.content, '<p>Hi &lt;there><br>See attached</p>', 'plain text is escaped and line breaks are kept');
+        await CarrierDispatchService.refreshMailState();
+        assert.deepEqual([CarrierDispatchService.getCarrierStatus().email.configured, CarrierDispatchService.getCarrierStatus().email.provider], [true, 'Outlook (darren@hushhawk.example)']);
+
+        // A sign-in that did not grant Mail.Send (for example an admin refused it) does not claim email works.
+        await hub.CalendarSync.disconnect('microsoft');
+        grantedScope = 'openid email Calendars.ReadWrite User.Read';
+        const state2 = new URL(await hub.CalendarSync.startUrl('microsoft', 'Admin')).searchParams.get('state');
+        await hub.CalendarSync.finish('microsoft', { code: 'c', state: state2 });
+        assert.equal((await hub.OutlookMail.state()).ready, false);
+        const before = calls.filter(c => c.u.endsWith('/me/sendMail')).length;
+        const notSent = await CarrierDispatchService.dispatchEmail({ to: 'buyer@example.test', subject: 'x', text: 'y' });
+        assert.equal(notSent.provider === 'outlook', false);
+        assert.equal(calls.filter(c => c.u.endsWith('/me/sendMail')).length, before, 'nothing was sent through Outlook');
+    } finally {
+        globalThis.fetch = realFetch;
+        await hub.CalendarSync.disconnect('microsoft').catch(() => {});
+        await CarrierDispatchService.refreshMailState();
+        delete process.env.MS_CLIENT_ID; delete process.env.MS_CLIENT_SECRET;
+    }
+});
+
 test('each of the 15 signals can have its own Outreach 1-3 letter; a signal without one uses the general letter', async () => {
     const Mail = await import('../backend/src/services/inHouseMailService.js');
     const { PDFDocument } = await import('pdf-lib');
