@@ -6166,6 +6166,32 @@ apiRouter.get('/live', async (req, res) => {
     }
 });
 
+// Generate Documents: when an AI key is set, the AI reads the request (typed or spoken) and says which document,
+// which transaction to look up, and any buyer, seller, price or fee it names. It never writes contract terms; the
+// team's own templates fill the document. Without a key, or if the AI does not answer, the page uses its own rules.
+const DOC_KEYS = ['PSA', 'Option', 'Assignment', 'Wholesale', 'Owner Finance', 'Subject-To', 'Novation', 'Joint Venture', 'Lease Option', 'Addendum', 'Cancellation'];
+apiRouter.post('/documents/understand', async (req, res) => {
+    try {
+        const text = String((req.body || {}).text || '').trim().slice(0, 300);
+        if (text.length < 2) return res.status(400).json({ error: 'Say which document you need and the property or person.' });
+        if (!aiModelConfigured()) return res.json({ engine: 'rules' });
+        const system = `You read a request from a real-estate wholesaling team for a document. Reply with JSON only, no other text:
+{"document": one of ${JSON.stringify(DOC_KEYS)} or null, "search": the street address, person's name, deal code, file number or parcel number to look the transaction up by (short, no document words) or null, "buyer": buyer or assignee name or null, "seller": seller name or null, "price": purchase price as a number or null, "fee": assignment fee as a number or null}
+Use only what the request says. Never guess names, addresses or numbers.`;
+        const out = await callGenerativeLLM(system, text, {}, { timeoutMs: 12000 });
+        const m = out && /\{[\s\S]*\}/.exec(out);
+        if (!m) return res.json({ engine: 'rules' });
+        let j; try { j = JSON.parse(m[0]); } catch { return res.json({ engine: 'rules' }); }
+        const str = v => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : null);
+        const num = v => { const n = Number(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(n) && n > 0 ? n : null; };
+        res.json({ engine: 'ai', model: aiModelName(), document: DOC_KEYS.includes(j.document) ? j.document : null,
+            search: str(j.search), buyer: str(j.buyer), seller: str(j.seller), price: num(j.price), fee: num(j.fee) });
+    } catch (err) {
+        console.warn('[Generate Documents] AI read failed, using rules:', err.message);
+        res.json({ engine: 'rules' });
+    }
+});
+
 // Generate Documents (Dec 24 notes, item 6): find the transaction a request is about, by property, person, file number,
 // parcel number or owner, and return what is needed to fill the document. Nothing is generated until the team reviews it.
 apiRouter.get('/documents/find', async (req, res) => {

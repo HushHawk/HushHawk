@@ -2521,6 +2521,11 @@ test('Dec 24 notes: Title & Escrow lists in-escrow deals with outstanding items 
         assert.equal(found.status, 200);
         assert.equal(found.body.matches[0].kind, 'deal');
         assert.equal(found.body.matches[0].deal.seller, 'Tia Seller');
+        // Without an AI key the request reader hands back to the page's own rules; an empty request is refused.
+        const read = await asJson(await json('POST', '/documents/understand', { text: `Assignment for ${address} to Pat Buyer` }));
+        assert.equal(read.status, 200);
+        if (!process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY) assert.equal(read.body.engine, 'rules');
+        assert.equal((await json('POST', '/documents/understand', { text: '' })).status, 400);
     } finally {
         await pool.query('DELETE FROM crm.deal_funnel WHERE id = $1', [id]);
         await pool.query('DELETE FROM ops.kv_store WHERE key = $1', [`escrow:${id}`]);
