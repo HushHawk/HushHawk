@@ -9,6 +9,8 @@ import { pool, withTransaction, audit } from '../store/pgClient.js';
 import { CountyParcelService } from './countyParcelService.js';
 
 // The kit's 12 categories (signals.json) with the HushHawk signal codes that feed each one, and the roll signals that count for it.
+const PLANNED_COUNTIES = [['DUV', 'Duval County'], ['STJ', 'St. Johns County'], ['CLY', 'Clay County'], ['VOL', 'Volusia County'], ['FLAG', 'Flagler County'], ['PUT', 'Putnam County']];
+
 export const COUNTY_CATEGORIES = [
     { key: 'foreclosure', label: 'Foreclosure', codes: ['FC', 'PFC', 'REO', 'SHORT'], roll: [], source: 'clerk' },
     { key: 'probate', label: 'Probate & estate', codes: ['PRB', 'INH', 'ESTATE', 'DEATH'], roll: [], source: 'clerk' },
@@ -186,9 +188,11 @@ export class CountyIntelService {
         const parcelsBy = Object.fromEntries(rolls.filter(Boolean).map(r => [r.county, r.parcels]));
         const saved = stored[0]?.value?.codes;
         const focus = Array.isArray(saved) && saved.length ? saved : ['DUV'];
-        const priority = [...new Set([...focus, ...Object.keys(parcelsBy).filter(k => parcelsBy[k] > 0), ...counties.filter(c => c.records > 0).map(c => c.code)])]
-            .map(k => counties.find(c => c.code === k)).filter(Boolean)
-            .map(c => ({ code: c.code, name: c.name, records: c.records, signals: c.signals, parcels: parcelsBy[c.code] ?? null, status: focus.includes(c.code) ? 'Primary' : parcelsBy[c.code] ? 'Roll loaded' : 'Records only' }));
+        // The kit's Northeast Florida list, then any other county with records. A county with no data yet says Planned.
+        const priority = [...new Set([...focus, ...PLANNED_COUNTIES.map(([k]) => k), ...Object.keys(parcelsBy).filter(k => parcelsBy[k] > 0), ...counties.filter(c => c.records > 0).map(c => c.code)])]
+            .map(k => counties.find(c => c.code === k) || (PLANNED_COUNTIES.find(([pk]) => pk === k) ? { code: k, name: PLANNED_COUNTIES.find(([pk]) => pk === k)[1], records: 0, signals: 0 } : null)).filter(Boolean)
+            .map(c => ({ code: c.code, name: c.name, records: c.records, signals: c.signals, parcels: parcelsBy[c.code] ?? null,
+                status: focus.includes(c.code) ? 'Primary' : parcelsBy[c.code] ? 'Roll loaded' : c.records > 0 ? 'Records only' : 'Planned' }));
         return {
             county: code, countyName: code ? (names[code] || code) : 'Florida', generatedAt: new Date().toISOString(),
             metrics: {
