@@ -292,6 +292,7 @@ import HawkAIView from './views/HawkAIView.vue';
 import PropertiesClientView from './views/PropertiesClientView.vue';
 import SkipBuddyView from './views/SkipBuddyView.vue';
 import CountyOpsView from './views/CountyOpsView.vue';
+import CountyIntelView from './views/CountyIntelView.vue';
 import DealAnalyzerClientView from './views/DealAnalyzerClientView.vue';
 import FollowUpsClientView from './views/FollowUpsClientView.vue';
 import SettingsClientView from './views/SettingsClientView.vue';
@@ -361,6 +362,7 @@ export default {
     PropertiesClientView,
     SkipBuddyView,
     CountyOpsView,
+    CountyIntelView,
     DealAnalyzerClientView,
     FollowUpsClientView,
     SettingsClientView,
@@ -545,7 +547,8 @@ export default {
         'dispositions': classic ? 'DispositionsView' : 'DispositionsClientView',
         'cash-buyers': classic ? 'CashBuyersView' : 'CashBuyersClientView',
         'marketing': classic ? 'MarketingView' : 'MarketingClientView',
-        'county-data': classic ? 'CountyDataView' : 'CountyOpsView',
+        // County Intelligence layout (Dec 27 kit); ?previous=1 keeps the earlier operations page for rollback.
+        'county-data': classic ? 'CountyDataView' : (typeof window !== 'undefined' && /[?&]previous=1/.test(window.location.search)) ? 'CountyOpsView' : 'CountyIntelView',
         'skip-tracing': classic ? 'SkipTracingView' : 'SkipBuddyView',
         'contracts': 'ContractsClientView',
         'follow-ups': 'FollowUpsClientView',
