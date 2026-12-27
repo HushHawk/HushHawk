@@ -252,33 +252,46 @@ export class CountyIntelService {
     static async file(propertyId, reader) {
         const p = await this.mustExist(propertyId);
         const parcelKey = String(p.parcel_raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-        const [{ rows: [parcel] }, events, sales, { rows: changes }, { rows: tasks }, states] = await Promise.all([
-            pool.query(`SELECT parcel_id, address_line1, city, postal_code, owner_name, owner_mailing, owner_state, property_type, just_value::float8 AS just_value, homestead,
-                    year_built, living_area, lot_sqft, last_sale_year, last_sale_price::float8 AS last_sale_price, roll_year, signals, reasons, score
-                FROM intel.county_parcels WHERE county_code = $1 AND (property_id = $2 OR parcel_id IN ($3, $3 || 'R')) ORDER BY (property_id = $2) DESC NULLS LAST LIMIT 1`, [p.county_code, propertyId, parcelKey]),
+        const cols = `parcel_id, address_line1, city, postal_code, owner_name, owner_mailing, owner_state, property_type, just_value::float8 AS just_value, homestead,
+                    year_built, living_area, lot_sqft, last_sale_year, last_sale_price::float8 AS last_sale_price, roll_year, signals, reasons, score`;
+        // Two indexed lookups instead of one OR (which scanned the whole roll): the linked parcel first, then the parcel number.
+        const findParcel = async () => {
+            const { rows: [linked] } = await pool.query(`SELECT ${cols} FROM intel.county_parcels WHERE property_id = $1 AND county_code = $2 LIMIT 1`, [propertyId, p.county_code]);
+            if (linked || !parcelKey) return linked || null;
+            const { rows: [byNumber] } = await pool.query(`SELECT ${cols} FROM intel.county_parcels WHERE county_code = $1 AND parcel_id IN ($2, $2 || 'R') ORDER BY parcel_id LIMIT 1`, [p.county_code, parcelKey]);
+            return byNumber || null;
+        };
+        const withParcel = findParcel().then(async parcel => {
+            const [portfolio, history] = await Promise.all([
+                parcel?.owner_name ? pool.query(`SELECT parcel_id, address_line1, initcap(city) AS city, just_value::float8 AS just_value, property_id, signals FROM intel.county_parcels
+                    WHERE county_code = $1 AND owner_name = $2 AND on_roll ORDER BY just_value DESC NULLS LAST LIMIT 26`, [p.county_code, parcel.owner_name]).then(r => r.rows) : [],
+                parcel ? pool.query(`SELECT to_char(sale_date, 'YYYY-MM-DD') AS sale_date, price::float8 AS price, book, page FROM intel.county_sales WHERE county_code = $1 AND parcel_id = $2 ORDER BY sale_date DESC LIMIT 10`,
+                    [p.county_code, parcel.parcel_id]).then(r => r.rows).catch(() => []) : []
+            ]);
+            return { parcel, portfolio, history };
+        });
+        const [{ parcel, portfolio, history }, events, sales, { rows: changes }, { rows: tasks }, states, { rows: [prop] }, sources] = await Promise.all([
+            withParcel,
             readEvents({ propertyId }),
             readSales({ propertyId }),
             pool.query(`SELECT ch.change_id, ch.sale_id, ch.kind, to_char(ch.previous_date, 'YYYY-MM-DD') AS previous_date, to_char(ch.new_date, 'YYYY-MM-DD') AS new_date, ch.note, ch.actor, ch.created_at
                 FROM intel.county_auction_changes ch JOIN intel.county_auctions a USING (sale_id) WHERE a.property_id = $1 ORDER BY ch.created_at`, [propertyId]),
             pool.query(`SELECT task_id, title, description, status, owner_id, to_char(due_date, 'YYYY-MM-DD') AS due, category, created_at FROM core.tasks
                 WHERE linked_entity_type = 'PROPERTY' AND linked_entity_id = $1 ORDER BY created_at DESC LIMIT 20`, [propertyId]),
-            propertyStates([propertyId])
+            propertyStates([propertyId]),
+            pool.query(`SELECT p.property_id, p.address_line1 AS address, initcap(p.city) AS city, p.postal_code, p.parcel_raw AS parcel, p.property_type,
+                p.assessed_value::float8 AS assessed_value, c.county_code, c.county_name FROM core.properties p JOIN ref.counties c USING (county_id) WHERE p.property_id = $1`, [propertyId]),
+            sourceStatus(p.county_code)
         ]);
-        const [portfolio, history] = await Promise.all([
-            parcel?.owner_name ? pool.query(`SELECT parcel_id, address_line1, initcap(city) AS city, just_value::float8 AS just_value, property_id, signals FROM intel.county_parcels
-                WHERE county_code = $1 AND owner_name = $2 AND on_roll ORDER BY just_value DESC NULLS LAST LIMIT 26`, [p.county_code, parcel.owner_name]).then(r => r.rows) : [],
-            parcel ? pool.query(`SELECT to_char(sale_date, 'YYYY-MM-DD') AS sale_date, price::float8 AS price, book, page FROM intel.county_sales WHERE county_code = $1 AND parcel_id = $2 ORDER BY sale_date DESC LIMIT 10`,
-                [p.county_code, parcel.parcel_id]).then(r => r.rows).catch(() => []) : []
-        ]);
+        // Opening the file reads this property's alerts: its signal events and sale changes are already loaded, so no full alert scan is needed.
+        const keys = [...events.map(e => 'event:' + e.event_id), ...changes.map(c => 'sale:' + c.change_id)];
+        if (keys.length) await this.markRead(reader, { keys });
         const st = states.get(propertyId);
-        const { rows: [prop] } = await pool.query(`SELECT p.property_id, p.address_line1 AS address, initcap(p.city) AS city, p.postal_code, p.parcel_raw AS parcel, p.property_type,
-                p.assessed_value::float8 AS assessed_value, c.county_code, c.county_name FROM core.properties p JOIN ref.counties c USING (county_id) WHERE p.property_id = $1`, [propertyId]);
-        await this.markRead(reader, { propertyId });
         return {
             property: prop, parcel: parcel || null, events, sales: sales.map(s => ({ ...s, changes: changes.filter(c => c.sale_id === s.sale_id) })),
             tasks, portfolio: portfolio.filter(x => x.parcel_id !== parcel?.parcel_id), sales_history: history,
             watching: Boolean(st?.watchers?.includes(reader)), reviewedAt: st?.reviewed_at || null, reviewedBy: st?.reviewed_by || null, assignedTeam: st?.assigned_team || null,
-            sources: await sourceStatus(p.county_code)
+            sources
         };
     }
 
