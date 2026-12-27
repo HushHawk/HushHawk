@@ -715,7 +715,7 @@ export default {
 .ci-scope.big { width: 46px; height: 46px; }
 @keyframes ci-sweep { to { transform: rotate(360deg); } }
 .ci-metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; flex: none; }
-.ci-stat { flex-direction: row; align-items: center; gap: 10px; padding: 8px 12px; min-height: 58px; background: linear-gradient(135deg, #14395a, #081d32) !important; }
+.ci-stat { flex-direction: row; align-items: center; gap: 10px; padding: 8px 14px !important; min-height: 58px; text-align: left; background: linear-gradient(135deg, #14395a, #081d32) !important; }
 .ci-stat:nth-child(3), .ci-stat:nth-child(4) { background: linear-gradient(125deg, #174768, #0e2a41) !important; }
 .ci-stat b { font-size: 26px; font-weight: 800; color: #fff; }
 .ci-stat span { font-size: 14px; font-weight: 600; color: #cfe0ef; line-height: 1.15; }
@@ -905,7 +905,7 @@ export default {
 .ci.compact { gap: 6px; }
 .ci.compact .ci-hero { padding: 4px 14px; } .ci.compact .ci-hero-text h1 { font-size: 21px; } .ci.compact .ci-hero-ico :deep(svg) { width: 28px; height: 28px; }
 .ci.compact .ci-links button { font-size: 14px; }
-.ci.compact .ci-stat { min-height: 44px; padding: 4px 12px; } .ci.compact .ci-stat b { font-size: 22px; } .ci.compact .ci-stat span { font-size: 13px; }
+.ci.compact .ci-stat { min-height: 44px; padding: 4px 12px !important; } .ci.compact .ci-stat b { font-size: 22px; } .ci.compact .ci-stat span { font-size: 13px; }
 .ci.compact .ci-head { min-height: 30px; padding: 4px 10px; }
 .ci.compact .ci-tiles { gap: 6px; padding: 6px; }
 .ci.compact .ci-tile { padding: 3px 8px !important; }
@@ -923,6 +923,26 @@ export default {
   .ci-upper, .ci-lower, .ci-split { grid-template-columns: 1fr; }
   .ci-links { flex-wrap: wrap; gap: 10px; }
   .ci-tiles { grid-auto-rows: 74px; }
+  /* Narrow screens: the page scrolls, so the map keeps a fixed size and Priority counties is only as tall as its rows. */
+  .ci { padding-bottom: 96px; }
+  .ci-left { grid-template-rows: auto auto; align-items: start; }
+  .ci-prio-row { min-height: 44px; }
+  .ci-cover { height: 260px; }
+  .ci-cover .ci-fl { flex: 1; min-height: 0; }
+}
+@media (max-width: 820px) {
+  .ci-hero { flex-wrap: wrap; row-gap: 8px; padding: 12px 14px; }
+  .ci-hero-text { flex: 1 1 auto; min-width: 0; }
+  .ci-links { order: 3; flex: 1 0 100%; margin-left: 0; justify-content: flex-start; }
+  .ci-hero-text h1 { font-size: 23px; }
+  .ci-metrics { grid-template-columns: repeat(2, 1fr); }
+  .ci-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+}
+@media (max-width: 560px) {
+  .ci-hero-ico { display: none; }
+  .ci-left { grid-template-columns: 1fr; }
+  .ci-tools { grid-column: auto; flex-wrap: wrap; }
+  .ci-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 }
 
 /* Light mode: the same layout on white panels (dark mode keeps the kit's navy board). */
