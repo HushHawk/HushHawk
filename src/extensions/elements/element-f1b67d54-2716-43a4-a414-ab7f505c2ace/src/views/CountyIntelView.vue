@@ -6,7 +6,7 @@
         <span class="ci-hero-ico"><HhIcon name="database" /></span>
         <div class="ci-hero-text"><h1>County Data Operations</h1><small>{{ scopeName }}&nbsp; / &nbsp;{{ todayLong }}&nbsp; / &nbsp;Live records</small></div>
         <nav class="ci-links">
-          <button v-if="m.due72" type="button" class="ci-near" @click="resetFocus('Due soon')">Due within 72h · {{ m.due72 }}</button>
+          <button type="button" class="ci-near" @click="resetFocus('Due soon')">Due within 72h · {{ m.due72 }}</button>
           <button type="button" @click="openTab('auctions')">Live Auctions</button>
           <button type="button" @click="openTab('signals')">Live Signals</button>
           <button type="button" @click="openTab('calendar')">Calendar</button>
@@ -16,25 +16,25 @@
       </section>
 
       <div class="ci-metrics">
-        <button type="button" class="ci-panel ci-stat" title="Show every property with a signal" @click="resetFocus('All signals')"><b>{{ num(m.signals) }}</b><span>County signals</span></button>
-        <button type="button" class="ci-panel ci-stat" title="Show the properties you watch" @click="resetFocus('Watching')"><b>{{ num(m.tracked) }}</b><span>Tracked properties</span></button>
-        <button type="button" class="ci-panel ci-stat" title="Open Live Auctions: foreclosure" @click="openTab('auctions', 'Foreclosure')"><b>{{ m.saleFeeds && !m.saleFeeds.foreclosure && !m.foreclosures ? '—' : num(m.foreclosures) }}</b><span>Foreclosures</span></button>
-        <button type="button" class="ci-panel ci-stat" title="Open Live Auctions: tax deed" @click="openTab('auctions', 'Tax deed')"><b>{{ m.saleFeeds && !m.saleFeeds.taxDeed && !m.taxDeeds ? '—' : num(m.taxDeeds) }}</b><span>Tax deed sales</span></button>
-        <button type="button" class="ci-panel ci-stat" title="Sales with a new date in the last 30 days" @click="openTab('auctions', 'Upcoming')"><b>{{ num(m.dateChanges) }}</b><span>Date changes</span></button>
-        <button type="button" class="ci-panel ci-stat" title="Sales canceled in the last 30 days" @click="openTab('auctions', 'Canceled')"><b>{{ num(m.canceled) }}</b><span>Canceled</span></button>
+        <button type="button" class="ci-panel ci-stat" :class="{ on: mode === 'All signals' && focusCat < 0 }" title="Show every property with a signal" @click="resetFocus('All signals')"><HhIcon name="database" /><span><b>{{ num(m.signals) }}</b>County signals</span></button>
+        <button type="button" class="ci-panel ci-stat" :class="{ on: mode === 'Watching' }" title="Show the properties you watch" @click="resetFocus('Watching')"><HhIcon name="star" /><span><b>{{ num(m.tracked) }}</b>Tracked properties</span></button>
+        <button type="button" class="ci-panel ci-stat" title="Open Live Auctions: foreclosure" @click="openTab('auctions', 'Foreclosure')"><HhIcon name="landmark" /><span><b>{{ m.saleFeeds && !m.saleFeeds.foreclosure && !m.foreclosures ? '—' : num(m.foreclosures) }}</b>Foreclosures</span></button>
+        <button type="button" class="ci-panel ci-stat" title="Open Live Auctions: tax deed" @click="openTab('auctions', 'Tax deed')"><HhIcon name="receipt" /><span><b>{{ m.saleFeeds && !m.saleFeeds.taxDeed && !m.taxDeeds ? '—' : num(m.taxDeeds) }}</b>Tax deed sales</span></button>
+        <button type="button" class="ci-panel ci-stat" title="Sales with a new date in the last 30 days" @click="openTab('auctions', 'Upcoming')"><HhIcon name="refresh" /><span><b>{{ num(m.dateChanges) }}</b>Date changes</span></button>
+        <button type="button" class="ci-panel ci-stat" title="Sales canceled in the last 30 days" @click="openTab('auctions', 'Canceled')"><HhIcon name="calendar" /><span><b>{{ num(m.canceled) }}</b>Canceled</span></button>
       </div>
 
       <div class="ci-upper">
         <div class="ci-left">
           <section class="ci-panel ci-prio">
-            <header class="ci-head"><h2>Priority counties</h2></header>
+            <header class="ci-head"><h2><HhIcon name="star" />Priority counties</h2></header>
             <button v-for="c in priority" :key="c.code" type="button" class="ci-prio-row" :class="{ on: county === c.code }" :title="c.status + (c.parcels ? ' · ' + num(c.parcels) + ' parcels on the roll' : '') + ' · ' + num(c.records) + ' tracked'" @click="setCounty(county === c.code ? '' : c.code)">
-              <b>{{ c.name.replace(' County', '') }}</b><em :class="{ gold: c.status === 'Primary' }">{{ c.status }}</em>
+              <b>{{ c.name.replace(' County', '') }}</b><small>{{ c.status }}</small>
             </button>
             <p v-if="!priority.length" class="ci-none">{{ loading ? 'Loading…' : 'No county set up yet.' }}</p>
           </section>
           <section class="ci-panel ci-cover">
-            <header class="ci-head"><h2>Florida coverage</h2></header>
+            <header class="ci-head"><h2><HhIcon name="mapPin" />Florida coverage</h2></header>
             <svg :viewBox="flView" class="ci-fl ci-fl-mini" role="img" aria-label="Florida counties"><path v-for="f in flShapes" :key="f.fips" :d="f.d" :class="f.state" @click="mapPick(f)"><title>{{ f.name }} County{{ f.note }}</title></path></svg>
             <small>67 counties · {{ coveredCount }} with records</small>
           </section>
@@ -78,7 +78,7 @@
             <div v-if="!entries.length" class="ci-none">{{ loading ? 'Loading…' : emptyPipe }}</div>
           </div>
           <footer class="ci-pager">
-            <button type="button" class="ci-link" @click="catalogOpen = true">Signal directory</button>
+            <button type="button" class="ci-btn sm" @click="catalogOpen = true">Signal directory</button>
             <button v-if="focusCat >= 0" type="button" class="ci-link" @click="focus(focusCat)">Clear filter</button>
             <span>{{ entries.length ? pg * pageSize + 1 : 0 }}–{{ Math.min((pg + 1) * pageSize, entries.length) }} of {{ entries.length }} properties</span>
             <div class="ci-flex"><button v-if="pg" type="button" class="ci-btn sm" @click="pg--">Previous</button><button v-if="(pg + 1) * pageSize < entries.length" type="button" class="ci-btn sm" @click="pg++">Next</button></div>
@@ -515,12 +515,14 @@ export default {
     this.$nextTick(this.onResize);
     await this.load();
     this.$nextTick(this.onResize);
+    // Measure again once the loaded board has settled; a measurement taken mid-render comes out short.
+    this.fitTimer = setTimeout(() => this.onResize && this.onResize(), 700);
     if (this.initialProperty) await this.inspect(this.initialProperty, this.initialDesk != null ? Number(this.initialDesk) || 0 : null);
     else if (this.initialRadar) this.openRadar();
     else setTimeout(() => this.showNewestAlert(), 850);
     if (this.tab !== 'overview') this.autoPick();
   },
-  beforeUnmount() { window.removeEventListener('resize', this.onResize); document.removeEventListener('keydown', this.onKey); clearTimeout(this.toastTimer); },
+  beforeUnmount() { window.removeEventListener('resize', this.onResize); document.removeEventListener('keydown', this.onKey); clearTimeout(this.toastTimer); clearTimeout(this.fitTimer); },
   methods: {
     async api(path, opts = {}) {
       const r = await fetch('/api/v1' + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
@@ -705,7 +707,7 @@ export default {
 .ci-hero-text h1 { font-size: 25px; letter-spacing: -.5px; font-weight: 800; }
 .ci-hero-text small { color: #c1d6e9; font-size: 13px; }
 .ci-links { margin-left: auto; display: flex; gap: 22px; align-items: center; }
-.ci-links button { font-size: 15px; font-weight: 700; color: #fff; } .ci-links button:hover { color: var(--gold); }
+.ci-links button { font-size: 15px; font-weight: 700; color: #fff; white-space: nowrap; } .ci-links button:hover { color: var(--gold); }
 .ci-near { color: #ffda68 !important; border: 1px solid #6b5a2a !important; border-radius: 7px; padding: 4px 8px !important; font-size: 13px !important; }
 .ci-radar-btn { display: inline-flex !important; align-items: center; gap: 8px; border: 1px solid #3b6b82 !important; border-radius: 9px; padding: 5px 10px !important; background: #0f2f3f !important; font-weight: 700; font-size: 14px; white-space: nowrap; }
 .ci-radar-btn b { background: #c0392b; color: #fff; border-radius: 10px; min-width: 20px; text-align: center; font-size: 12px; padding: 1px 6px; }
@@ -715,10 +717,13 @@ export default {
 .ci-scope.big { width: 46px; height: 46px; }
 @keyframes ci-sweep { to { transform: rotate(360deg); } }
 .ci-metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; flex: none; }
-.ci-stat { flex-direction: row; align-items: center; gap: 10px; padding: 8px 14px !important; min-height: 58px; text-align: left; background: linear-gradient(135deg, #14395a, #081d32) !important; }
+.ci-stat { flex-direction: row; align-items: center; gap: 8px; padding: 8px 9px !important; min-height: 58px; text-align: left; background: linear-gradient(135deg, #14395a, #081d32) !important; }
 .ci-stat:nth-child(3), .ci-stat:nth-child(4) { background: linear-gradient(125deg, #174768, #0e2a41) !important; }
-.ci-stat b { font-size: 26px; font-weight: 800; color: #fff; }
-.ci-stat span { font-size: 14px; font-weight: 600; color: #cfe0ef; line-height: 1.15; }
+.ci-stat > span { font-size: 13.5px; letter-spacing: -.15px; font-weight: 600; color: #cfe0ef; line-height: 1.1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ci-stat b { display: block; font-size: 26px; font-weight: 800; color: #fff; line-height: 1.05; }
+.ci-stat :deep(svg) { width: 26px; height: 26px; flex: none; color: #ffd451; }
+.ci-stat:nth-child(2) :deep(svg) { color: #69c9ff; } .ci-stat:nth-child(5) :deep(svg) { color: #ffb559; } .ci-stat:nth-child(6) :deep(svg) { color: #ff9e8c; }
+.ci-stat.on { border-color: var(--gold) !important; box-shadow: inset 0 0 0 1px var(--gold); }
 .ci-stat:hover { border-color: var(--gold); }
 
 /* Upper row */
@@ -727,6 +732,9 @@ export default {
 .ci-prio-row { display: flex !important; justify-content: space-between; align-items: center; padding: 0 11px !important; flex: 1; min-height: 28px; max-height: 44px; border-bottom: 1px solid #22394d !important; font-size: 15px; font-weight: 700; }
 .ci-prio-row:first-of-type b { color: var(--gold); }
 .ci-prio-row.on { background: #273846 !important; box-shadow: inset 3px 0 var(--gold); }
+.ci-prio-row small { font-size: 12px; font-weight: 600; color: var(--muted); }
+.ci-prio-row:first-of-type small { color: var(--gold); }
+.ci-prio { overflow: auto; }
 .ci-prio-row em { font-style: normal; font-size: 10px; font-weight: 700; color: var(--muted); border: 1px solid #36506a; border-radius: 6px; padding: 1px 6px; }
 .ci-prio-row em.gold { color: #142738; background: var(--gold); border-color: var(--gold); }
 .ci-cover { align-items: stretch; }
@@ -904,8 +912,9 @@ export default {
 /* Short screens (1366×768): tighter hero, metrics, tiles and rows so the board still fits without scrolling. */
 .ci.compact { gap: 6px; }
 .ci.compact .ci-hero { padding: 4px 14px; } .ci.compact .ci-hero-text h1 { font-size: 21px; } .ci.compact .ci-hero-ico :deep(svg) { width: 28px; height: 28px; }
-.ci.compact .ci-links button { font-size: 14px; }
-.ci.compact .ci-stat { min-height: 44px; padding: 4px 12px !important; } .ci.compact .ci-stat b { font-size: 22px; } .ci.compact .ci-stat span { font-size: 13px; }
+.ci.compact .ci-links { gap: 14px; } .ci.compact .ci-links button { font-size: 14px; } .ci.compact .ci-near { font-size: 12px !important; padding: 3px 7px !important; }
+.ci.compact .ci-hero-text { min-width: 0; } .ci.compact .ci-hero-text small { white-space: nowrap; }
+.ci.compact .ci-stat { min-height: 44px; padding: 4px 12px !important; } .ci.compact .ci-stat b { font-size: 21px; } .ci.compact .ci-stat > span { font-size: 12.5px; letter-spacing: -.2px; } .ci.compact .ci-stat { gap: 7px; padding: 4px 8px !important; } .ci.compact .ci-stat :deep(svg) { width: 24px; height: 24px; }
 .ci.compact .ci-head { min-height: 30px; padding: 4px 10px; }
 .ci.compact .ci-tiles { gap: 6px; padding: 6px; }
 .ci.compact .ci-tile { padding: 3px 8px !important; }
@@ -913,7 +922,7 @@ export default {
 .ci.compact .ci-tile .ci-badge { vertical-align: -4px; margin-right: 5px; }
 .ci.compact .ci-tile b { font-size: 19px; }
 .ci.compact .ci-l6 { height: 40px; font-size: 13px; } .ci.compact .ci-l6.hdr { height: 28px; } .ci.compact .ci-l6 small { margin-top: 0; font-size: 11px; }
-.ci.compact .ci-prio-row { font-size: 14px; }
+.ci.compact .ci-prio-row { font-size: 13.5px; min-height: 23px; }
 .ci.compact .ci-tabstats .ci-tstat { padding: 6px 14px; } .ci.compact .ci-tstat b { font-size: 22px; }
 .ci.compact .ci-r4 { height: 48px; padding: 5px 12px !important; }
 
@@ -957,7 +966,9 @@ export default {
 :global(html:not(.ww-app-theme-dark) .ci-radar-btn) { background: #eefaf6 !important; border-color: #9fd9c4 !important; color: #10263b; }
 :global(html:not(.ww-app-theme-dark) .ci-stat) { background: linear-gradient(135deg, #f4f8fc, #fff) !important; }
 :global(html:not(.ww-app-theme-dark) .ci-stat:nth-child(3)), :global(html:not(.ww-app-theme-dark) .ci-stat:nth-child(4)) { background: linear-gradient(125deg, #eaf3fb, #fff) !important; }
-:global(html:not(.ww-app-theme-dark) .ci-stat b) { color: #10263b; } :global(html:not(.ww-app-theme-dark) .ci-stat span) { color: #3c5268; }
+:global(html:not(.ww-app-theme-dark) .ci-stat b) { color: #10263b; } :global(html:not(.ww-app-theme-dark) .ci-stat > span) { color: #3c5268; }
+:global(html:not(.ww-app-theme-dark) .ci-stat svg) { color: #c99520; } :global(html:not(.ww-app-theme-dark) .ci-stat:nth-child(2) svg) { color: #2f7fc1; } :global(html:not(.ww-app-theme-dark) .ci-stat:nth-child(5) svg) { color: #d07a12; } :global(html:not(.ww-app-theme-dark) .ci-stat:nth-child(6) svg) { color: #cf4a36; }
+:global(html:not(.ww-app-theme-dark) .ci-prio-row:first-of-type small) { color: #a06d00; }
 :global(html:not(.ww-app-theme-dark) .ci-prio-row) { border-bottom-color: #e3eaf1 !important; } :global(html:not(.ww-app-theme-dark) .ci-prio-row.on) { background: #fff6dd !important; }
 :global(html:not(.ww-app-theme-dark) .ci-prio-row em) { border-color: #c9d6e2; color: #5b7186; } :global(html:not(.ww-app-theme-dark) .ci-prio-row em.gold) { background: #f5ca62; border-color: #f5ca62; color: #3b2a00; }
 :global(html:not(.ww-app-theme-dark) .ci-fl path) { fill: #cddcee; stroke: #fff; } :global(html:not(.ww-app-theme-dark) .ci-fl path.blue) { fill: #5b8fd6; }
