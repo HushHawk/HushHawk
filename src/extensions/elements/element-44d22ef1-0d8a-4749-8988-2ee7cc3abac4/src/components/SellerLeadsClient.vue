@@ -24,7 +24,7 @@
       <div class="sl-kanban">
         <div v-for="col in columns" :key="col.key" class="sl-col" :class="col.key">
           <div class="sl-col-head"><b><HhIcon :name="col.icon" /> {{ col.label }} ({{ col.items.length }})</b><span>{{ col.value ? money(col.value) : '' }}</span></div>
-          <ul><li v-for="l in col.items.slice(0, 3)" :key="l.id" @click="select(l)"><i class="sl-dot"></i><span class="sl-th"><HhIcon name="home" /></span><div><b>{{ l.address || l.name || l.email }}</b><small>{{ l.city || l.source }}</small></div><span class="sl-more">•••</span></li>
+          <ul><li v-for="l in col.items.slice(0, 3)" :key="l.id" @click="select(l)"><i class="sl-dot"></i><span class="sl-th"><img v-if="l.kindporch" class="sl-kp-ico on" src="/icons/platforms/kindporch.png" alt="KindPorch" title="This lead came from KindPorch" /><HhIcon v-else name="home" /></span><div><b>{{ l.address || l.name || l.email }}</b><small>{{ l.city || l.source }}</small></div><span class="sl-more">•••</span></li>
             <li v-if="!col.items.length" class="sl-empty">No leads</li></ul>
         </div>
       </div>
@@ -36,7 +36,7 @@
         <input v-model="q" class="cx-input sl-search" placeholder="Search leads by name, address, or phone..." />
         <label class="sl-pickall"><input type="checkbox" :checked="allPicked" @change="pickAll($event.target.checked)" /> Select all {{ filtered.length }} shown <b v-if="picked.length">· {{ picked.length }} selected</b><button v-if="picked.length" class="cx-btn sm" @click.prevent="picked = []">Clear</button></label>
         <ul>
-          <li v-for="l in pageItems" :key="l.id" :class="{ on: sel && sel.id === l.id }" @click="select(l)"><input type="checkbox" class="sl-pick" :checked="picked.includes(l.id)" :aria-label="'Select ' + (l.name || l.address || 'lead')" @click.stop @change="togglePick(l.id)" /><div><b>{{ l.name || l.email || 'Seller' }}</b><small>{{ l.address || l.source }}</small></div><span class="cx-chip" :class="chip(l).cls">{{ chip(l).label }}</span></li>
+          <li v-for="l in pageItems" :key="l.id" :class="{ on: sel && sel.id === l.id }" @click="select(l)"><input type="checkbox" class="sl-pick" :checked="picked.includes(l.id)" :aria-label="'Select ' + (l.name || l.address || 'lead')" @click.stop @change="togglePick(l.id)" /><div><b>{{ l.name || l.email || 'Seller' }} <span v-if="l.kindporch" class="sl-kp" title="This lead came from KindPorch"><img src="/icons/platforms/kindporch.png" alt="" />KindPorch</span></b><small>{{ l.address || l.source }}</small></div><span class="cx-chip" :class="chip(l).cls">{{ chip(l).label }}</span></li>
         </ul>
         <div class="sl-pages" v-if="pages > 1"><button class="cx-btn sm" :disabled="page === 1" @click="page--"><HhIcon name="arrowLeft" :size="13" /></button><button v-for="n in pageButtons" :key="n" class="cx-btn sm" :class="{ gold: n === page }" @click="page = n">{{ n }}</button><button class="cx-btn sm" :disabled="page === pages" @click="page++"><HhIcon name="arrowRight" :size="13" /></button></div>
       </div>
@@ -45,7 +45,7 @@
         <div class="sl-d-head">
           <div><h2><HhIcon name="user" /> {{ sel.name || sel.email || 'Seller' }} <span class="cx-chip" :class="chip(sel).cls">{{ chip(sel).label }}</span></h2>
             <p><span v-if="sel.phone"><HhIcon name="phone" /> {{ sel.phone }}</span> <span v-if="sel.email"><HhIcon name="mail" /> {{ sel.email }}</span></p></div>
-          <div class="sl-d-meta"><small>Lead ID: {{ sel.crownKey || String(sel.id).slice(0, 8) }}</small><small>Source: {{ sel.source }}</small></div>
+          <div class="sl-d-meta"><small>Lead ID: {{ sel.crownKey || String(sel.id).slice(0, 8) }}</small><small>Source: <img v-if="sel.kindporch" class="sl-kp-ico" src="/icons/platforms/kindporch.png" alt="" />{{ sel.source }}</small></div>
         </div>
         <div class="sl-d-grid">
           <div class="sl-d-photo"><span><HhIcon name="home" /></span><b>{{ sel.address || 'No property linked' }}</b><small>{{ [sel.city, sel.zip].filter(Boolean).join(', ') }}</small>
@@ -61,6 +61,7 @@
             <div><small><HhIcon name="thermometer" /> Temperature</small><b><span class="cx-chip" :class="temp(sel).cls">{{ temp(sel).label }}</span></b></div>
           </div>
         </div>
+        <div v-if="sel.kindporch" class="sl-d-row sl-kp-row"><span><img class="sl-kp-ico" src="/icons/platforms/kindporch.png" alt="" /> Agreed to: <b>{{ kpAgreed(sel) }}</b></span><span v-if="sel.kindporch.considering">Considering: <b>{{ sel.kindporch.considering }}</b></span><a class="cx-btn sm" :href="'https://mykindporch.com/admin/#leads/' + encodeURIComponent(sel.kindporch.id)" target="_blank" rel="noopener"><HhIcon name="arrowUpRight" /> Open in KindPorch</a></div>
         <div class="sl-d-row"><span><HhIcon name="phone" /> Last Contact: <b>{{ lastContact }}</b></span><span><HhIcon name="calendar" /> Next Action: <b>{{ nextTask ? nextTask.title : 'None scheduled' }}</b></span></div>
         <div class="sl-ai"><b><HhIcon name="sparkles" /> HawkAI Priority Insight</b><p>{{ insight }}</p><div class="sl-prob" :title="'Estimate from stage and lead data: ' + prob.why.join(', ')"><b>{{ prob.pct }}%</b><small>Deal Probability</small></div></div>
         <div class="sl-btns">
@@ -214,6 +215,8 @@ export default {
   async mounted() { await this.load(); this.stopLive = onLive(() => this.load()); },
   beforeUnmount() { if (this.stopLive) this.stopLive(); },
   methods: {
+    // What this person said yes to on the KindPorch form. Texts are never part of it.
+    kpAgreed(l) { const names = { mail: 'mail', call: 'phone calls', email: 'email' }; return (l.kindporch.agreedTo || []).map(m => names[m] || m).join(', ') || 'no contact recorded'; },
     // Today shows the time, anything older shows its date too.
     // One clock for every time on this page: the business's own time zone (ET), as everywhere else in HushHawk.
     whenOf(at, time) { return at ? when(at) : time || ''; },
@@ -336,6 +339,8 @@ export default {
 .sl-radio { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #4a5a75; } .sl-list li.on .sl-radio { border-color: #13213a; background: #13213a; box-shadow: inset 0 0 0 2px #f8d66c; }
 .sl-pages { display: flex; gap: 4px; justify-content: center; margin-top: 8px; }
 .sl-d-head { display: flex; justify-content: space-between; gap: 10px; } .sl-d-head h2 { margin: 0; font-size: 22px; color: #0c1a33; } .sl-d-head p { margin: 4px 0 0; font-size: 13px; color: #13213a; display: flex; gap: 14px; }
+.sl-kp { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 1px 7px 1px 2px; vertical-align: 1px; border-radius: 999px; background: #eef3ea; color: #2f4a3a; font-size: 11px; font-weight: 600; white-space: nowrap; } .sl-kp img { width: 16px; height: 16px; border-radius: 50%; } .sl-kp-ico { width: 16px; height: 16px; border-radius: 4px; vertical-align: -3px; margin-right: 4px; } 
+.sl-kp-ico.on { width: 20px; height: 20px; margin: 0; } .sl-kp-row { align-items: center; flex-wrap: wrap; }
 .sl-d-meta { text-align: right; font-size: 12px; color: #33445e; display: flex; flex-direction: column; }
 .sl-d-grid { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; margin: 10px 0; }
 .sl-d-photo { border-radius: 10px; background: linear-gradient(180deg, #2a5a8f, #0d2342); color: #fff; padding: 10px; display: flex; flex-direction: column; justify-content: flex-end; min-height: 120px; } .sl-d-photo span { font-size: 34px; margin-bottom: auto; } .sl-d-photo small { color: #dbe5f5; }

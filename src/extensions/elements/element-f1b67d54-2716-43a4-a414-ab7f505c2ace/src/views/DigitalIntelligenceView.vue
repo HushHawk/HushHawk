@@ -27,7 +27,7 @@
     <div class="cx-row di-main">
       <!-- platforms -->
       <div class="cx-panel" data-sec="platforms" v-show="shown('platforms')">
-        <div class="cx-head"><span class="cx-ico"><HhIcon name="library" /></span><div><h3>32-Platform Command Center</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="go('/settings')">Manage Accounts</button></div></div>
+        <div class="cx-head"><span class="cx-ico"><HhIcon name="library" /></span><div><h3>33-Platform Command Center</h3></div><div class="cx-head-right"><button class="cx-btn sm" @click="go('/settings')">Manage Accounts</button></div></div>
         <div v-for="g in platformGroups" :key="g.name" class="di-pgroup">
           <div class="di-pgroup-head" @click="g.open = !g.open"><span><HhIcon :name="g.icon" /> {{ g.name }} ({{ g.items.length }})</span><span><HhIcon :name="g.open ? 'chevronDown' : 'chevronRight'" /></span></div>
           <div v-if="g.open" class="di-picons">
@@ -133,7 +133,7 @@
     </PlatformDetails>
 
     <div v-show="!solo" class="cx-footer-bar di-strip">
-      <span><HhIcon name="library" /> 32 Channels</span><i>|</i><span><HhIcon name="radar" /> HawkListen™ Monitoring</span><i>|</i><span><HhIcon name="signal" /> HawkRank™ SEO Tracking</span><i>|</i><span><HhIcon name="upload" /> HawkReach™ Content Engine</span><i>|</i><span><HhIcon name="sparkles" /> AI Recommendations</span><i>|</i><span><HhIcon name="barChart" /> Full Revenue Attribution</span>
+      <span><HhIcon name="library" /> 33 Channels</span><i>|</i><span><HhIcon name="radar" /> HawkListen™ Monitoring</span><i>|</i><span><HhIcon name="signal" /> HawkRank™ SEO Tracking</span><i>|</i><span><HhIcon name="upload" /> HawkReach™ Content Engine</span><i>|</i><span><HhIcon name="sparkles" /> AI Recommendations</span><i>|</i><span><HhIcon name="barChart" /> Full Revenue Attribution</span>
     </div>
   </div>
 </template>
@@ -149,13 +149,14 @@ const INFO = {
   BBB: { url: 'https://www.bbb.org' }, Trustpilot: { url: 'https://business.trustpilot.com' }, Medium: { url: 'https://medium.com' }, BiggerPockets: { url: 'https://www.biggerpockets.com' }, 'Facebook Groups': { url: 'https://www.facebook.com/groups/feed' },
   Discord: { code: 'DISCORD', url: 'https://discord.com/app' }, Telegram: { code: 'TELEGRAM', url: 'https://web.telegram.org' }, Meetup: { url: 'https://www.meetup.com' }, Eventbrite: { url: 'https://www.eventbrite.com' },
   WhatsApp: { code: 'WHATSAPP', desk: 'whatsapp', url: 'https://web.whatsapp.com' }, Messenger: { desk: 'messenger', url: 'https://www.messenger.com' }, Substack: { url: 'https://substack.com' },
-  Email: { code: 'EML', also: ['EMAIL'], desk: 'email', own: true }, SMS: { code: 'SMS', also: ['TEXT', 'SMS_CAMPAIGN'], desk: 'sms', desks: ['sms', 'smrtphone'], own: true }, 'Website Chat': { code: 'WEB', also: ['INBOUND_WEB'], own: true }
+  Email: { code: 'EML', also: ['EMAIL'], desk: 'email', own: true }, SMS: { code: 'SMS', also: ['TEXT', 'SMS_CAMPAIGN'], desk: 'sms', desks: ['sms', 'smrtphone'], own: true }, 'Website Chat': { code: 'WEB', also: ['INBOUND_WEB'], own: true },
+  KindPorch: { code: 'KINDPORCH', url: 'https://mykindporch.com/admin/' }
 };
 const P = (name, abbr) => ({ name, abbr });
-const BRAND = { Facebook: '#1877f2', Instagram: 'linear-gradient(45deg, #feda75, #fa7e1e 25%, #d62976 50%, #962fbf 75%, #4f5bd5)', YouTube: '#ff0000', TikTok: '#111111', LinkedIn: '#0a66c2', X: '#000000', Snapchat: '#fffc00', Pinterest: '#e60023', Reddit: '#ff4500', Nextdoor: '#00b246', Quora: '#b92b27', Threads: '#101010', Google: '#ffffff', 'Google Business': '#1a73e8', Bing: '#008373', 'Apple Maps': '#ffffff', Yelp: '#d32323', BBB: '#ffffff', Trustpilot: '#00b67a', Medium: '#000000', BiggerPockets: '#ffffff', 'Facebook Groups': '#1877f2', Discord: '#5865f2', Telegram: '#229ed9', Meetup: '#ed1c40', Eventbrite: '#f05537', WhatsApp: '#25d366', Messenger: '#0084ff', Substack: '#ff6719', Email: '#c9a227', SMS: '#2a6fc9', 'Website Chat': '#3b82f6' };
+const BRAND = { Facebook: '#1877f2', Instagram: 'linear-gradient(45deg, #feda75, #fa7e1e 25%, #d62976 50%, #962fbf 75%, #4f5bd5)', YouTube: '#ff0000', TikTok: '#111111', LinkedIn: '#0a66c2', X: '#000000', Snapchat: '#fffc00', Pinterest: '#e60023', Reddit: '#ff4500', Nextdoor: '#00b246', Quora: '#b92b27', Threads: '#101010', Google: '#ffffff', 'Google Business': '#1a73e8', Bing: '#008373', 'Apple Maps': '#ffffff', Yelp: '#d32323', BBB: '#ffffff', Trustpilot: '#00b67a', Medium: '#000000', BiggerPockets: '#ffffff', 'Facebook Groups': '#1877f2', Discord: '#5865f2', Telegram: '#229ed9', Meetup: '#ed1c40', Eventbrite: '#f05537', WhatsApp: '#25d366', Messenger: '#0084ff', Substack: '#ff6719', Email: '#c9a227', SMS: '#2a6fc9', 'Website Chat': '#3b82f6', KindPorch: '#ffffff' };
 // Official brand marks, stored in public/icons/platforms. Email, SMS and Website Chat are our own channels and keep plain icons.
-const LOGO = { 'Facebook': 'facebook.svg', 'Instagram': 'instagram.svg', 'YouTube': 'youtube.svg', 'TikTok': 'tiktok.svg', 'LinkedIn': 'linkedin.svg', 'X': 'x.svg', 'Snapchat': 'snapchat.svg', 'Pinterest': 'pinterest.svg', 'Reddit': 'reddit.svg', 'Nextdoor': 'nextdoor.png', 'Quora': 'quora.svg', 'Threads': 'threads.svg', 'Google': 'google.svg', 'Google Business': 'google-business.svg', 'Bing': 'bing.svg', 'Apple Maps': 'apple-maps.svg', 'Yelp': 'yelp.svg', 'BBB': 'bbb.svg', 'Trustpilot': 'trustpilot.svg', 'Medium': 'medium.svg', 'BiggerPockets': 'biggerpockets.png', 'Facebook Groups': 'facebook.svg', 'Discord': 'discord.svg', 'Telegram': 'telegram.svg', 'Meetup': 'meetup.svg', 'Eventbrite': 'eventbrite.svg', 'WhatsApp': 'whatsapp.svg', 'Messenger': 'messenger.svg', 'Substack': 'substack.svg' };
-const FULL_LOGO = ['Apple Maps', 'Nextdoor'];
+const LOGO = { 'Facebook': 'facebook.svg', 'Instagram': 'instagram.svg', 'YouTube': 'youtube.svg', 'TikTok': 'tiktok.svg', 'LinkedIn': 'linkedin.svg', 'X': 'x.svg', 'Snapchat': 'snapchat.svg', 'Pinterest': 'pinterest.svg', 'Reddit': 'reddit.svg', 'Nextdoor': 'nextdoor.png', 'Quora': 'quora.svg', 'Threads': 'threads.svg', 'Google': 'google.svg', 'Google Business': 'google-business.svg', 'Bing': 'bing.svg', 'Apple Maps': 'apple-maps.svg', 'Yelp': 'yelp.svg', 'BBB': 'bbb.svg', 'Trustpilot': 'trustpilot.svg', 'Medium': 'medium.svg', 'BiggerPockets': 'biggerpockets.png', 'Facebook Groups': 'facebook.svg', 'Discord': 'discord.svg', 'Telegram': 'telegram.svg', 'Meetup': 'meetup.svg', 'Eventbrite': 'eventbrite.svg', 'WhatsApp': 'whatsapp.svg', 'Messenger': 'messenger.svg', 'Substack': 'substack.svg', 'KindPorch': 'kindporch.png' };
+const FULL_LOGO = ['Apple Maps', 'Nextdoor', 'KindPorch'];
 export default {
   name: 'DigitalIntelligenceView',
   components: { PlatformDetails },
@@ -166,7 +167,7 @@ export default {
       loaded: false, leads: [], metrics: [], section: 'Overview', active: null, desk: [], links: {}, adQuery: 'we buy houses Jacksonville', aiQuery: 'Which companies buy houses for cash in Jacksonville, Florida?',
       aiSearch: [{ name: 'ChatGPT', url: 'https://chatgpt.com/?q=' }, { name: 'Perplexity', url: 'https://www.perplexity.ai/search?q=' }, { name: 'Google', url: 'https://www.google.com/search?q=' }, { name: 'Bing', url: 'https://www.bing.com/search?q=' }], sourceFilter: '',
       navTiles: [
-        { name: 'Overview', icon: 'home', at: 'top' }, { name: 'Platform Center', icon: 'library', sub: '(32 Channels)', at: 'platforms' }, { name: 'HawkListen™', icon: 'radar', sub: '(Social Listening)', at: 'listen' },
+        { name: 'Overview', icon: 'home', at: 'top' }, { name: 'Platform Center', icon: 'library', sub: '(33 Channels)', at: 'platforms' }, { name: 'HawkListen™', icon: 'radar', sub: '(Social Listening)', at: 'listen' },
         { name: 'HawkRank™', icon: 'signal', sub: '(SEO & Search)', at: 'rank' }, { name: 'HawkReach™', icon: 'play', sub: '(Content Engine)', at: 'reach' }, { name: 'Campaign Center', icon: 'megaphone', sub: '(Build & Automate)', to: '/marketing' },
         { name: 'Competitor Intel', icon: 'scan', sub: '(Market Watch)', at: 'competitor' }, { name: 'Reputation', icon: 'star', sub: '(Reviews & Listings)', at: 'reputation' }, { name: 'AI Search', icon: 'sparkles', sub: '(ChatGPT & More)', at: 'aisearch' }, { name: 'Revenue', icon: 'dollar', sub: '(Attribution & ROI)', at: 'revenue' }
       ],
@@ -174,7 +175,7 @@ export default {
         { name: 'Social Media & Exposure', icon: 'megaphone', open: true, items: [P('Facebook', 'f'), P('Instagram', 'IG'), P('YouTube', 'play'), P('TikTok', 'music'), P('LinkedIn', 'in'), P('X', 'X'), P('Snapchat', 'ghost'), P('Pinterest', 'P'), P('Reddit', 'r'), P('Nextdoor', 'home'), P('Quora', 'Q'), P('Threads', '@')] },
         { name: 'Search, SEO & Reputation', icon: 'search', open: true, items: [P('Google', 'G'), P('Google Business', 'GB'), P('Bing', 'b'), P('Apple Maps', 'mapPin'), P('Yelp', 'y'), P('BBB', 'B'), P('Trustpilot', 'star'), P('Medium', 'M')] },
         { name: 'Investor Networks & Communities', icon: 'handshake', open: true, items: [P('BiggerPockets', 'BP'), P('Facebook Groups', 'FG'), P('Discord', 'D'), P('Telegram', 'T'), P('Meetup', 'm'), P('Eventbrite', 'e')] },
-        { name: 'Communication & Growth', icon: 'message', open: true, items: [P('WhatsApp', 'W'), P('Messenger', 'M'), P('Substack', 'S'), P('Email', 'mail'), P('SMS', 'message'), P('Website Chat', 'message')] }
+        { name: 'Communication & Growth', icon: 'message', open: true, items: [P('WhatsApp', 'W'), P('Messenger', 'M'), P('Substack', 'S'), P('Email', 'mail'), P('SMS', 'message'), P('Website Chat', 'message'), P('KindPorch', 'home')] }
       ],
       aiChecks: ['Analyzes inquiries across connected platforms', 'Scores lead intent & motivation', 'Matches to property & county data (CrownKey)', 'Recommends next best action', 'Creates follow-up tasks & responses'],
       reachChecks: ['Create Once, Publish Everywhere', 'Auto-format for each platform', 'Schedule & automate posting', 'Track engagement & lead conversion', 'Identify top-performing content']
@@ -228,13 +229,16 @@ export default {
     closePlatform() { this.active = null; this.opener?.focus?.({ preventScroll: true }); },
     openByName(n) { for (const g of this.platformGroups) { const p = g.items.find(i => i.name === n); if (p) return this.openPlatform(p, g); } },
     deskRows(p) { const i = INFO[p.name] || {}; return this.desk.filter(d => (i.desks || [i.desk]).includes(d.platform_id)); },
-    isLive(p) { return p.name !== 'Website Chat' && this.deskRows(p).some(d => d.connection && d.connection.status === 'CONNECTED'); },
+    isLive(p) { if (p.name === 'KindPorch') return this.leadsFor(p).length > 0; return p.name !== 'Website Chat' && this.deskRows(p).some(d => d.connection && d.connection.status === 'CONNECTED'); },
     leadsFor(p) {
       const i = INFO[p.name] || {}, codes = [i.code, ...(i.also || [])].filter(Boolean);
-      return this.sellers.filter(l => (l.sourceDetail ? l.sourceDetail === p.name || (codes.includes(l.lead_source) && !INFO[l.sourceDetail]) : codes.includes(l.lead_source)));
+      // A KindPorch lead keeps where it first came from (postcard, Facebook...) as its detail, but is counted only under KindPorch.
+      if (p.name === 'KindPorch') return this.sellers.filter(l => l.lead_source === 'KINDPORCH');
+      return this.sellers.filter(l => l.lead_source !== 'KINDPORCH' && (l.sourceDetail ? l.sourceDetail === p.name || (codes.includes(l.lead_source) && !INFO[l.sourceDetail]) : codes.includes(l.lead_source)));
     },
     countFor(p) { const n = this.leadsFor(p).length; return n > 99 ? '99+' : n; },
     noteFor(p) {
+      if (p.name === 'KindPorch') return 'Homeowners who agreed on the KindPorch website to be contacted arrive here by themselves.';
       if (p.name === 'Email') return 'Emails reach HushHawk through Podio and show under Communications.';
       if (p.name === 'SMS') return 'Calls and texts are handled by smrtPhone. Their history shows under Communications.';
       if (p.name === 'Website Chat') return 'Leads from our website are counted here. There is no live chat box on the website yet.';

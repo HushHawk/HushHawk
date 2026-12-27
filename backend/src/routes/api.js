@@ -28,6 +28,7 @@ import { DeliveryService, podioDelivers, podioEmails, podioTexts } from '../serv
 import { propertyFor, personContact, channelThread, sameRecipient, senders, detailsFor } from '../services/personConversation.js';
 import { screenJunk } from '../services/junkScreen.js';
 import { runCommFollowUps } from '../services/commFollowUp.js';
+import { KindPorchService } from '../services/kindporchService.js';
 import { MetaService, META_PLATFORMS } from '../services/metaService.js';
 import { LeadClassifierService } from '../services/leadClassifierService.js';
 import { CountyRollService } from '../services/countyRollService.js';
@@ -1586,6 +1587,7 @@ apiRouter.get('/seller-leads', async (req, res) => {
                 source: sourceName,
                 lead_source: l.first_source_code,
                 sourceDetail: l.source_detail || '',
+                kindporch: meta.kindporch ? { id: meta.kindporch.id, considering: meta.kindporch.considering, cameFrom: meta.kindporch.cameFrom, agreedTo: meta.kindporch.agreedTo } : null,
                 leadSourceBadge: sourceName,
                 status: SELLER_STATUS[l.status] || l.status,
                 date: l.created_at ? new Date(l.created_at).toISOString().split('T')[0] : '',
@@ -1955,6 +1957,19 @@ apiRouter.post('/webhooks/smrtphone', async (req, res) => {
     } catch (err) {
         console.error('[smrtPhone Webhook Error]', err.message);
         res.status(err.status || 500).json({ error: err.message });
+    }
+});
+
+// Leads from the KindPorch website
+apiRouter.post('/webhooks/kindporch', async (req, res) => {
+    const check = KindPorchService.verify(req.get('x-kindporch-secret'));
+    if (!check.ok) return res.status(check.status).json({ error: check.error });
+    try {
+        const result = await KindPorchService.receiveLead(req.body);
+        res.status(result.created ? 201 : 200).json(result);
+    } catch (err) {
+        if (!err.status) console.error('[KindPorch Webhook Error]', err.message);
+        res.status(err.status || 500).json({ error: err.status ? err.message : 'The lead could not be saved.' });
     }
 });
 
