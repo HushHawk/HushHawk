@@ -2624,3 +2624,30 @@ test('Dec 24 notes: a canceled meeting stays in history as Canceled, leaves the 
         const i = db.data.crm.calendar_events.findIndex(e => e.id === id); if (i >= 0) db.data.crm.calendar_events.splice(i, 1);
     }
 });
+
+test('KindPorch leads: own secret, own source, one lead per request, team edits kept', async () => {
+    const secret = 'kp-' + crypto.randomUUID(), id = 'kp-' + crypto.randomUUID();
+    const send = (body, key = secret) => json('POST', '/webhooks/kindporch', body, { authorization: '', ...(key ? { 'x-kindporch-secret': key } : {}) }).then(asJson);
+    const lead = { id, brand: 'KindPorch', name: 'Kind Person', phone: '+19045550123', email: '', address: '12 MAIN ST, JACKSONVILLE, FL 32202', considering: 'Keeping my home', score: 65, source: 'Facebook', agreed_to: ['call'], consent: 'contact-v3', notes: 'Call after 5' };
+    delete process.env.KINDPORCH_WEBHOOK_SECRET;
+    assert.equal((await send(lead)).status, 503);
+    process.env.KINDPORCH_WEBHOOK_SECRET = secret;
+    assert.equal((await send(lead, null)).status, 401);
+    assert.equal((await send(lead, process.env.WEBHOOK_SECRET)).status, 401);
+    assert.equal((await send({ ...lead, brand: 'Other' })).status, 400);
+    assert.equal((await send({ ...lead, name: '', phone: '' })).status, 400);
+    const both = await Promise.all([send(lead), send(lead)]);
+    assert.deepEqual(both.map(r => r.status).sort(), [200, 201]);
+    assert.equal(both[0].body.leadId, both[1].body.leadId);
+    const leadId = both[0].body.leadId;
+    const find = async () => (await asJson(await json('GET', '/seller-leads'))).body.leads.filter(l => l.kindporch?.id === id);
+    let rows = await find();
+    assert.equal(rows.length, 1);
+    assert.deepEqual([rows[0].source, rows[0].lead_source, rows[0].address, rows[0].city, rows[0].zip, rows[0].leadKind, rows[0].score, rows[0].notes], ['KindPorch', 'KINDPORCH', '12 MAIN ST', 'JACKSONVILLE', '32202', rows[0].leadKind, 65, 'Call after 5']);
+    // KindPorch may correct what it sent, but never what the team changed here.
+    await pool.query(`UPDATE core.people SET full_name = 'Team Name' WHERE person_id = (SELECT person_id FROM core.leads WHERE lead_id = $1)`, [leadId]);
+    assert.equal((await send({ ...lead, name: 'New Name', phone: '+19045550124' })).status, 200);
+    rows = await find();
+    assert.deepEqual([rows.length, rows[0].name, rows[0].phone], [1, 'Team Name', '+19045550124']);
+    delete process.env.KINDPORCH_WEBHOOK_SECRET;
+});
