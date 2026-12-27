@@ -33,6 +33,7 @@ import { MetaService, META_PLATFORMS } from '../services/metaService.js';
 import { LeadClassifierService } from '../services/leadClassifierService.js';
 import { CountyRollService } from '../services/countyRollService.js';
 import { CountyParcelService, PARCEL_SIGNALS } from '../services/countyParcelService.js';
+import { CountyIntelService } from '../services/countyIntelService.js';
 import { TaxDelinquentService } from '../services/taxDelinquentService.js';
 import { ParcelLookupService } from '../services/parcelLookupService.js';
 import { BackupService } from '../services/backupService.js';
@@ -4801,6 +4802,43 @@ apiRouter.post('/county-data/scan', async (req, res) => {
     } finally {
         countyScanRunning = false;
     }
+});
+
+// --- County Data board (County Intelligence layout): signals, sales, Hawk Radar, watch, review and follow-ups ---
+const intelFail = (res, err) => res.status(err.status || 500).json({ error: err.message });
+apiRouter.get('/county/board', async (req, res) => {
+    try { res.json(await CountyIntelService.board({ county: req.query.county, reader: actorName(req) })); } catch (err) { intelFail(res, err); }
+});
+apiRouter.get('/county/categories', (req, res) => res.json(CountyIntelService.categories()));
+apiRouter.get('/county/signals', async (req, res) => {
+    try { res.json({ signals: await CountyIntelService.signals({ county: req.query.county, category: req.query.category, limit: req.query.limit }) }); } catch (err) { intelFail(res, err); }
+});
+apiRouter.get('/county/sources', async (req, res) => {
+    try { res.json({ sources: await CountyIntelService.sources(req.query.county) }); } catch (err) { intelFail(res, err); }
+});
+apiRouter.get('/county/alerts', async (req, res) => {
+    try { const alerts = await CountyIntelService.alerts(actorName(req), req.query.county); res.json({ unread: alerts.filter(a => !a.read).length, alerts }); } catch (err) { intelFail(res, err); }
+});
+apiRouter.post('/county/alerts/read', async (req, res) => {
+    try { res.json(await CountyIntelService.markRead(actorName(req), req.body || {})); } catch (err) { intelFail(res, err); }
+});
+apiRouter.get('/county/properties/:id', async (req, res) => {
+    try { res.json(await CountyIntelService.file(req.params.id, actorName(req))); } catch (err) { intelFail(res, err); }
+});
+apiRouter.put('/county/properties/:id/watch', async (req, res) => {
+    try { res.json(await CountyIntelService.setWatch(req.params.id, actorName(req), req.body?.watch !== false)); } catch (err) { intelFail(res, err); }
+});
+apiRouter.put('/county/properties/:id/review', async (req, res) => {
+    try { res.json(await CountyIntelService.setReviewed(req.params.id, actorName(req), req.body?.reviewed !== false)); } catch (err) { intelFail(res, err); }
+});
+apiRouter.post('/county/properties/:id/follow-up', async (req, res) => {
+    try { res.status(201).json(await CountyIntelService.followUp(req.params.id, actorName(req), req.body || {})); } catch (err) { intelFail(res, err); }
+});
+apiRouter.post('/county/auctions', async (req, res) => {
+    try { res.status(201).json(await CountyIntelService.addSale(actorName(req), req.body || {})); } catch (err) { intelFail(res, err); }
+});
+apiRouter.patch('/county/auctions/:id', async (req, res) => {
+    try { res.json(await CountyIntelService.changeSale(req.params.id, actorName(req), req.body || {})); } catch (err) { intelFail(res, err); }
 });
 
 // --- County Lead Finder (Phase 2): every parcel of a county from the state roll, scored ---

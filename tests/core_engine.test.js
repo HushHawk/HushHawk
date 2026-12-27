@@ -1548,6 +1548,70 @@ test('county data: priority counties are chosen by the team, and the registry ca
     assert.equal((await json('PUT', '/county-data/focus', {})).status, 400);
 });
 
+test('county board (Dec 27 kit): signals fill the 12 categories, a sale keeps both dates and one reminder, a cancel closes it, and Hawk Radar reads are per person', async () => {
+    const { rows: [county] } = await pool.query("SELECT county_id FROM ref.counties WHERE county_code = 'DUV'");
+    const run = Date.now() % 1000000;
+    const { rows: [p] } = await pool.query(`INSERT INTO core.properties (county_id, parcel_raw, parcel_match, address_line1, city, state_code) VALUES ($1, $2, $2, '606 Board Test Dr', 'Jacksonville', 'FL') RETURNING property_id`, [county.county_id, `CB${run}`]);
+    await pool.query("INSERT INTO core.pillar_events (property_id, pillar_code, event_number, verification_status, event_status) VALUES ($1, 'FC', 1, 'NEEDS_REVIEW', 'OPEN'), ($1, 'ABS', 1, 'CONFIRMED', 'OPEN')", [p.property_id]);
+    const board = await asJson(await json('GET', '/county/board?county=DUV'));
+    assert.equal(board.status, 200, JSON.stringify(board.body));
+    assert.equal(board.body.categories.length, 12);
+    const row = board.body.pipeline.find(x => x.propertyId === p.property_id);
+    assert.ok(row, 'the property is in the signal pipeline');
+    assert.deepEqual(row.categories.sort(), [0, 10]);
+    assert.ok(row.unread >= 2);
+    assert.equal(board.body.categories[0].properties >= 1, true);
+    assert.equal(board.body.categories[1].connected, board.body.categories[1].properties > 0, 'a category with no source and no signal says so');
+    assert.ok(board.body.sources.some(s => s.key === 'foreclose' && s.url.startsWith('https://')));
+
+    // Opening the property reads its alerts for this person; the review stays open until Mark reviewed.
+    const file = await asJson(await json('GET', `/county/properties/${p.property_id}`));
+    assert.equal(file.status, 200);
+    assert.equal(file.body.events.length, 2);
+    assert.equal(file.body.reviewedAt, null);
+    const afterOpen = await asJson(await json('GET', '/county/alerts?county=DUV'));
+    assert.ok(afterOpen.body.alerts.filter(a => a.propertyId === p.property_id).every(a => a.read));
+
+    // A sale: recorded once, a new date keeps both and moves the one reminder, a cancel closes the sale and the reminder.
+    const sale = await asJson(await json('POST', '/county/auctions', { propertyId: p.property_id, type: 'Foreclosure', date: '2031-01-08' }));
+    assert.equal(sale.status, 201, JSON.stringify(sale.body));
+    assert.equal((await json('POST', '/county/auctions', { propertyId: p.property_id, type: 'Foreclosure', date: '2031-01-09' })).status, 409);
+    assert.equal((await json('POST', '/county/auctions', { propertyId: p.property_id, type: 'Foreclosure', date: 'soon' })).status, 400);
+    assert.equal((await json('PATCH', `/county/auctions/${sale.body.saleId}`, { action: 'reschedule' })).status, 400);
+    assert.equal((await json('PATCH', `/county/auctions/${sale.body.saleId}`, { action: 'reschedule', date: '2030-12-29' })).status, 200);
+    const dateAlert = (await asJson(await json('GET', '/county/alerts?county=DUV'))).body.alerts.find(a => a.propertyId === p.property_id && a.kind === 'Date changed');
+    assert.ok(dateAlert && !dateAlert.read && dateAlert.title === '2031-01-08 → 2030-12-29');
+    const moved = await asJson(await json('GET', `/county/properties/${p.property_id}`));
+    const s = moved.body.sales[0];
+    assert.equal(s.status, 'RESCHEDULED');
+    assert.equal(s.sale_date, '2030-12-29');
+    assert.equal(s.previous_sale_date, '2031-01-08');
+    assert.deepEqual(s.changes.map(c => c.kind), ['SCHEDULED', 'RESCHEDULED']);
+    const { rows: reminders } = await pool.query("SELECT status, to_char(due_date, 'YYYY-MM-DD') AS due FROM core.tasks WHERE linked_entity_id = $1 AND title LIKE 'Foreclosure sale%'", [p.property_id]);
+    assert.equal(reminders.length, 1, 'one reminder per sale');
+    assert.equal(reminders[0].due, '2030-12-29');
+    assert.equal((await json('PATCH', `/county/auctions/${sale.body.saleId}`, { action: 'cancel' })).status, 200);
+    assert.equal((await json('PATCH', `/county/auctions/${sale.body.saleId}`, { action: 'cancel' })).status, 409);
+    const { rows: [closed] } = await pool.query("SELECT status FROM core.tasks WHERE linked_entity_id = $1 AND title LIKE 'Foreclosure sale%'", [p.property_id]);
+    assert.equal(closed.status, 'CANCELLED');
+    const later = await asJson(await json('GET', '/county/board?county=DUV'));
+    assert.ok(!later.body.sales.some(x => x.property_id === p.property_id && ['SCHEDULED', 'RESCHEDULED'].includes(x.status)), 'a canceled sale leaves the upcoming lists');
+
+    // Follow-up, watch and review.
+    assert.equal((await json('POST', `/county/properties/${p.property_id}/follow-up`, { task: '', due: '' })).status, 400);
+    const task = await asJson(await json('POST', `/county/properties/${p.property_id}/follow-up`, { task: 'Verify the canceled sale with the clerk', due: '2030-12-20', team: 'Research' }));
+    assert.equal(task.status, 201);
+    assert.equal(task.body.owner_id, 'Research');
+    const watched = await asJson(await json('PUT', `/county/properties/${p.property_id}/watch`, { watch: true }));
+    assert.equal(watched.body.watching, true);
+    assert.equal((await asJson(await json('PUT', `/county/properties/${p.property_id}/watch`, { watch: false }))).body.watching, false);
+    assert.equal((await json('PUT', `/county/properties/${p.property_id}/review`, { reviewed: true })).status, 200);
+    const reviewed = (await asJson(await json('GET', '/county/board?county=DUV'))).body.pipeline.find(x => x.propertyId === p.property_id);
+    assert.equal(reviewed.reviewed, true);
+    assert.equal(reviewed.unread, 0);
+    assert.equal((await json('GET', '/county/properties/not-an-id')).status, 400);
+});
+
 test('calendar links: iCal feeds are read with time zones, repeats and exclusions; unsafe links are refused', async () => {
     const { parseIcs, normalizeUrl, sourceOf } = await import('../backend/src/services/calendarLinkService.js');
     const ics = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Open house\\, Soutel\r\nDTSTART;TZID=America/New_York:20261218T100000\r\nDTEND;TZID=America/New_York:20261218T113000\r\nEND:VEVENT\r\n'
