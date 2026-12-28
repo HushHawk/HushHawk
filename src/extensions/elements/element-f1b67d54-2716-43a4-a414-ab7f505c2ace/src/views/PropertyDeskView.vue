@@ -325,7 +325,7 @@
                 <p v-else>{{ rent.data.note || 'No nearby rentals are on file.' }}</p>
               </template>
             </div>
-            <p>{{ ['Median sold price per square foot × subject living area. The range uses the middle half of the sales.', 'Current asking prices show competition. They do not enter the closed-sale estimate.', 'Monthly asking rents exclude concessions. Verify signed rents, lease terms and utility costs.'][dlg.k] }}</p>
+            <p>{{ ['Median sold price per square foot × subject living area. The range uses the lowest and highest price per square foot.', 'Current asking prices show competition. They do not enter the closed-sale estimate.', 'Monthly asking rents exclude concessions. Verify signed rents, lease terms and utility costs.'][dlg.k] }}</p>
             <div class="fd-end"><small>{{ compSourceLine }} · Minimum 3 per group</small><button type="button" class="pd-gold-btn" @click="openReport">Property report →</button></div>
           </template>
 
@@ -1105,7 +1105,8 @@ export default {
 .pl-meta, .pl-rowd { justify-content: space-between; }
 .pl-meta { margin-top: 1.2vh; padding-top: 1.1vh; border-top: 1px solid #2a4359; gap: 4px; }
 .v-library strong { font-size: clamp(16px, 1.25vw, 22px); color: var(--amber); white-space: nowrap; }
-.pl-meta span { font-size: clamp(12px, .94vw, 16px); color: #d0dfec; }
+.pl-meta span { font-size: clamp(12px, .94vw, 16px); color: #d0dfec; min-width: 0; }
+.pl-meta strong { flex: none; }
 .pl-tag { font-size: 12px; font-weight: 650; border-radius: 5px; padding: 5px 9px; font-style: normal; background: #172c42; color: #e1ecff; white-space: nowrap; }
 .st0 { background: #073d35 !important; color: #93ffcf !important; }
 .st1 { background: #10345b !important; color: #abd9ff !important; }
