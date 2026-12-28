@@ -2715,3 +2715,61 @@ test('KindPorch leads: own secret, own source, one lead per request, team edits 
     assert.deepEqual([rows.length, rows[0].name, rows[0].phone], [1, 'Team Name', '+19045550124']);
     delete process.env.KINDPORCH_WEBHOOK_SECRET;
 });
+
+test('Properties page (Dec 28 layout): library rows, desk numbers and spread, due diligence, logged activity, favorites and team collections', async () => {
+    const { rows: [county] } = await pool.query("SELECT county_id FROM ref.counties WHERE county_code = 'DUV'");
+    const tag = `PD${Date.now() % 1000000}`;
+    const { rows: [p] } = await pool.query(`INSERT INTO core.properties (county_id, parcel_raw, parcel_match, address_line1, city, state_code, postal_code, assessed_value, metadata)
+        VALUES ($1, $2, $2, '3541 Desk Test Ave', 'Jacksonville', 'FL', '32209', 169000, '{"bedrooms":3,"bathrooms":2,"living_area_sqft":1352,"county_owner_of_record":"CARTER JAMES R"}') RETURNING property_id`, [county.county_id, tag]);
+    const id = p.property_id;
+    try {
+        const lib = await asJson(await json('GET', '/property-desk/library'));
+        assert.equal(lib.status, 200, JSON.stringify(lib.body));
+        const row = lib.body.properties.find(x => x.id === id);
+        assert.ok(row, 'the property is in the library');
+        assert.equal(row.status, 'Research');
+        assert.equal(row.value, 169000);
+        assert.equal(row.owner, 'CARTER JAMES R');
+        assert.equal(row.spread, null, 'no spread until repairs and ARV are known');
+        assert.equal(lib.body.diligence.length, 10);
+
+        assert.equal((await json('PATCH', `/property-desk/${id}`, { status: 'Sold' })).status, 400);
+        assert.equal((await json('PATCH', `/property-desk/${id}`, { contact_email: 'nope' })).status, 400);
+        const saved = await asJson(await json('PATCH', `/property-desk/${id}`, { status: 'Active deal', repairs: '$42,000', arv: '285000', contact_phone: '(904) 555-0101' }));
+        assert.equal(saved.status, 200, JSON.stringify(saved.body));
+        let desk = await asJson(await json('GET', `/property-desk/${id}`));
+        assert.equal(desk.body.property.status, 'Active deal');
+        assert.equal(desk.body.property.spread, 285000 - 169000 - 42000);
+        assert.equal(desk.body.property.arvSource, 'Team');
+        assert.equal(desk.body.property.phone, '(904) 555-0101');
+
+        const dd = await asJson(await json('PUT', `/property-desk/${id}/diligence`, { c7: 'Vacant per owner, Dec 27', c0: '' }));
+        assert.equal(dd.status, 200);
+        assert.deepEqual(Object.keys(dd.body.diligence), ['c7']);
+        assert.equal(dd.body.diligence.c7.value, 'Vacant per owner, Dec 27');
+
+        assert.equal((await json('POST', `/property-desk/${id}/entries`, { kind: 'Fax', message: 'x' })).status, 400);
+        assert.equal((await json('POST', `/property-desk/${id}/entries`, { kind: 'Call', message: 'x', happened_at: '2099-01-01T00:00' })).status, 400);
+        assert.equal((await json('POST', `/property-desk/${id}/entries`, { kind: 'Call', direction: 'Outgoing', person: 'James Carter', message: 'Discussed repairs' })).status, 201);
+        assert.equal((await json('POST', `/property-desk/${id}/entries`, { kind: 'Note', message: 'Roof replaced 2019' })).status, 201);
+        desk = await asJson(await json('GET', `/property-desk/${id}`));
+        assert.equal(desk.body.logs[0].msg, 'Discussed repairs');
+        assert.equal(desk.body.notes[0].msg, 'Roof replaced 2019');
+        assert.equal(desk.body.property.diligence.c7.value, 'Vacant per owner, Dec 27');
+
+        assert.equal((await asJson(await json('PUT', `/property-desk/${id}/favorite`, { star: true }))).body.star, true);
+        assert.equal((await asJson(await json('GET', '/property-desk/library'))).body.properties.find(x => x.id === id).star, true);
+        await json('PUT', `/property-desk/${id}/favorite`, { star: false });
+
+        const col = await asJson(await json('POST', '/property-desk/collections', { name: `Review ${tag}` }));
+        assert.equal(col.status, 201);
+        assert.equal((await json('POST', '/property-desk/collections', { name: `Review ${tag}` })).status, 409);
+        const added = await asJson(await json('PUT', `/property-desk/collections/${col.body.id}`, { property_id: id, add: true }));
+        assert.deepEqual(added.body.ids, [id]);
+        assert.deepEqual((await asJson(await json('PUT', `/property-desk/collections/${col.body.id}`, { property_id: id, add: false }))).body.ids, []);
+        await pool.query('DELETE FROM crm.property_collections WHERE collection_id = $1', [col.body.id]);
+        assert.equal((await json('GET', '/property-desk/not-an-id')).status, 400);
+    } finally {
+        await pool.query('DELETE FROM core.properties WHERE property_id = $1', [id]);
+    }
+});

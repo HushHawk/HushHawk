@@ -34,6 +34,7 @@ import { LeadClassifierService } from '../services/leadClassifierService.js';
 import { CountyRollService } from '../services/countyRollService.js';
 import { CountyParcelService, PARCEL_SIGNALS } from '../services/countyParcelService.js';
 import { CountyIntelService } from '../services/countyIntelService.js';
+import { PropertyDeskService } from '../services/propertyDeskService.js';
 import { TaxDelinquentService } from '../services/taxDelinquentService.js';
 import { ParcelLookupService } from '../services/parcelLookupService.js';
 import { BackupService } from '../services/backupService.js';
@@ -4821,6 +4822,41 @@ apiRouter.get('/county/alerts', async (req, res) => {
 });
 apiRouter.post('/county/alerts/read', async (req, res) => {
     try { res.json(await CountyIntelService.markRead(actorName(req), req.body || {})); } catch (err) { intelFail(res, err); }
+});
+// Properties page (Dec 28 layout): library, property desk, comparison board, favorites and team collections. Real records only.
+const deskFail = (res, err) => res.status(err.status || 500).json({ error: err.message });
+apiRouter.get('/property-desk/library', async (req, res) => {
+    try { res.json(await PropertyDeskService.library(actorName(req))); } catch (err) { deskFail(res, err); }
+});
+apiRouter.post('/property-desk/covers', async (req, res) => {
+    try { res.json(await PropertyDeskService.covers(req.body?.ids)); } catch (err) { deskFail(res, err); }
+});
+apiRouter.post('/property-desk/favorites/import', async (req, res) => {
+    try { res.json(await PropertyDeskService.importFavorites(req.body?.ids, actorName(req))); } catch (err) { deskFail(res, err); }
+});
+apiRouter.get('/property-desk/collections', async (req, res) => {
+    try { res.json({ collections: await PropertyDeskService.collections() }); } catch (err) { deskFail(res, err); }
+});
+apiRouter.post('/property-desk/collections', async (req, res) => {
+    try { res.status(201).json(await PropertyDeskService.createCollection(req.body?.name, actorName(req))); } catch (err) { deskFail(res, err); }
+});
+apiRouter.put('/property-desk/collections/:cid', async (req, res) => {
+    try { res.json(await PropertyDeskService.toggleCollection(req.params.cid, req.body?.property_id, req.body?.add !== false)); } catch (err) { deskFail(res, err); }
+});
+apiRouter.get('/property-desk/:id', async (req, res) => {
+    try { res.json(await PropertyDeskService.desk(req.params.id, actorName(req))); } catch (err) { deskFail(res, err); }
+});
+apiRouter.patch('/property-desk/:id', async (req, res) => {
+    try { res.json({ desk: await PropertyDeskService.save(req.params.id, req.body || {}, actorName(req)) }); } catch (err) { deskFail(res, err); }
+});
+apiRouter.put('/property-desk/:id/diligence', async (req, res) => {
+    try { res.json({ diligence: await PropertyDeskService.diligence(req.params.id, req.body || {}, actorName(req)) }); } catch (err) { deskFail(res, err); }
+});
+apiRouter.post('/property-desk/:id/entries', async (req, res) => {
+    try { res.status(201).json(await PropertyDeskService.addEntry(req.params.id, req.body || {}, actorName(req))); } catch (err) { deskFail(res, err); }
+});
+apiRouter.put('/property-desk/:id/favorite', async (req, res) => {
+    try { res.json(await PropertyDeskService.setFavorite(req.params.id, actorName(req), req.body?.star !== false)); } catch (err) { deskFail(res, err); }
 });
 apiRouter.get('/county/properties/:id', async (req, res) => {
     try { res.json(await CountyIntelService.file(req.params.id, actorName(req))); } catch (err) { intelFail(res, err); }
