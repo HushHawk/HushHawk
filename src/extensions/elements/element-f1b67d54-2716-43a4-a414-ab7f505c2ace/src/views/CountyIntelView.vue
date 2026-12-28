@@ -910,6 +910,15 @@ export default {
 .ci-x:hover { background: #23435e !important; }
 .ci-modal { width: 560px; max-width: 94vw; max-height: 88vh; overflow: auto; border-radius: 12px; padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; }
 .ci-modal h2 { font-size: 20px; font-weight: 800; padding-right: 30px; }
+/* Dialogs scroll as a whole; their parts never squeeze into each other. */
+.ci-modal > * { flex-shrink: 0; }
+@media (max-width: 640px) {
+  .ci-modal { padding: 14px; max-height: 92vh; }
+  .ci-modal .ci-pair { grid-template-columns: 1fr; }
+  .ci-desktitle h2 { font-size: 18px; padding-right: 0; }
+  .ci-cmp { font-size: 12px; }
+  .ci-desk footer { flex-wrap: wrap; gap: 8px; }
+}
 .ci-src { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid #22394d; }
 .ci-src > div { flex: 1; } .ci-src b { display: block; font-size: 14px; } .ci-src small { color: var(--muted); font-size: 12px; }
 .ci-finder { width: 1100px; max-width: 96vw; }
