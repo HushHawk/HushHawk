@@ -227,22 +227,22 @@
     <!-- HawkAI property intelligence -->
     <div v-if="desk != null && file" class="ci-shade center" @click.self="desk = null">
       <section class="ci-modal ci-desk" role="dialog" aria-label="Property intelligence">
-        <button type="button" class="ci-x" aria-label="Close" @click="desk = null"><HhIcon name="x" /></button>
-        <div class="ci-flex spread"><small>{{ file.property.county_name }}&nbsp; / &nbsp;Parcel {{ file.property.parcel }}&nbsp; / &nbsp;LIVE RECORDS</small><button type="button" class="ci-link" @click="desk = null">Property &amp; tasks</button></div>
-        <h2>{{ file.property.address || file.property.parcel }} · Intelligence</h2>
+        <header class="ci-desktitle"><h2>{{ file.property.address || file.property.parcel }} · Intelligence</h2><button type="button" class="ci-x" aria-label="Close" @click="desk = null"><HhIcon name="x" /></button></header>
+        <div class="ci-deskmeta"><small>{{ file.property.county_name.replace(' County', '') }}&nbsp; / &nbsp;{{ file.property.parcel }}&nbsp; / &nbsp;LIVE RECORDS</small><button type="button" class="ci-btn sm" @click="desk = null">Property &amp; tasks</button></div>
         <nav class="ci-desknav"><button v-for="(l, k) in deskTabs" :key="l" type="button" :class="{ on: desk === k }" @click="desk = k">{{ l }}</button></nav>
         <article class="ci-deskbody">
           <template v-if="desk === 0">
             <div class="ci-headline"><small>{{ nextSale(file) ? 'PRIORITY REVIEW / ' + dueText(nextSale(file).sale_date).toUpperCase() + ' TO SALE' : 'PROPERTY UPDATE' }}</small><h2>{{ briefHeadline }}</h2><p>{{ actionFor(file) }}</p></div>
-            <div class="ci-pair"><section><h3>What changed</h3><p v-for="(t, i) in trail(file).slice(0, 3)" :key="i">{{ t.text }}</p><p v-if="!trail(file).length" class="ci-muted">Nothing recorded yet.</p><button type="button" class="ci-link" @click="desk = 5">Compare records →</button></section>
-              <section><h3>What to verify</h3><p>{{ verifyText }}</p><button type="button" class="ci-link" @click="desk = 2">Trace ownership →</button></section></div>
+            <div class="ci-pair"><section><h3>What changed</h3><p v-for="(t, i) in trail(file).slice(0, 3)" :key="i">{{ t.text }}</p><p v-if="!trail(file).length" class="ci-muted">Nothing recorded yet.</p><button type="button" class="ci-btn sm" @click="desk = 5">Compare records →</button></section>
+              <section><h3>What to verify</h3><p>{{ verifyText }}</p><button type="button" class="ci-btn sm" @click="desk = 2">Trace ownership →</button></section></div>
             <div class="ci-line"><small>Pricing</small><b>{{ proceedsText }}</b><span>Scenario only · Verify payoff and other claims</span></div>
             <p class="ci-muted">HawkAI brief is built from the county roll, recorded signals and sales on file. Pick a tab to review its evidence or draft the next task.</p>
           </template>
           <template v-else-if="desk === 1">
             <h3>Attorney &amp; firm directory</h3>
-            <p class="ci-muted">Court records are not connected yet, so attorneys and firms are not listed. Case numbers on file are below; check counsel on the Clerk's site.</p>
-            <div v-for="e in file.events.filter(e => e.case_reference)" :key="e.event_id" class="ci-line"><small>{{ e.pillar_name }}</small><b>{{ e.case_reference }}</b><span>{{ e.event_date ? dayLabel(e.event_date) : '' }}</span></div>
+            <input v-model="attQ" class="ci-search" type="search" placeholder="Search firm, attorney, client or case number" aria-label="Search attorneys and cases" />
+            <div v-for="c in caseRefs" :key="c.key" class="ci-line"><small>{{ c.kind }}</small><b>{{ c.ref }}</b><span>{{ c.date ? dayLabel(c.date) : '' }}</span></div>
+            <p class="ci-muted">{{ caseRefs.length ? caseRefs.length + ' case number' + (caseRefs.length === 1 ? '' : 's') + ' on file. ' : (attQ ? 'No case on file matches “' + attQ + '”. ' : 'No case numbers on file yet. ') }}Court records are not connected yet, so attorneys and firms are not listed; check counsel on the Clerk's site.</p>
             <a v-if="file.property.county_code === 'DUV'" href="https://core.duvalclerk.com/" target="_blank" rel="noopener">Court records ↗</a>
           </template>
           <template v-else-if="desk === 2">
@@ -260,7 +260,8 @@
             <h3>{{ file.parcel && file.parcel.owner_name ? file.parcel.owner_name : 'Selected property' }} · {{ file.portfolio.length + 1 }} parcel{{ file.portfolio.length ? 's' : '' }}</h3>
             <section class="ci-port"><div class="ci-flex spread"><b>{{ file.property.address }}</b><button type="button" class="ci-link" @click="toggleWatch(file)">{{ file.watching ? '★ Watching' : '☆ Watch' }}</button></div><small>{{ money(file.parcel && file.parcel.just_value) }} county value · this property</small></section>
             <section v-for="x in file.portfolio" :key="x.parcel_id" class="ci-port"><div class="ci-flex spread"><b>{{ x.address_line1 || x.parcel_id }}</b><button v-if="x.property_id" type="button" class="ci-link" @click="inspect(x.property_id)">Open ↗</button><small v-else>Not tracked</small></div><small>{{ x.city }} · {{ money(x.just_value) }} county value{{ (x.signals || []).length ? ' · ' + x.signals.join(', ') : '' }}</small></section>
-            <p class="ci-muted">Parcels come from the county roll by exact owner name. Hawk Radar's Watched filter follows the properties you watch.</p>
+            <div class="ci-flex"><button type="button" class="ci-btn sm" :disabled="busy" @click="watchAll">Watch all parcels</button><button type="button" class="ci-btn sm" @click="desk = null; closeDrawer(); openRadar()">Open Hawk Radar</button></div>
+            <p class="ci-muted">Parcels come from the county roll by exact owner name. Only parcels HushHawk tracks can be watched. Hawk Radar's Watched filter follows the properties you watch.</p>
           </template>
           <template v-else-if="desk === 4">
             <h3>Seller proceeds calculator</h3>
@@ -270,26 +271,41 @@
             <p class="ci-muted">Exclude charges already in the payoff. County value is the appraiser's just value, not a market price. Estimates are not saved.</p>
           </template>
           <template v-else-if="desk === 5">
-            <h3>Record comparison</h3>
-            <template v-if="file.sales_history.length >= 2 || saleChanges.length">
-              <table class="ci-cmp"><tbody><tr><th>Field</th><th>Earlier</th><th>Later</th></tr>
-                <template v-if="saleChanges.length"><tr v-for="c in saleChanges" :key="c.change_id"><td>Sale date</td><td>{{ dayLabel(c.previous_date) }}</td><td class="diff">{{ c.new_date ? dayLabel(c.new_date) : 'Canceled' }}</td></tr></template>
-                <template v-if="file.sales_history.length >= 2"><tr><td>Recorded sale</td><td>{{ dayLabel(file.sales_history[1].sale_date) }}</td><td class="diff">{{ dayLabel(file.sales_history[0].sale_date) }}</td></tr><tr><td>Price</td><td>{{ money(file.sales_history[1].price) }}</td><td :class="file.sales_history[0].price === file.sales_history[1].price ? 'same' : 'diff'">{{ money(file.sales_history[0].price) }}</td></tr><tr><td>Book / page</td><td>{{ file.sales_history[1].book }}/{{ file.sales_history[1].page }}</td><td class="diff">{{ file.sales_history[0].book }}/{{ file.sales_history[0].page }}</td></tr></template>
-              </tbody></table>
-              <p class="ci-muted">Gold highlights changes. Green shows matching fields. Verify the originals before acting.</p>
+            <div class="ci-bar"><button v-for="v in ['Deeds', 'Sale notices']" :key="v" type="button" :class="{ on: cmpView === v }" @click="cmpView = v">{{ v }}</button></div>
+            <template v-if="cmpView === 'Deeds'">
+              <template v-if="file.sales_history.length >= 2">
+                <h3>Same parcel, {{ file.sales_history[0].price === file.sales_history[1].price ? 'same price' : 'new sale' }}</h3>
+                <table class="ci-cmp"><tbody><tr><th>Field</th><th>Earlier</th><th>Later</th></tr>
+                  <tr><td>Recorded</td><td>{{ fullDay(file.sales_history[1].sale_date) }}</td><td class="diff">{{ fullDay(file.sales_history[0].sale_date) }}</td></tr>
+                  <tr><td>Price</td><td>{{ money(file.sales_history[1].price) }}</td><td :class="file.sales_history[0].price === file.sales_history[1].price ? 'same' : 'diff'">{{ money(file.sales_history[0].price) }}</td></tr>
+                  <tr><td>Book / page</td><td>{{ file.sales_history[1].book }}/{{ file.sales_history[1].page }}</td><td class="diff">{{ file.sales_history[0].book }}/{{ file.sales_history[0].page }}</td></tr>
+                  <tr><td>Parcel</td><td>{{ file.parcel.parcel_id }}</td><td class="same">{{ file.parcel.parcel_id }}</td></tr>
+                </tbody></table>
+                <p class="ci-muted">Gold highlights changes. Green shows matching fields. From the county roll's recorded sales; verify the originals before acting.</p>
+              </template>
+              <p v-else class="ci-muted">Two recorded deeds are needed to compare. This parcel has {{ file.sales_history.length }} recorded sale{{ file.sales_history.length === 1 ? '' : 's' }} on the county roll.</p>
             </template>
-            <p v-else class="ci-muted">Two versions of the same record are needed. This property has {{ file.sales_history.length }} recorded sale{{ file.sales_history.length === 1 ? '' : 's' }} and no sale date changes on file.</p>
+            <template v-else>
+              <template v-if="saleChanges.length">
+                <h3>Same sale, {{ saleChanges[saleChanges.length - 1].new_date ? 'new date' : 'canceled' }}</h3>
+                <table class="ci-cmp"><tbody><tr><th>Field</th><th>Earlier</th><th>Later</th></tr>
+                  <tr v-for="c in saleChanges" :key="c.change_id"><td>Sale date</td><td>{{ fullDay(c.previous_date) }}</td><td class="diff">{{ c.new_date ? fullDay(c.new_date) : 'Canceled' }}</td></tr>
+                </tbody></table>
+                <p class="ci-muted">Gold highlights changes. Verify the notice on the official auction calendar before acting.</p>
+              </template>
+              <p v-else class="ci-muted">No sale date changes on file for this property.</p>
+            </template>
             <a v-if="file.property.county_code === 'DUV'" href="https://www.duvalclerk.gov/how-do-i/search-for/official-records" target="_blank" rel="noopener">Recorded instruments ↗</a>
           </template>
           <template v-else>
-            <h3>Case file</h3>
-            <div v-for="e in file.events" :key="e.event_id" class="ci-line"><small>{{ e.event_date ? dayLabel(e.event_date) : dayLabel(e.created_at) }}</small><b>{{ e.pillar_name }}{{ e.case_reference ? ' · ' + e.case_reference : '' }}</b><span>{{ e.verification_status === 'CONFIRMED' ? 'Confirmed' : 'Verify source' }}</span></div>
-            <div v-for="s in file.sales" :key="s.sale_id" class="ci-line"><small>{{ dayLabel(s.sale_date) }}</small><b>{{ s.type }} sale{{ s.case_number ? ' · ' + s.case_number : '' }}</b><span>{{ saleStatus(s.status) }}</span></div>
-            <p v-if="!file.events.length && !file.sales.length" class="ci-muted">No case events on file.</p>
+            <h3>{{ file.property.county_name.replace(' County', '') }} · {{ caseRefs[0] ? caseRefs[0].ref : 'Parcel ' + file.property.parcel }}</h3>
+            <div class="ci-bar"><button v-for="v in caseViews" :key="v" type="button" :class="{ on: caseView === v }" @click="caseView = v">{{ v }}</button></div>
+            <div v-for="r in caseRows" :key="r.key" class="ci-line"><small>{{ dayLabel(r.date) }}</small><b>{{ r.title }}</b><span>{{ r.note }}</span></div>
+            <p v-if="!caseRows.length" class="ci-muted">{{ caseView === 'Case & counsel' ? 'No court case on file. Court records are not connected yet.' : caseView === 'Deed & trust' ? 'No recorded deed on the county roll for this parcel.' : caseView === 'Money' ? 'No amounts on file yet.' : 'No case events on file.' }}</p>
             <p v-if="file.property.county_code === 'DUV'"><a href="https://core.duvalclerk.com/" target="_blank" rel="noopener">Court records ↗</a>&nbsp; <a href="https://www.duvalclerk.gov/how-do-i/search-for/official-records" target="_blank" rel="noopener">Recorded instruments ↗</a></p>
           </template>
         </article>
-        <footer class="ci-flex spread"><small>{{ file.watching ? '★ Watching' : 'Not watching' }} · {{ file.assignedTeam || 'Unassigned' }}</small><button type="button" class="ci-btn gold" @click="draftFollow">{{ file.tasks.length ? 'Review follow-up' : 'Draft follow-up' }}</button></footer>
+        <footer class="ci-flex spread"><small>{{ file.watching ? '★ Watching' : 'Not watching' }} · {{ file.assignedTeam || 'Unassigned' }}</small><button type="button" class="ci-btn gold" @click="draftFollow">Draft follow-up</button></footer>
       </section>
     </div>
 
@@ -400,7 +416,7 @@ export default {
       initialProperty: qs.get('property'), initialDesk: qs.get('desk'), initialRadar: qs.get('radar') === '1',
       today: localDay(), teams: ['Acquisitions', 'Research', 'Portfolio team'],
       modes: ['All signals', 'Unread alerts', 'Watching', 'Unreviewed', 'Due soon'], saleFilters: ['Upcoming', 'Foreclosure', 'Tax deed', 'My properties', 'Canceled'],
-      radarTabs: ['Unread', 'New signals', 'Watched', 'All'], deskTabs: ['HawkAI brief', 'Attorneys', 'Ownership map', 'Portfolio', 'Equity', 'Compare', 'Case file'],
+      radarTabs: ['Unread', 'New signals', 'Watched', 'All'], attQ: '', cmpView: 'Sale notices', caseView: 'Timeline', caseViews: ['Case & counsel', 'Deed & trust', 'Money', 'Timeline'], deskTabs: ['HawkAI brief', 'Attorneys', 'Ownership map', 'Portfolio', 'Equity', 'Compare', 'Case file'],
       costLabels: ['As-is value', 'Dated payoff', 'Unpaid property taxes', 'Other liens & HOA', 'Seller closing costs', 'Seller concessions'],
       tabList: TABS, directory: DIRECTORY, flView: FL_VIEWBOX
     };
@@ -471,6 +487,27 @@ export default {
     },
     unreadProps() { return new Set(this.alertList.filter(a => !a.read).map(a => a.propertyId)).size; },
     unreadWatched() { return this.alertList.filter(a => !a.read && this.watchedIds.has(a.propertyId)).length; },
+    // Every case number on file (signal events and recorded sales), filtered by the Attorneys search.
+    caseRefs() {
+      if (!this.file) return [];
+      const rows = [...this.file.events.filter(e => e.case_reference).map(e => ({ key: 'e' + e.event_id, ref: e.case_reference, kind: e.pillar_name, date: e.event_date || e.created_at })),
+        ...this.file.sales.filter(x => x.case_number).map(x => ({ key: 's' + x.sale_id, ref: x.case_number, kind: x.type + ' sale', date: x.sale_date }))];
+      const q = this.attQ.trim().toLowerCase();
+      return q ? rows.filter(r => (r.ref + ' ' + r.kind).toLowerCase().includes(q)) : rows;
+    },
+    // Case file rows from real records, grouped like the kit: court case, recorded deeds, money and the full timeline.
+    caseRows() {
+      if (!this.file) return [];
+      const f = this.file, rows = [];
+      f.events.forEach(e => rows.push({ key: 'e' + e.event_id, date: e.event_date || e.created_at, title: e.pillar_name + (e.case_reference ? ' · ' + e.case_reference : ''),
+        note: (e.amount ? this.money(e.amount) + ' · ' : '') + (e.verification_status === 'CONFIRMED' ? 'Confirmed' : 'Verify source'),
+        groups: [e.case_reference ? 'Case & counsel' : null, e.amount || ['TAX', 'TCERT', 'ML', 'HOA', 'MECH', 'COMLIEN'].includes(e.pillar_code) ? 'Money' : null, ['OWN', 'INH', 'ESTATE'].includes(e.pillar_code) ? 'Deed & trust' : null] }));
+      f.sales.forEach(x => { rows.push({ key: 's' + x.sale_id, date: x.sale_date, title: x.type + ' sale' + (x.case_number ? ' · ' + x.case_number : ''), note: this.saleStatus(x.status), groups: ['Case & counsel'] });
+        x.changes.filter(c => c.kind === 'RESCHEDULED').forEach(c => rows.push({ key: 'c' + c.change_id, date: c.created_at, title: 'Sale moved', note: this.fullDay(c.previous_date) + ' → ' + this.fullDay(c.new_date), groups: ['Case & counsel'] })); });
+      (f.sales_history || []).forEach((h, i) => rows.push({ key: 'h' + i, date: h.sale_date, title: 'Deed recorded · Book ' + h.book + ' / page ' + h.page, note: this.money(h.price), groups: ['Deed & trust', 'Money'] }));
+      const list = this.caseView === 'Timeline' ? rows : rows.filter(r => r.groups.includes(this.caseView));
+      return list.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    },
     saleChanges() { return this.file ? this.file.sales.flatMap(s => s.changes.filter(c => c.kind === 'RESCHEDULED' || c.kind === 'CANCELED')) : []; },
     proceeds() { const a = this.eq; if (a.some(v => v === '' || v == null || !Number.isFinite(+v) || +v < 0)) return null; return +a[0] - a.slice(1).reduce((n, v) => n + Number(v), 0); },
     proceedsLow() { return this.proceeds == null ? null : 0.9 * this.eq[0] - this.eq.slice(1).reduce((n, v) => n + Number(v), 0); },
@@ -596,11 +633,12 @@ export default {
     async inspect(id, deskTab = null) {
       if (!id) return;
       this.hideToast(); this.radarOpen = false; this.drawer = true; this.file = null; this.fileErr = ''; this.note = ''; this.noteBad = false; this.saleEdit = {};
-      this.newSale = { type: 'Foreclosure', date: '', caseNumber: '' };
+      this.newSale = { type: 'Foreclosure', date: '', caseNumber: '' }; this.attQ = ''; this.caseView = 'Timeline';
       try {
         this.file = await this.api('/county/properties/' + encodeURIComponent(id));
         this.follow = { team: this.file.assignedTeam && this.teams.includes(this.file.assignedTeam) ? this.file.assignedTeam : 'Acquisitions', due: this.plusDays(this.today, 2), task: this.actionFor(this.file), notes: '' };
         this.eq = [this.file.parcel && this.file.parcel.just_value ? String(this.file.parcel.just_value) : '', '', '', '', '', ''];
+        this.cmpView = this.saleChanges.length || !(this.file.sales_history || []).length ? 'Sale notices' : 'Deeds';
         if (deskTab != null) this.desk = Math.min(6, Math.max(0, deskTab));
         this.syncUrl(); this.load();
       } catch (e) { this.fileErr = e.message; }
@@ -630,6 +668,15 @@ export default {
       if (codes.some(c => ['CODE', 'UNSAFE', 'DEMO', 'CONDEMN'].includes(c))) return 'https://www.jacksonville.gov/departments/neighborhoods/municipal-code-compliance';
       if (codes.some(c => ['FC', 'PFC', 'PRB', 'EVI', 'DIV'].includes(c))) return 'https://core.duvalclerk.com/';
       return 'https://www.jacksonville.gov/departments/property-appraiser/data-offerings';
+    },
+    fullDay(v) { if (!v) return ''; const s = String(v); const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s + 'T12:00:00') : new Date(s); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); },
+    async watchAll() {
+      const ids = [this.file.property.property_id, ...this.file.portfolio.filter(x => x.property_id).map(x => x.property_id)];
+      this.busy = true;
+      try {
+        for (const id of [...new Set(ids)]) await this.api(`/county/properties/${id}/watch`, { method: 'PUT', body: JSON.stringify({ watch: true }) });
+        this.file.watching = true; this.note = `Watching ${new Set(ids).size} parcel${new Set(ids).size === 1 ? '' : 's'}.`; this.noteBad = false; await this.load();
+      } catch (e) { this.note = e.message; this.noteBad = true; } finally { this.busy = false; }
     },
     async toggleWatch(f) {
       try { const r = await this.api(`/county/properties/${f.property.property_id}/watch`, { method: 'PUT', body: JSON.stringify({ watch: !f.watching }) }); f.watching = r.watching; await this.load(); }
@@ -890,14 +937,19 @@ export default {
 .ci-msg strong { font-size: 14px; } .ci-msg small { color: var(--muted); }
 .ci-item > small { color: var(--muted); font-size: 12px; }
 .ci-prefs { display: flex; gap: 12px; } .ci-prefs label { flex-direction: row !important; align-items: center; gap: 5px !important; }
-.ci-desk { width: 820px; } .ci-desk > .ci-flex:first-of-type { padding-right: 38px; }
-.ci-desk > .ci-flex small { color: var(--muted); font-size: 11px; letter-spacing: .4px; }
+.ci-desk { width: 820px; }
+.ci-desktitle { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid #2a455c; margin: -2px -4px 0; padding: 0 4px 12px; }
+.ci-desktitle h2 { font-size: 21px; } .ci-desktitle .ci-x { position: static; }
+.ci-deskmeta { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ci-deskmeta small { color: var(--muted); font-size: 12px; letter-spacing: .4px; }
+.ci-deskbody .ci-btn { align-self: flex-start; }
+.ci-search { width: 100%; min-height: 34px; border: 1px solid #3b526b; border-radius: 7px; background: #0c2034; color: var(--text); padding: 0 10px; font-size: 13px; }
 .ci-desknav { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid #2a455c; padding-bottom: 8px; }
-.ci-desknav button { padding: 6px 10px !important; border-radius: 6px; font-size: 13px; font-weight: 600; color: #c1d6e9; }
+.ci-desknav button { padding: 6px 11px !important; border-radius: 7px; font-size: 13px; font-weight: 700; color: #dbe8f4; background: #1b3550 !important; }
 .ci-desknav button.on { background: var(--gold) !important; color: #142738 !important; }
 .ci-deskbody { display: flex; flex-direction: column; gap: 10px; min-height: 300px; font-size: 14px; line-height: 1.45; }
 .ci-deskbody h3 { font-size: 15px; }
-.ci-headline { border: 1px solid #6b5a2a; background: #1d2f3e; border-radius: 9px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.ci-headline { border: 1px solid #6b5a2a; border-left: 4px solid var(--gold); background: linear-gradient(120deg, #1d3550, #142638); border-radius: 9px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
 .ci-headline small { color: var(--gold); font-weight: 700; letter-spacing: .4px; font-size: 11px; } .ci-headline h2 { font-size: 19px; padding: 0; } .ci-headline p { color: #c1d6e9; }
 .ci-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .ci-pair section { border: 1px solid #2f4a62; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 5px; }
 .ci-pair.grid label { font-size: 12px; }
@@ -992,6 +1044,9 @@ export default {
 :global(html:not(.ww-app-theme-dark) .ci-table .ci-head) { background: #fff; color: #10263b; }
 :global(html:not(.ww-app-theme-dark) .ci-eventdate), :global(html:not(.ww-app-theme-dark) .ci-headline) { background: #fff8e6; border-color: #ecd28f; } :global(html:not(.ww-app-theme-dark) .ci-eventdate b) { color: #8a5a00; }
 :global(html:not(.ww-app-theme-dark) .ci-headline p) { color: #3c5268; }
+:global(html:not(.ww-app-theme-dark) .ci-headline) { background: #fff8e6 !important; border-left-color: #d9a520 !important; }
+:global(html:not(.ww-app-theme-dark) .ci-desktitle) { border-color: #e3eaf1; } :global(html:not(.ww-app-theme-dark) .ci-desknav button) { background: #eef3f8 !important; }
+:global(html:not(.ww-app-theme-dark) .ci-search) { background: #fff; border-color: #c9d6e2; color: #10263b; }
 :global(html:not(.ww-app-theme-dark) .ci-trail) { border-left-color: #d3dee9; } :global(html:not(.ww-app-theme-dark) .ci-trail li::before) { background: #e0b347; }
 :global(html:not(.ww-app-theme-dark) .ci-tl-foot), :global(html:not(.ww-app-theme-dark) .ci-desknav), :global(html:not(.ww-app-theme-dark) .ci-desk footer) { border-color: #e3eaf1; }
 :global(html:not(.ww-app-theme-dark) .ci-tl-foot a), :global(html:not(.ww-app-theme-dark) .ci-drawer a), :global(html:not(.ww-app-theme-dark) .ci-deskbody a), :global(html:not(.ww-app-theme-dark) .ci-src a) { color: #1d6fb8; }
