@@ -1092,7 +1092,7 @@ export default {
 .pl-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: clamp(10px, 1.1vw, 21px); min-height: 0; }
 .pl-card, .pl-peek, .pl-table, .pl-lines { background: #0e2236; border: 1px solid var(--edge); border-radius: 13px; position: relative; overflow: hidden; box-shadow: 0 6px 16px #0002; transition: border-color .16s, transform .16s; }
 .pl-card:hover, .pl-peek:hover { border-color: #6ca8d9; transform: translateY(-2px); }
-.pl-cardhit, .pl-peek { display: grid !important; grid-template-rows: minmax(0, 1fr) auto; text-align: left; width: 100%; height: 100%; }
+.pl-cardhit, .pl-peek { display: grid !important; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); text-align: left; width: 100%; height: 100%; }
 .pl-thumb { display: block; width: 100%; height: 100%; overflow: hidden; min-height: 0; background: #122c44; color: #5f86a8; }
 .pl-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pl-nophoto { display: grid; place-items: center; align-content: center; gap: 6px; width: 100%; height: 100%; }
