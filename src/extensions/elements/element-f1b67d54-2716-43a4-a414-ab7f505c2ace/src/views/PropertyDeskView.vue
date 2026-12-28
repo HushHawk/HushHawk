@@ -110,9 +110,9 @@
             <template v-if="picked.length"><button type="button" class="pd-gold-btn" @click="openSideBySide">Compare {{ picked.length }} of 3</button><button type="button" class="pl-clear" @click="picked = []">Clear</button></template>
             <button v-else type="button" class="pd-link" @click="setMode('compare')">Open the comparison board</button>
             <div class="pl-pages">
-              <button type="button" aria-label="Previous page" :disabled="libPage === 0" @click="setLibPage(libPage - 1)">‹</button>
-              <label>Page <input type="number" min="1" :max="libPages" :value="libPage + 1" aria-label="Jump to page" @change="setLibPage($event.target.value - 1)" @keydown.enter="$event.target.blur()" /> of {{ num(libPages) }}</label>
-              <button type="button" aria-label="Next page" :disabled="libPage + 1 >= libPages" @click="setLibPage(libPage + 1)">›</button>
+              <button type="button" aria-label="Previous page" :disabled="libPage === 0" @click="setLibPage(libPage - 1)"><HhIcon name="chevronRight" class="pg-back" :size="16" /></button>
+              <label><span>Page</span><input type="number" min="1" :max="libPages" :value="libPage + 1" aria-label="Jump to page" @change="setLibPage($event.target.value - 1)" @keydown.enter="$event.target.blur()" /><span>of {{ num(libPages) }}</span></label>
+              <button type="button" aria-label="Next page" :disabled="libPage + 1 >= libPages" @click="setLibPage(libPage + 1)"><HhIcon name="chevronRight" :size="16" /></button>
             </div>
           </div>
         </template>
@@ -189,7 +189,7 @@
                   </button>
                   <p v-if="!logs.length" class="dk-none">{{ deskLoading ? 'Loading…' : 'No entries yet. Use + Log activity to add one.' }}</p>
                 </div>
-                <div v-if="logs.length > 3" class="pd-pager"><button type="button" :disabled="!lp" @click="lp--">‹</button><span>{{ lp + 1 }} / {{ Math.ceil(logs.length / 3) }}</span><button type="button" :disabled="(lp + 1) * 3 >= logs.length" @click="lp++">›</button></div>
+                <div v-if="logs.length > 3" class="pd-pager"><button type="button" :disabled="!lp" @click="lp--"><HhIcon name="chevronRight" class="pg-back" :size="16" /></button><span>{{ lp + 1 }} / {{ Math.ceil(logs.length / 3) }}</span><button type="button" :disabled="(lp + 1) * 3 >= logs.length" @click="lp++"><HhIcon name="chevronRight" :size="16" /></button></div>
               </section>
             </div>
           </template>
@@ -216,7 +216,7 @@
               <div v-if="!boardRows.length" class="bd-none">No properties match this view. <button type="button" class="pd-link" @click="resetBoard">Show all</button></div>
             </div></div>
             <div class="bd-tray"><div><b>{{ picked.length }} of 3 selected</b>　<button type="button" class="pd-link" @click="picked = []">Clear</button></div>
-              <div class="pd-pager"><button type="button" :disabled="!batch" @click="batch--">‹</button><span>{{ batch + 1 }} / {{ Math.max(1, Math.ceil(boardRows.length / 5)) }}</span><button type="button" :disabled="(batch + 1) * 5 >= boardRows.length" @click="batch++">›</button></div>
+              <div class="pd-pager"><button type="button" :disabled="!batch" @click="batch--"><HhIcon name="chevronRight" class="pg-back" :size="16" /></button><span>{{ batch + 1 }} / {{ Math.max(1, Math.ceil(boardRows.length / 5)) }}</span><button type="button" :disabled="(batch + 1) * 5 >= boardRows.length" @click="batch++"><HhIcon name="chevronRight" :size="16" /></button></div>
               <button type="button" class="pd-gold-btn" @click="openSideBySide">Compare selected →</button></div>
           </section>
           <div class="bd-foot"><small>Spread = ARV − as-is value − repairs, before other costs. Rent is the nearby rental estimate, or the ZIP average where no rentals are on file.</small><button type="button" class="pd-link" @click="resetBoard">Reset filters</button></div>
@@ -252,7 +252,7 @@
               <div v-if="finderAll.length" class="fd-result head"><span>Property</span><span>Owner</span><span>Status</span><span>As-is value</span></div>
               <div v-else class="fd-empty">No matching properties. Try a partial address or clear a filter.</div>
               <button v-for="x in finderRows" :key="x.id" type="button" class="fd-result" @click="applyFinder(x.id)"><span><b>{{ x.street || x.parcel }}</b><small>{{ loc(x) }} · {{ x.parcel }}</small></span><span>{{ x.owner || 'Unknown' }}</span><span>{{ x.status }}</span><b>{{ usd(x.value) }}</b></button>
-              <div v-if="finderAll.length > 5" class="pd-pager"><button type="button" :disabled="!dlg.fp" @click="dlg.fp--">‹ Previous</button><span>Page {{ dlg.fp + 1 }} of {{ Math.ceil(finderAll.length / 5) }}</span><button type="button" :disabled="(dlg.fp + 1) * 5 >= finderAll.length" @click="dlg.fp++">Next ›</button></div>
+              <div v-if="finderAll.length > 5" class="pd-pager"><button type="button" :disabled="!dlg.fp" @click="dlg.fp--"><HhIcon name="chevronRight" class="pg-back" :size="16" /></button><span>Page {{ dlg.fp + 1 }} of {{ Math.ceil(finderAll.length / 5) }}</span><button type="button" :disabled="(dlg.fp + 1) * 5 >= finderAll.length" @click="dlg.fp++"><HhIcon name="chevronRight" :size="16" /></button></div>
             </div>
             <div class="fd-end"><button type="button" class="pl-btn" @click="dlg.saving = true">Save search</button><span role="status">{{ dlg.note }}</span><button type="button" class="pd-gold-btn" @click="applyFinder()">Apply to directory</button></div>
             <form v-if="dlg.saving" class="fd-savebox" @submit.prevent="saveSearch"><input v-model="dlg.name" required maxlength="45" placeholder="Name this search" aria-label="Search name" /><button type="submit" class="pd-gold-btn">Save</button></form>
@@ -265,7 +265,7 @@
             <div class="dr-alpha"><button v-for="k in ['', ...dirKeys]" :key="k || 'all'" type="button" class="dr-letter" :class="{ on: dlg.key === k }" :disabled="!!k && !dirCounts.has(k)" @click="dlg.key = k; dlg.page = 0">{{ k || 'All' }}<small v-if="dlg.m">{{ k ? dirCounts.get(k) : all.length }}</small></button></div>
             <div class="fd-line"><small>{{ num(dirRows.length) }} {{ dirRows.length === 1 ? 'property' : 'properties' }} · {{ dlg.m ? 'Grouped by ZIP' : 'Sorted by street name' }}</small><button type="button" class="pd-link" @click="closeDlg(); focusSearch()">Search all properties</button></div>
             <div><button v-for="x in dirRows.slice(dlg.page * 6, dlg.page * 6 + 6)" :key="x.id" type="button" class="pd-fastrow" @click="goProperty(x.id)"><span class="pd-mini"><img v-if="covers[x.id]" :src="covers[x.id]" alt="" /><HhIcon v-else name="home" /></span><span class="pd-fasttext"><strong>{{ x.street || x.parcel }}</strong><small>{{ loc(x) }} · {{ x.owner || 'Owner unknown' }}</small></span><span class="pd-phase">{{ x.status }}</span><b>{{ usd(x.value) }}</b><span class="pd-gold">›</span></button></div>
-            <div v-if="dirRows.length > 6" class="pd-pager"><button type="button" :disabled="!dlg.page" @click="dlg.page--">‹</button><span>{{ dlg.page + 1 }} / {{ Math.ceil(dirRows.length / 6) }}</span><button type="button" :disabled="(dlg.page + 1) * 6 >= dirRows.length" @click="dlg.page++">›</button></div>
+            <div v-if="dirRows.length > 6" class="pd-pager"><button type="button" :disabled="!dlg.page" @click="dlg.page--"><HhIcon name="chevronRight" class="pg-back" :size="16" /></button><span>{{ dlg.page + 1 }} / {{ Math.ceil(dirRows.length / 6) }}</span><button type="button" :disabled="(dlg.page + 1) * 6 >= dirRows.length" @click="dlg.page++"><HhIcon name="chevronRight" :size="16" /></button></div>
           </template>
 
           <!-- Area search -->
@@ -362,13 +362,13 @@
               <button type="button" class="pd-link" @click="pickDocs">＋ Attach document</button>
               <button v-for="d in docs.slice(dlg.dp * 3, dlg.dp * 3 + 3)" :key="d.id" type="button" class="pd-filelink" @click="openDoc(d)">{{ d.title || d.filename }} ↓ <small>{{ d.category }} · {{ shortDate(d.created_at) }}</small></button>
               <p v-if="!docs.length">Attach a deed, inspection report or contract.</p>
-              <div v-if="docs.length > 3" class="pd-pager"><button type="button" :disabled="!dlg.dp" @click="dlg.dp--">‹</button><span>{{ dlg.dp + 1 }} / {{ Math.ceil(docs.length / 3) }}</span><button type="button" :disabled="(dlg.dp + 1) * 3 >= docs.length" @click="dlg.dp++">›</button></div>
+              <div v-if="docs.length > 3" class="pd-pager"><button type="button" :disabled="!dlg.dp" @click="dlg.dp--"><HhIcon name="chevronRight" class="pg-back" :size="16" /></button><span>{{ dlg.dp + 1 }} / {{ Math.ceil(docs.length / 3) }}</span><button type="button" :disabled="(dlg.dp + 1) * 3 >= docs.length" @click="dlg.dp++"><HhIcon name="chevronRight" :size="16" /></button></div>
             </div>
             <div v-else class="pd-files">
               <button type="button" class="pd-link" @click="openLog(true)">＋ Write note</button>
               <button v-for="n in notes.slice(dlg.dp * 3, dlg.dp * 3 + 3)" :key="n.id" type="button" class="pd-excerpt" @click="dlg = { t: 'read', e: n, back: 'Notes' }">{{ when(n.at) }}　{{ n.msg }}</button>
               <p v-if="!notes.length">Save inspection findings or next steps here.</p>
-              <div v-if="notes.length > 3" class="pd-pager"><button type="button" :disabled="!dlg.dp" @click="dlg.dp--">‹</button><span>{{ dlg.dp + 1 }} / {{ Math.ceil(notes.length / 3) }}</span><button type="button" :disabled="(dlg.dp + 1) * 3 >= notes.length" @click="dlg.dp++">›</button></div>
+              <div v-if="notes.length > 3" class="pd-pager"><button type="button" :disabled="!dlg.dp" @click="dlg.dp--"><HhIcon name="chevronRight" class="pg-back" :size="16" /></button><span>{{ dlg.dp + 1 }} / {{ Math.ceil(notes.length / 3) }}</span><button type="button" :disabled="(dlg.dp + 1) * 3 >= notes.length" @click="dlg.dp++"><HhIcon name="chevronRight" :size="16" /></button></div>
             </div>
           </template>
 
@@ -1078,11 +1078,11 @@ export default {
 .pl-title h1 { font-size: 29px; letter-spacing: -.7px; }
 .pl-title b { background: #183958; color: #afdfff; font-size: 15px; border-radius: 20px; padding: 5px 12px; }
 .pl-seg { background: #07182a; border: 1px solid var(--edge); padding: 3px; border-radius: 9px; gap: 2px; }
-.pl-seg button, .pl-btn, .pl-tools select, .pl-pages button { font-size: 14px; font-weight: 600; white-space: nowrap; border-radius: 6px; padding: 0 14px !important; height: 33px; color: #c2d6ec; }
-.pl-seg button.on, .pl-btn:hover, .pl-pages button:hover:not(:disabled), .pl-seg button:hover { background: #234865 !important; color: #fff; box-shadow: inset 0 0 0 1px #3c6589; }
+.pl-seg button, .pl-btn, .pl-tools select { font-size: 14px; font-weight: 600; white-space: nowrap; border-radius: 6px; padding: 0 14px !important; height: 33px; color: #c2d6ec; }
+.pl-seg button.on, .pl-btn:hover, .pl-seg button:hover { background: #234865 !important; color: #fff; box-shadow: inset 0 0 0 1px #3c6589; }
 .pl-seg button.on :deep(svg), .pl-seg.scopes button.on, .pl-clear { color: var(--amber) !important; }
 .pl-seg :deep(svg), .pl-btn :deep(svg) { width: 17px; height: 17px; }
-.pl-tools select, .pl-btn, .pl-pages button, .pl-pages input { background: #10273d !important; border: 1px solid var(--edge) !important; height: 35px; }
+.pl-tools select, .pl-btn { background: #10273d !important; border: 1px solid var(--edge) !important; height: 35px; }
 .pl-tools select { padding: 0 8px !important; color-scheme: dark; }
 .pl-tools { gap: 8px; }
 .pl-sort, .pl-pages { margin-left: auto; }
@@ -1147,11 +1147,15 @@ export default {
 .pl-rowd.last { margin-top: 18px; border-top: 1px solid var(--edge); padding-top: 16px; }
 .pl-foot { gap: 18px; }
 .pl-foot small { margin: 0; font-size: 15px; }
-.pl-pages label { font-size: 14px; color: #bcd0e2; }
-.pl-pages input { width: 65px; color: #fff; border-radius: 6px; text-align: center; appearance: textfield; -moz-appearance: textfield; }
-.pl-pages input::-webkit-inner-spin-button { appearance: none; }
-.pl-pages button { font-size: 23px; }
-.pl-pages button:disabled { opacity: .4; cursor: default; }
+.pl-pages { gap: 2px; padding: 3px; margin-right: 54px; background: #0a1d31; border: 1px solid var(--edge); border-radius: 11px; box-shadow: inset 0 1px #ffffff08; }
+.pl-pages button, .pd-pager button { display: grid; place-items: center; width: 32px; height: 30px; padding: 0 !important; border-radius: 8px; color: #ffda77; background: transparent !important; border: 0 !important; transition: background .15s, color .15s; }
+.pl-pages button:hover:not(:disabled), .pd-pager button:hover:not(:disabled) { background: #1f4262 !important; color: #ffe39b; }
+.pl-pages button:disabled, .pd-pager button:disabled { color: #5d7890; opacity: .55; cursor: default; }
+.pg-back { transform: rotate(180deg); }
+.pl-pages label { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; margin: 0; font-size: 14px; color: #bcd0e2; border-left: 1px solid #22405b; border-right: 1px solid #22405b; white-space: nowrap; }
+.pl-pages input { width: 46px; height: 26px; padding: 0 !important; color: #fff; font-weight: 700; text-align: center; background: #12304b !important; border: 1px solid #3a5f80 !important; border-radius: 7px; appearance: textfield; -moz-appearance: textfield; }
+.pl-pages input:focus { outline: 0; border-color: #f5ca62 !important; box-shadow: 0 0 0 2px #f5ca6233; }
+.pl-pages input::-webkit-inner-spin-button, .pl-pages input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .pl-empty { margin: auto; text-align: center; display: grid; gap: 14px; justify-items: center; padding: 40px; }
 
 /* property desk */
@@ -1271,9 +1275,10 @@ export default {
 .dk-bubble.Call { background: #44351a; color: #ffd27b; }
 .dk-bubble :deep(svg) { width: 15px; height: 15px; }
 .dk-none { margin: auto 0; font-size: 14px; color: #b9d2eb; }
-.pd-pager { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px 0; font-size: 13px; color: var(--dim); }
-.pd-pager button { font-size: 16px; padding: 2px 8px !important; color: #ffda77; font-weight: 600; }
-.pd-pager button:disabled { opacity: .35; cursor: default; }
+.pd-pager { display: flex; align-items: center; justify-content: center; gap: 4px; margin: 6px auto 2px; padding: 2px; width: max-content; font-size: 13px; font-weight: 600; color: #bcd0e2; background: #0a1d31; border: 1px solid #27435d; border-radius: 9px; }
+.pd-pager button { width: 28px; height: 26px; border-radius: 7px; }
+.pd-pager span { min-width: 64px; text-align: center; padding: 0 6px; font-variant-numeric: tabular-nums; }
+.bd-tray .pd-pager { margin: 0; }
 
 /* compare board */
 .v-compare { display: grid; grid-template-columns: 100%; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 17px; padding: 22px; }
@@ -1438,7 +1443,7 @@ export default {
   .pl-lines { grid-template-rows: none; grid-auto-rows: 70px; height: auto; }
   .pl-split { grid-template-columns: 1fr; }
   .pl-peek { height: 400px; grid-row: 1; }
-  .pl-pages { margin: auto; }
+  .pl-pages { margin: 0 auto; }
   .v-call { display: flex; flex-direction: column; }
   .dk-photo { height: clamp(230px, 46vw, 390px); }
   .dk-asset, .dk-work { display: contents; }
@@ -1492,7 +1497,7 @@ export default {
 :global(html:not(.ww-app-theme-dark) .pd .pd-views button:not(.on)), :global(html:not(.ww-app-theme-dark) .pd .pd-navitem:not(.on)), :global(html:not(.ww-app-theme-dark) .pd .pl-seg button:not(.on)) { color: #34506b; }
 :global(html:not(.ww-app-theme-dark) .pd .pd-navitem:not(.on):hover), :global(html:not(.ww-app-theme-dark) .pd .pl-seg button.on), :global(html:not(.ww-app-theme-dark) .pd .pl-btn:hover) { background: #e3edf7 !important; color: #10243a; box-shadow: inset 0 0 0 1px #b8cce0; }
 :global(html:not(.ww-app-theme-dark) .pd .pd-navgroup h3) { color: #5a7895; }
-:global(html:not(.ww-app-theme-dark) .pd .pl-tools select), :global(html:not(.ww-app-theme-dark) .pd .pl-btn), :global(html:not(.ww-app-theme-dark) .pd .pl-pages button), :global(html:not(.ww-app-theme-dark) .pd .pl-pages input) { background: #fff !important; color: #10243a; color-scheme: light; }
+:global(html:not(.ww-app-theme-dark) .pd .pl-tools select), :global(html:not(.ww-app-theme-dark) .pd .pl-btn), :global(html:not(.ww-app-theme-dark) .pd .pl-pages input) { background: #fff !important; color: #10243a; color-scheme: light; }
 :global(html:not(.ww-app-theme-dark) .pd .pl-title b) { background: #dcebf9; color: #1d5689; }
 :global(html:not(.ww-app-theme-dark) .pd .pl-card), :global(html:not(.ww-app-theme-dark) .pd .pl-peek), :global(html:not(.ww-app-theme-dark) .pd .pl-table), :global(html:not(.ww-app-theme-dark) .pd .pl-lines), :global(html:not(.ww-app-theme-dark) .pd .dk-surface), :global(html:not(.ww-app-theme-dark) .pd .bd-panel) { background: #fff; border-color: #cddbe8; box-shadow: 0 4px 14px #1c3a5a14; }
 :global(html:not(.ww-app-theme-dark) .pd .pl-cardtext), :global(html:not(.ww-app-theme-dark) .pd .pl-peekbody) { background: linear-gradient(115deg, #f7fafd, #eef4fa); }
@@ -1572,5 +1577,11 @@ export default {
 :global(html:not(.ww-app-theme-dark) .pd .dk-coach .dk-flat), :global(html:not(.ww-app-theme-dark) .pd .dk-coach .dk-listen) { color: #d6ecff; }
 :global(html:not(.ww-app-theme-dark) .pd .dk-coach .dk-flat:hover) { color: #ffda85; }
 :global(html:not(.ww-app-theme-dark) .pd .pd-live) { color: #1d65a6 !important; }
+:global(html:not(.ww-app-theme-dark) .pd .pl-pages), :global(html:not(.ww-app-theme-dark) .pd .pd-pager), :global(html:not(.ww-app-theme-dark) .pd-dialog .pd-pager) { background: #fff; border-color: #c5d4e3; color: #34506b; box-shadow: 0 1px 3px #1c3a5a14; }
+:global(html:not(.ww-app-theme-dark) .pd .pl-pages label) { border-color: #dbe5ef; }
+:global(html:not(.ww-app-theme-dark) .pd .pl-pages input) { border-color: #b9cbdc !important; }
+:global(html:not(.ww-app-theme-dark) .pd .pl-pages button:hover:not(:disabled)), :global(html:not(.ww-app-theme-dark) .pd .pd-pager button:hover:not(:disabled)) { background: #fff4d6 !important; }
+:global(html:not(.ww-app-theme-dark) .pd .pl-pages button), :global(html:not(.ww-app-theme-dark) .pd .pd-pager button) { color: #9a6a07 !important; }
+:global(html:not(.ww-app-theme-dark) .pd .pl-pages button:disabled), :global(html:not(.ww-app-theme-dark) .pd .pd-pager button:disabled) { color: #a9b9c9 !important; }
 :global(html:not(.ww-app-theme-dark) .pd-toast) { background: #fff; color: #10243a; border-color: #b7cbe0; }
 </style>
