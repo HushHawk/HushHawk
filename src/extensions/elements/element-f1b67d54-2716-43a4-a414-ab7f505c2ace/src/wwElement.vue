@@ -290,6 +290,7 @@ import TeamView from './views/TeamView.vue';
 import VaultView from './views/VaultView.vue';
 import HawkAIView from './views/HawkAIView.vue';
 import PropertiesClientView from './views/PropertiesClientView.vue';
+import PropertyDeskView from './views/PropertyDeskView.vue';
 import SkipBuddyView from './views/SkipBuddyView.vue';
 import CountyOpsView from './views/CountyOpsView.vue';
 import CountyIntelView from './views/CountyIntelView.vue';
@@ -360,6 +361,7 @@ export default {
     HushHawkBrandBar,
     HawkAIView,
     PropertiesClientView,
+    PropertyDeskView,
     SkipBuddyView,
     CountyOpsView,
     CountyIntelView,
@@ -542,7 +544,7 @@ export default {
     currentViewComponent() {
       const classic = typeof window !== 'undefined' && /[?&]classic=1/.test(window.location.search);
       const map = {
-        'properties': classic ? 'PropertiesView' : 'PropertiesClientView',
+        'properties': classic ? 'PropertiesView' : (typeof window !== 'undefined' && /[?&]previous=1/.test(window.location.search)) ? 'PropertiesClientView' : 'PropertyDeskView',
         'vault': 'VaultView',
         'dispositions': classic ? 'DispositionsView' : 'DispositionsClientView',
         'cash-buyers': classic ? 'CashBuyersView' : 'CashBuyersClientView',
