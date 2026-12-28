@@ -5,8 +5,9 @@ import { RbacService } from '../services/rbacService.js';
  * Paths (relative to the /api or /api/v1 mount) that are reachable without a user session.
  * Webhook paths are NOT open: they are protected by verifyWebhook() below.
  */
+// /webhooks/kindporch checks its own secret in the route.
 // /webhooks/meta is public because Meta cannot send our secret; the route itself checks Meta's verify token (GET) and HMAC signature (POST).
-const PUBLIC_EXACT = new Set(['/health', '/auth/login', '/auth/get-session', '/webhooks/meta']);
+const PUBLIC_EXACT = new Set(['/health', '/auth/login', '/auth/get-session', '/webhooks/meta', '/webhooks/kindporch']);
 const PUBLIC_PREFIXES = ['/track/']; // mailer QR landing pages visited by property owners
 // Calendar sign-in returns here from Google/Microsoft/Zoho without a HushHawk token; the single-use OAuth state proves who started it.
 const PUBLIC_PATTERNS = [/^\/calendar-sync\/(google|microsoft|zoho|webex)\/callback$/];
