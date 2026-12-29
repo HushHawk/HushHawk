@@ -310,6 +310,14 @@ html.ww-app-theme-dark .fu .fu-who small, html.ww-app-theme-dark .fu .fu-card p,
 /* gold highlights keep dark text */
 html.ww-app-theme-dark .cal .cal-mini-grid button.today, html.ww-app-theme-dark .cal .cal-day.today header, html.ww-app-theme-dark .cal .cal-day.today header b, html.ww-app-theme-dark .dealc .da-total span, html.ww-app-theme-dark .dealc .da-total b, html.ww-app-theme-dark .slc .sl-list li.on b, html.ww-app-theme-dark .slc .sl-prob, html.ww-app-theme-dark .slc .sl-prob b { color: #18130a; }
 html.ww-app-theme-dark .cal .cal-day.today header small, html.ww-app-theme-dark .slc .sl-list li.on small, html.ww-app-theme-dark .slc .sl-prob small { color: #3a2a08; }
+/* Communications files (CommAttachments) and the subject line, in dark mode */
+html.ww-app-theme-dark .cm .pc-subj { color: #f1f5fb; }
+html.ww-app-theme-dark .cm .pc-body a, html.ww-app-theme-dark .cm .pc-msg span a { color: #8cc8ff; }
+html.ww-app-theme-dark .cm .ca-doc, html.ww-app-theme-dark .cm .ca-link a, html.ww-app-theme-dark .cm .ca-img, html.ww-app-theme-dark .cm .ca-media { background: rgba(255, 255, 255, .06); border-color: rgba(160, 190, 230, .28); }
+html.ww-app-theme-dark .cm .ca-name, html.ww-app-theme-dark .cm .ca-row, html.ww-app-theme-dark .cm .ca-doc, html.ww-app-theme-dark .cm .ca-img figcaption, html.ww-app-theme-dark .cm .ca-link a b { color: #e8eef8; }
+html.ww-app-theme-dark .cm .ca-row em, html.ww-app-theme-dark .cm .ca-doc em, html.ww-app-theme-dark .cm .ca-chip { color: #a9b8cf; }
+html.ww-app-theme-dark .cm .ca-row a, html.ww-app-theme-dark .cm .ca-doc a, html.ww-app-theme-dark .cm .ca-link a, html.ww-app-theme-dark .cm .ca-img figcaption a { color: #8cc8ff; }
+html.ww-app-theme-dark .cm .ca-link.vid a { background: rgba(241, 199, 91, .12); border-color: rgba(241, 199, 91, .45); } html.ww-app-theme-dark .cm .ca-link.vid a b { color: #f3d27c; }
 html.ww-app-theme-dark .cal .cal-mini-grid button.wk:not(.today) { background: rgba(64, 140, 230, .18); }
 html.ww-app-theme-dark .cal .cal-mday.out { background: rgba(255, 255, 255, .03); }
 html.ww-app-theme-dark .countyops .cx-input, html.ww-app-theme-dark .skipbuddy .cx-input { background: rgba(6, 18, 40, .9) !important; border-color: rgba(130, 170, 230, .3) !important; color: #eef3fb !important; }

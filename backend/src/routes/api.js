@@ -1,4 +1,4 @@
-import { Router, urlencoded, text as textBody } from 'express';
+import { Router, urlencoded, raw as rawBody, text as textBody } from 'express';
 import crypto from 'crypto';
 import { db } from '../store/database.js';
 import { pool, checkDatabaseHealth, withTransaction, audit, emitOutbox } from '../store/pgClient.js';
@@ -16,6 +16,9 @@ import { ESign, Ocr, CalendarSync, Zoom, TeamsLink, ConnectionHealth, integratio
 import { CalendarLinks } from '../services/calendarLinkService.js';
 import { LeadImportService } from '../services/leadImportService.js';
 import { StorageService } from '../services/storageService.js';
+import * as CommFiles from '../services/commFiles.js';
+import { Readable } from 'node:stream';
+import { pipeline as pipelineStream } from 'node:stream/promises';
 import { DirectMailTrackerService } from '../services/directMailTrackerService.js';
 import { closingSteps, stepKeyOf, isFixedStep, stepNeedsBuyer, reachedStage, stageGroupOf } from '../services/closingSteps.js';
 import * as InHouseMail from '../services/inHouseMailService.js';
@@ -3919,7 +3922,7 @@ apiRouter.get('/contacts/:id/activity', async (req, res) => {
         const items = [
             ...own.rows.map(r => ({ id: 'a-' + r.id, at: r.at, channel: r.channel, direction: r.direction, kind: r.kind, by: r.actor, text: r.note || '', outcome: r.outcome, deal: r.deal_ref })),
             ...inbox.rows.map(r => ({ id: 'm-' + r.id, at: r.at, channel: channelName(r.platform_id), direction: r.sender_type === 'lead' ? 'INBOUND' : 'OUTBOUND', kind: 'MESSAGE', by: r.sender_name, text: readable(r.content).replace(/\s+/g, ' ').trim().slice(0, 200),
-                attachments: (Array.isArray(r.attachments) ? r.attachments : []).filter(f => f && f.id).slice(0, 10).map(f => ({ name: String(f.name || 'File'), url: '/api/v1/communications/attachments/' + f.id })), threadId: r.thread_id })),
+                attachments: CommFiles.present(r.content, r.attachments).attachments.slice(0, 10), threadId: r.thread_id })),
             ...tasks.rows.map(r => ({ id: 't-' + r.id, at: r.at, channel: 'Task', direction: 'NOTE', kind: 'TASK', by: r.owner_id, text: r.title + (r.due_time ? ' (due ' + r.due_time + ')' : ''), outcome: r.status }))
         ].sort((a, b) => new Date(b.at) - new Date(a.at));
         const last = dir => items.find(i => i.direction === dir)?.at || null;
@@ -5126,15 +5129,17 @@ apiRouter.get('/communications/attachments/:fileId', async (req, res) => {
              WHERE (a->>'fileId')::bigint = $1 LIMIT 1`, [fileId]);
         if (!owner) return res.status(404).json({ error: 'That file is not attached to any message.' });
         const upstream = await fetchPodioFile(fileId);
-        const type = /^[\w.+-]+\/[\w.+-]+$/.test(owner.mimetype || '') ? owner.mimetype : 'application/octet-stream';
-        const inline = /^(image\/(png|jpe?g|gif|webp)|application\/pdf)$/i.test(type);
-        const name = String(owner.name || 'file').replace(/[^\w.\- ]/g, '_').slice(0, 120);
-        const body = Buffer.from(await upstream.arrayBuffer());
-        if (body.length > 25 * 1024 * 1024) return res.status(413).json({ error: 'The file is too large to show here.' });
-        res.set({ 'Content-Type': type, 'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${name}"`, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'" }).send(body);
+        const type = CommFiles.typeOf(owner.name, owner.mimetype);
+        const inline = !req.query.download && CommFiles.opensInline(type);
+        const name = CommFiles.cleanName(owner.name);
+        const length = Number(upstream.headers.get('content-length')) || 0;
+        if (length > CommFiles.COMM_FILE_LIMIT) return res.status(413).json({ error: 'The file is too large to show here. Open it in Podio.' });
+        // Streamed through, so a long video is never held in memory.
+        res.set({ 'Content-Type': type, 'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${name}"`, ...(length ? { 'Content-Length': String(length) } : {}), 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'" });
+        await pipelineStream(Readable.fromWeb(upstream.body), res);
     } catch (err) {
         console.error('[Attachment Error]', err.message);
-        res.status(502).json({ error: 'The file could not be loaded from Podio.' });
+        if (!res.headersSent) res.status(502).json({ error: 'The file could not be loaded from Podio.' }); else res.destroy();
     }
 });
 
@@ -5190,9 +5195,7 @@ apiRouter.get('/communications', async (req, res) => {
                     id: m.id,
                     sender: m.sender_type === 'lead' ? 'contact' : 'rep',
                     name: m.sender_name,
-                    text: readable(m.content),
-                    links: Array.isArray(m.links) ? m.links : [],
-                    attachments: Array.isArray(m.attachments) ? m.attachments : [],
+                    ...(({ text, attachments, links }) => ({ text: readable(text), attachments, links }))(CommFiles.present(m.content, m.attachments, m.links)),
                     time: deskTimeFormat.format(new Date(m.sent_at)),
                     at: m.sent_at,
                     outgoing: m.sender_type !== 'lead'
@@ -5330,35 +5333,89 @@ apiRouter.put('/communications/mailboxes', async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// Files and voice notes for Communications: uploaded once, stored privately, sent as 7-day download links.
-const COMM_FILE_MAX = 7 * 1024 * 1024;
+// Files and voice notes for Communications: stored privately and sent as short links on our own site that keep
+// working (small files also go as real email attachments). A file from a received email (Podio) can be forwarded too.
 async function commAttachments(files) {
     const list = [];
-    for (const f of (Array.isArray(files) ? files : []).slice(0, 5)) {
+    for (const f of (Array.isArray(files) ? files : []).slice(0, 10)) {
+        if (f && Number(f.fileId) > 0) {
+            const fileId = Number(f.fileId);
+            const { rows: [owner] } = await pool.query(`SELECT a->>'name' AS name, a->>'mimetype' AS mimetype FROM core.conversation_desk_messages m, jsonb_array_elements(coalesce(m.attachments, '[]'::jsonb)) a WHERE (a->>'fileId')::bigint = $1 LIMIT 1`, [fileId]);
+            if (!owner) return { error: 'A forwarded file could not be found.', list };
+            const upstream = await fetchPodioFile(fileId).catch(() => null);
+            if (!upstream) return { error: `${owner.name || 'A file'} could not be loaded from Podio.`, list };
+            const buf = Buffer.from(await upstream.arrayBuffer());
+            if (buf.length > 25 * 1024 * 1024) return { error: `${owner.name} is over 25 MB. Download it and attach it again, or share a link.`, list };
+            list.push(await CommFiles.storeBuffer(owner.name, owner.mimetype, buf));
+            continue;
+        }
         const key = String(f?.key || '');
         if (!/^comm-files\/[0-9a-f-]{36}\/[^/]{1,120}$/.test(key)) return { error: 'An attachment could not be found. Attach it again.', list };
-        const name = String(f.name || key.split('/').pop()).slice(0, 120);
-        const signed = await StorageService.getPresignedDownloadUrl({ objectKey: key, filename: name, disposition: 'attachment', expiresInSeconds: 7 * 24 * 3600 });
-        const url = signed.download_url || signed.downloadUrl || signed.url;
-        if (!url) return { error: 'File storage is not available right now.', list };
-        list.push({ name, url, key });
+        const name = key.split('/').pop();
+        list.push({ key, name, type: CommFiles.typeOf(name, f.type), size: Number(f.size) || 0 });
     }
     return { list };
 }
 
+const commSession = async (req, res) => {
+    const session = await getAuthenticatedSession(req);
+    if (!session || !session.user.permissions.includes('/communications')) { res.status(403).json({ error: 'Your role cannot send files from Communications.' }); return null; }
+    return session;
+};
+
+// Small files and voice notes in one request (under 700 KB, the web server's limit).
 apiRouter.post('/communications/files', async (req, res) => {
     try {
-        const session = await getAuthenticatedSession(req);
-        if (!session || !session.user.permissions.includes('/communications')) return res.status(403).json({ error: 'Your role cannot send files from Communications.' });
-        const name = String(req.body?.name || 'file').replace(/[^\w.\- ()]/g, '_').slice(0, 120) || 'file';
+        if (!(await commSession(req, res))) return;
+        const name = CommFiles.cleanName(req.body?.name);
         const buffer = Buffer.from(String(req.body?.data || ''), 'base64');
         if (!buffer.length) return res.status(400).json({ error: 'The file is empty.' });
-        if (buffer.length > COMM_FILE_MAX) return res.status(413).json({ error: 'Files can be up to 7 MB.' });
         if (!process.env.AWS_ACCESS_KEY_ID) return res.status(503).json({ error: 'File storage is not connected yet.' });
-        const key = `comm-files/${crypto.randomUUID()}/${name}`;
-        await StorageService.uploadBuffer({ objectKey: key, buffer, contentType: String(req.body?.type || 'application/octet-stream').slice(0, 100), requireStorage: true });
-        res.status(201).json({ key, name, size: buffer.length, type: req.body?.type || '' });
+        res.status(201).json(await CommFiles.storeBuffer(name, req.body?.type, buffer));
     } catch (err) { res.status(500).json({ error: 'The file could not be stored: ' + err.message }); }
+});
+
+// Larger files (photos, documents, videos up to 100 MB) arrive in pieces under 1 MB.
+apiRouter.post('/communications/files/start', async (req, res) => {
+    try {
+        if (!(await commSession(req, res))) return;
+        if (!process.env.AWS_ACCESS_KEY_ID) return res.status(503).json({ error: 'File storage is not connected yet.' });
+        const out = await CommFiles.startUpload(req.body || {});
+        res.status(out.error ? 400 : 201).json(out);
+    } catch (err) { res.status(500).json({ error: 'The upload could not start: ' + err.message }); }
+});
+apiRouter.put('/communications/files/:uploadId/:index', rawBody({ type: () => true, limit: CommFiles.CHUNK_LIMIT + 1024 }), async (req, res) => {
+    try {
+        if (!(await commSession(req, res))) return;
+        const out = await CommFiles.putChunk(req.params.uploadId, req.params.index, req.body);
+        res.status(out.error ? 400 : 200).json(out);
+    } catch (err) { res.status(500).json({ error: 'A piece of the file could not be saved: ' + err.message }); }
+});
+apiRouter.post('/communications/files/:uploadId/finish', async (req, res) => {
+    try {
+        if (!(await commSession(req, res))) return;
+        const out = await CommFiles.finishUpload(req.params.uploadId);
+        res.status(out.error ? 400 : 201).json(out);
+    } catch (err) { res.status(500).json({ error: 'The file could not be stored: ' + err.message }); }
+});
+
+// Opens a stored file for the team (signed in): a fresh 5-minute storage link each time, so it never runs out.
+apiRouter.get('/communications/file', async (req, res) => {
+    try {
+        const url = await CommFiles.freshUrl(String(req.query.key || ''), { download: Boolean(req.query.download) });
+        if (!url) return res.status(404).json({ error: 'File not found.' });
+        res.set('Cache-Control', 'private, no-store').redirect(302, url);
+    } catch (err) { res.status(502).json({ error: 'The file could not be opened.' }); }
+});
+
+// The short link in an email or text (public, but only works with the signature we made for that one file).
+apiRouter.get('/f/:id/:sig/:name', async (req, res) => {
+    try {
+        const key = CommFiles.keyFromLink(req.params.id, req.params.sig, req.params.name);
+        const url = key && await CommFiles.freshUrl(key, { download: Boolean(req.query.download) });
+        if (!url) return res.status(404).type('text/plain').send('This file link is not valid.');
+        res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).redirect(302, url);
+    } catch (err) { res.status(502).type('text/plain').send('The file could not be opened right now.'); }
 });
 
 // Compose, Reply All and Forward: an email to addresses typed in, one email to each. Each lands in that person's email history.
@@ -5373,10 +5430,10 @@ apiRouter.post('/communications/compose', async (req, res) => {
         if (!subject || !text || text.length > 20000) return res.status(400).json({ error: 'Enter a subject and a message. Your draft was kept.' });
         const attached = await commAttachments(req.body.files);
         if (attached.error) return res.status(400).json({ error: attached.error + ' Your draft was kept.' });
-        if (attached.list.length) text += '\n\nAttachments (links work for 7 days):\n' + attached.list.map(a => `• ${a.name}: ${a.url}`).join('\n');
+        const body = CommFiles.outgoingBody(text, attached.list), mailFiles = await CommFiles.graphAttachments(attached.list);
         const sent = [], failed = [];
         for (const addr of to) {
-            const carrier = await DeliveryService.email({ to: addr, subject, text });
+            const carrier = await DeliveryService.email({ to: addr, subject, text: body.plain, html: body.html, attachments: mailFiles });
             if (!carrier?.success) { failed.push({ to: addr, error: carrier?.error || 'Not accepted.' }); continue; }
             const tid = await channelThread('email', addr, { contact_name: addr });
             await pool.query(`INSERT INTO core.conversation_desk_messages (id, thread_id, sender_type, sender_name, content, sent_at, attachments) VALUES ($1, $2, 'agent', $3, $4, now(), $5::jsonb)`,
@@ -5415,8 +5472,7 @@ apiRouter.post('/communications/messages', async (req, res, next) => {
         // Files and voice notes are kept privately; the message carries a download link that works for 7 days.
         const attached = await commAttachments(req.body.files);
         if (attached.error) return res.status(400).json({ error: attached.error + ' Your draft was kept.' });
-        if (attached.list.length) message = (message ? message + '\n\n' : '') + 'Attachments (links work for 7 days):\n' + attached.list.map(a => `• ${a.name}: ${a.url}`).join('\n');
-        if (!message || message.length > 10000) {
+        if ((!message && !attached.list.length) || message.length > 10000) {
             return res.status(400).json({ error: 'Enter a message of 1 to 10,000 characters.' });
         }
         const { rows: [thread] } = await pool.query(
@@ -5449,9 +5505,10 @@ apiRouter.post('/communications/messages', async (req, res, next) => {
             const original = rows.filter(r => !isInternalAlert(r.content)).map(r => /^Subject:\s*([\s\S]{1,200}?)\s+—\s/.exec(r.content)?.[1]).find(Boolean);
             subject = original ? (/^re:/i.test(original) ? readable(original) : `Re: ${readable(original)}`) : 'Your property';
         }
-        const carrier = await (META_PLATFORMS[thread.platform_id] ? MetaService.sendToThread(threadId, message) : isEmail
-            ? DeliveryService.email({ to, subject, text: message, leadName: thread.contact_name, propertyAddress: thread.property_address })
-            : DeliveryService.text({ to, message, leadName: thread.contact_name, propertyAddress: thread.property_address }));
+        const body = CommFiles.outgoingBody(message, attached.list);
+        const carrier = await (META_PLATFORMS[thread.platform_id] ? MetaService.sendToThread(threadId, body.plain) : isEmail
+            ? DeliveryService.email({ to, subject, text: body.plain, html: body.html, attachments: await CommFiles.graphAttachments(attached.list), leadName: thread.contact_name, propertyAddress: thread.property_address })
+            : DeliveryService.text({ to, message: body.plain, leadName: thread.contact_name, propertyAddress: thread.property_address }));
         if (!carrier?.success) {
             return res.status(503).json({ error: carrier?.provider === 'meta' && carrier.error ? `${carrier.error} Your draft was kept.` : `${carrier?.error || 'The delivery provider could not accept this message.'} Your draft was kept.` });
         }

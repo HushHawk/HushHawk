@@ -10,7 +10,8 @@ import { RbacService } from '../services/rbacService.js';
 const PUBLIC_EXACT = new Set(['/health', '/auth/login', '/auth/get-session', '/webhooks/meta', '/webhooks/kindporch']);
 const PUBLIC_PREFIXES = ['/track/']; // mailer QR landing pages visited by property owners
 // Calendar sign-in returns here from Google/Microsoft/Zoho without a HushHawk token; the single-use OAuth state proves who started it.
-const PUBLIC_PATTERNS = [/^\/calendar-sync\/(google|microsoft|zoho|webex)\/callback$/];
+// /f/... is a file link sent in an email or text; it only opens the one file its signature was made for (commFiles.js).
+const PUBLIC_PATTERNS = [/^\/calendar-sync\/(google|microsoft|zoho|webex)\/callback$/, /^\/f\/[0-9a-f-]{36}\/[A-Za-z0-9_-]{16,64}\/[^/]{1,400}$/];
 const WEBHOOK_PATTERNS = [
     /^\/webhooks\/(podio|smrtphone|batchleads)$/,
     /^\/integrations\/batchleads\/webhook$/

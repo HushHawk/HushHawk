@@ -1023,7 +1023,7 @@ test('email attachments: placeholders are tidied, files are kept, and only attac
         [`${thread}-m`, thread, JSON.stringify([{ fileId: 987654321, name: 'photo.jpg', mimetype: 'image/jpeg', size: 50000 }])]);
     const comms = await asJson(await json('GET', '/communications'));
     const m = comms.body.threads.find(t => t.id === thread).messages[0];
-    assert.deepEqual(m.attachments, [{ fileId: 987654321, name: 'photo.jpg', mimetype: 'image/jpeg', size: 50000 }]);
+    assert.deepEqual(m.attachments, [{ fileId: 987654321, name: 'photo.jpg', type: 'image/jpeg', kind: 'image', size: 50000, url: '/api/v1/communications/attachments/987654321', download: '/api/v1/communications/attachments/987654321?download=1' }]);
     const desk = await asJson(await json('GET', `/lead-desk/threads/${thread}`));
     assert.equal(desk.body.messages[0].attachments[0].name, 'photo.jpg');
 });
@@ -3069,4 +3069,40 @@ test('Deal Analyzer (Auto Analyzer kit): page-24 math, comparable rules, saved a
     } finally {
         await pool.query('DELETE FROM core.properties WHERE property_id = $1', [id]);
     }
+});
+
+test('Communications files: storage links in old messages become files, short links keep working and only for their file, big files arrive in pieces', async () => {
+    const C = await import('../backend/src/services/commFiles.js');
+    const old = 'Testing123\n\nAttachments (links work for 7 days):\n• icon.png: https://bucket.s3.us-east-2.amazonaws.com/comm-files/71b20589-9cb2-4667-bb50-faadb75f4920/icon.png?X-Amz-Algorithm=AWS4&X-Amz-Signature=abc\n• walk.mov: https://bucket.s3.us-east-2.amazonaws.com/comm-files/81b20589-9cb2-4667-bb50-faadb75f4920/walk.mov?X-Amz-Signature=abc';
+    const shown = C.present(old, [{ fileId: 12, name: 'Contract.PDF', mimetype: 'application/pdf', size: 2048 }], [{ text: 'Tour', url: 'https://youtu.be/abc' }]);
+    assert.equal(shown.text, 'Testing123', 'no storage address is left in the text');
+    assert.deepEqual(shown.attachments.map(a => [a.name, a.kind]), [['Contract.PDF', 'pdf'], ['icon.png', 'image'], ['walk.mov', 'video']]);
+    assert.ok(shown.attachments.every(a => a.url.startsWith('/api/v1/communications/') && a.download.includes('download=1')));
+    assert.equal(shown.links.length, 1);
+    process.env.FILE_LINK_SECRET = 'test-file-link-secret';
+    const key = 'comm-files/91b20589-9cb2-4667-bb50-faadb75f4920/Offer (final).pdf';
+    const link = C.publicLink(key);
+    assert.ok(!/[()\s]/.test(link), 'no spaces or brackets that break in mail programs');
+    const again = C.present(`Here\n\nAttachments:\n• Offer (final).pdf: ${link}`);
+    assert.equal(again.text, 'Here'); assert.equal(again.attachments[0].key, key);
+    const [, id, sig, name] = /\/f\/([^/]+)\/([^/]+)\/(.+)$/.exec(link);
+    assert.equal(C.keyFromLink(id, sig, decodeURIComponent(name)), key);
+    assert.equal(C.keyFromLink(id, sig, 'other.pdf'), null, 'a signature opens only its own file');
+    const out = C.outgoingBody('See the photos', [{ key, name: 'Offer (final).pdf' }]);
+    assert.ok(out.plain.includes(link) && out.html.includes(`href="${link}"`) && !out.plain.includes('amazonaws'));
+
+    // The short link answers without signing in; a forged one is refused.
+    const forged = await fetch(`${base}/f/${id}/${'A'.repeat(32)}/${name}`, { redirect: 'manual' });
+    assert.equal(forged.status, 404);
+    // Pieces: start, a piece, finish. Storage is not connected in tests, so the start is refused there.
+    const start = await json('POST', '/communications/files/start', { name: 'walk.mov', type: 'video/quicktime', size: 3 * 1024 * 1024 });
+    assert.equal(start.status, 503);
+    const big = await C.startUpload({ name: 'too big.mp4', size: C.COMM_FILE_LIMIT + 1 });
+    assert.match(big.error, /100 MB/);
+    const up = await C.startUpload({ name: '../walk tour.mov', type: '', size: 1000 });
+    assert.equal(up.parts, 1);
+    assert.match((await C.putChunk(up.uploadId, 3, Buffer.alloc(10))).error, /Unknown piece/);
+    assert.equal((await C.putChunk(up.uploadId, 0, Buffer.alloc(1000))).ok, true);
+    assert.match((await C.putChunk('../../etc', 0, Buffer.alloc(1))).error, /expired/);
+    assert.equal(C.typeOf('walk tour.mov'), 'video/quicktime'); assert.equal(C.kindOf(C.typeOf('scan.heic')), 'file');
 });

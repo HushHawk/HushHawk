@@ -206,6 +206,13 @@ export class StorageService {
         };
     }
 
+    /** Uploads a file from disk without reading it into memory (large Communications files). */
+    static async uploadStream({ objectKey, filePath, size, contentType = 'application/octet-stream' }) {
+        const { createReadStream } = await import('node:fs');
+        await s3Client.send(new PutObjectCommand({ Bucket: AWS_S3_BUCKET, Key: objectKey, Body: createReadStream(filePath), ContentLength: size, ContentType: contentType, ServerSideEncryption: 'AES256' }));
+        return { success: true, object_key: objectKey };
+    }
+
     /** Reads an object into memory (used for the mailing templates). */
     static async getObjectBuffer({ objectKey, maxBytes = 15 * 1024 * 1024 }) {
         if (!objectKey) throw new Error('Object key is required');
