@@ -876,6 +876,7 @@ export default {
 .sh-pad { padding: 16px 19px; }
 .sh .sh-owner { display: flex; align-items: center; gap: 12px; width: 100%; margin: 14px 0 10px; }
 .sh-owner b { display: block; font-size: 18px; margin-bottom: 2px; }
+.sh-owner b.sh-ell, .sh-who b.sh-ell { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; overflow-wrap: anywhere; }
 .sh-av { display: grid; place-items: center; width: 39px; height: 39px; flex: none; border-radius: 50%; font-weight: 700; font-size: 14px; background: linear-gradient(120deg, #225480, #163c64); color: #c4e9ff; border: 1px solid #437597; }
 .sh-av.gold { background: linear-gradient(135deg, #ffe698, #e6ac3f); color: #2d220e; border: 0; }
 .sh-av.big { width: 54px; height: 54px; font-size: 18px; }
@@ -906,13 +907,13 @@ export default {
 .sh .sh-node { position: absolute; display: flex; align-items: center; gap: 9px; width: 176px; height: 72px; padding: 9px; transform: translate(-50%, -50%); border-radius: 11px; background: linear-gradient(120deg, #173753, #10263d); border: 1px solid #447ca4; box-shadow: 0 6px 15px #0004; color: #fff; transition: transform .12s; }
 .sh .sh-node:hover { transform: translate(-50%, -54%); border-color: #78b6e6; }
 .sh-nt { min-width: 0; }
-.sh-node b { display: block; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 118px; margin-bottom: 3px; }
+.sh-node b { font-size: 14px; overflow: hidden; max-width: 120px; margin-bottom: 3px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.15; }
 .sh-node small { display: block; font-size: 12.5px !important; color: #b9d9ef !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 118px; }
 .sh-node .sh-av { width: 36px; height: 36px; font-size: 13px; }
 .sh .sh-node.root { width: 202px; height: 88px; border: 2px solid #f6c95f; background: linear-gradient(120deg, #413829, #1e2934); box-shadow: 0 0 30px #fcc24926; }
 .sh-node.root .sh-av { background: linear-gradient(135deg, #ffe698, #e6ac3f); color: #2d220e; border: 0; }
 .sh-node.root small { color: var(--gold) !important; }
-.sh-node.root b { font-size: 16px; max-width: 139px; }
+.sh-node.root b { font-size: 15.5px; max-width: 142px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.15; }
 .sh .sh-node.maybe { border: 1.5px dashed #ac9ff1; background: #202541; }
 .sh-node.maybe .sh-av { background: #3b3562; color: #d4caff; border-color: #7867b8; }
 .sh-node.maybe small { color: #c6b7ff !important; }
