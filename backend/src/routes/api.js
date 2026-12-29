@@ -55,6 +55,7 @@ import { readable, isInternalAlert, alertDetails } from '../services/emailConten
 import { isAutomatedSender } from '../services/leadClassifierService.js';
 import { teamMembers, nextOwner } from '../services/teamDirectory.js';
 import { lookupRouter } from './lookupRoutes.js';
+import { DealDeskService } from '../services/dealDeskService.js';
 import { requireSession, loginRateLimit, accountLocked, recordLoginFailure, clearLoginFailures, webhookUrl as signedWebhookUrl, publicWebhookUrl, actorName } from '../middleware/auth.js';
 
 export const apiRouter = Router();
@@ -4864,6 +4865,21 @@ apiRouter.put('/property-desk/:id/favorite', async (req, res) => {
 // Skip Hawk (Dec 29 layout): identity and relationship research on county parcels. Real records only; every decision is kept.
 const skipFail = (res, err) => res.status(err.status || 500).json({ error: err.message });
 const skip = fn => async (req, res) => { try { res.json(await fn(req)); } catch (err) { skipFail(res, err); } };
+// Deal Analyzer (Alex's Auto Analyzer kit): saved analyses, team defaults, review decisions and Deal Memory.
+apiRouter.get('/deal-desk/settings', skip(() => DealDeskService.settings()));
+apiRouter.put('/deal-desk/settings/:key', skip(req => DealDeskService.saveSetting(req.params.key, req.body || {}, req.user)));
+apiRouter.get('/deal-desk/saved', skip(() => DealDeskService.saved()));
+apiRouter.get('/deal-desk/incoming', skip(() => DealDeskService.incoming()));
+apiRouter.get('/deal-desk/queue', skip(() => DealDeskService.queue()));
+apiRouter.get('/deal-desk/outcomes', skip(() => DealDeskService.outcomes()));
+apiRouter.get('/deal-desk/:propertyId/analysis', skip(req => DealDeskService.analysis(req.params.propertyId)));
+apiRouter.put('/deal-desk/:propertyId/analysis', skip(req => DealDeskService.saveAnalysis(req.params.propertyId, req.body || {}, actorName(req))));
+apiRouter.get('/deal-desk/:propertyId/reviews', skip(req => DealDeskService.reviews(req.params.propertyId)));
+apiRouter.post('/deal-desk/:propertyId/reviews', skip(req => DealDeskService.review(req.params.propertyId, req.body || {}, actorName(req))));
+apiRouter.get('/deal-desk/:propertyId/memory', skip(req => DealDeskService.memory(req.params.propertyId)));
+apiRouter.post('/deal-desk/:propertyId/memory', skip(req => DealDeskService.lock(req.params.propertyId, req.body || {}, actorName(req))));
+apiRouter.post('/deal-desk/memory/:memoryId/actuals', skip(req => DealDeskService.actuals(req.params.memoryId, req.body || {}, actorName(req))));
+
 // Device alerts (Web Push) for the installed app on computers and phones.
 apiRouter.get('/push/key', skip(async () => ({ publicKey: await PushService.publicKey() })));
 apiRouter.post('/push/subscribe', skip(req => PushService.subscribe(req.user, req.body || {}, req.get('user-agent'))));

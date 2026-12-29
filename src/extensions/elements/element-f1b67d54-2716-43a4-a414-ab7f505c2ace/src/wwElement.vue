@@ -294,6 +294,7 @@ import PropertyDeskView from './views/PropertyDeskView.vue';
 import SkipBuddyView from './views/SkipBuddyView.vue';
 import SkipHawkView from './views/SkipHawkView.vue';
 import ForeclosureView from './views/ForeclosureView.vue';
+import DealDeskView from './views/DealDeskView.vue';
 import CountyOpsView from './views/CountyOpsView.vue';
 import CountyIntelView from './views/CountyIntelView.vue';
 import DealAnalyzerClientView from './views/DealAnalyzerClientView.vue';
@@ -325,7 +326,7 @@ const SECTION_TITLES = {
   'properties': 'Properties & Media Vault | HushHawk',
   'contacts': 'Contacts & Lead Intelligence | HushHawk',
   'communications': 'Omnichannel Communications | HushHawk',
-  'deal-analyzer': 'Wholesale Underwriting & MAO Engine | HushHawk',
+  'deal-analyzer': 'Deal Analyzer | HushHawk',
   'direct-mail': 'CrownKey Direct Mail Tracking | HushHawk',
   'automations': 'Event Automations & Webhooks | HushHawk',
   'county-data': 'Duval County Data Intelligence | HushHawk',
@@ -367,6 +368,7 @@ export default {
     SkipBuddyView,
     SkipHawkView,
     ForeclosureView,
+    DealDeskView,
     CountyOpsView,
     CountyIntelView,
     DealAnalyzerClientView,
@@ -568,7 +570,8 @@ export default {
         'automations': classic ? 'AutomationsView' : 'AutomationsClientView',
         'facebook-leads': 'FacebookLeadsView',
         'direct-mail': classic ? 'DirectMailView' : 'DirectMailClientView',
-        'deal-analyzer': classic ? 'DealAnalyzerView' : 'DealAnalyzerClientView',
+        // Auto Analyzer layout (Alex's Dec 29 kit); ?previous=1 keeps the earlier calculator for rollback.
+        'deal-analyzer': classic ? 'DealAnalyzerView' : (typeof window !== 'undefined' && /[?&]previous=1/.test(window.location.search)) ? 'DealAnalyzerClientView' : 'DealDeskView',
         'hawkai': 'HawkAIView',
         'digital-intelligence': 'DigitalIntelligenceView',
         'video-meetings': 'VideoMeetingsView',
