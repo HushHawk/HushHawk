@@ -24,7 +24,7 @@
 </template>
 
 <script>
-import { NAV_GROUPS, normalizePath, isPathOpen } from './hushhawkNav.js';
+import { NAV_GROUPS, normalizePath, isPathOpen, findNavItem } from './hushhawkNav.js';
 
 export default {
   name: 'HushHawkGroupedNav',
@@ -51,7 +51,7 @@ export default {
     },
     visibleGroups() {
       const allowed = Array.isArray(this.allowed) && this.allowed.length ? new Set(this.allowed.map(normalizePath)) : null;
-      return NAV_GROUPS.map(g => ({ ...g, items: allowed ? g.items.filter(i => allowed.has(i.path) || i.path === '/home') : g.items }))
+      return NAV_GROUPS.map(g => ({ ...g, items: allowed ? g.items.filter(i => allowed.has(normalizePath(i.path)) || i.path === '/home') : g.items }))
         .filter(g => g.items.length);
     }
   },
@@ -60,7 +60,7 @@ export default {
     setPinned(on) { this.pinned = on; try { localStorage.setItem('hh-nav-mode', on ? 'pinned' : 'auto'); } catch (e) { /* not saved */ } this.apply(); },
     peek(on) { if (!this.pinned) document.documentElement.classList.toggle('hh-nav-peek', on); },
     isOpen(item) { return isPathOpen(item.path); },
-    isActive(item) { return this.current === item.path || this.current.startsWith(item.path + '/'); }
+    isActive(item) { const f = findNavItem(this.current + (typeof window !== 'undefined' ? window.location.search : '')); return !!f && f.item.path === item.path; }
   }
 };
 </script>
