@@ -3003,3 +3003,70 @@ test('Device alerts (Web Push): payload encryption round-trips, only push servic
         await pool.query('DELETE FROM ops.push_subscriptions WHERE endpoint = $1', [endpoint]);
     }
 });
+
+test('Deal Analyzer (Auto Analyzer kit): page-24 math, comparable rules, saved analysis with revision check, reviews and Deal Memory', async () => {
+    const { calc, rank, defaults: s } = await import('../src/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/views/dealEngine.js');
+    const v = { price: 150000, arv: 250000, repair: 35000, rent: 2050, tax: 2400, ins: 1800 };
+    const f = calc(v, s, 1, true);
+    assert.deepEqual(f.offers, [137500, 142500, 147500, 151000], 'kit offer ladder');
+    assert.equal(f.flip, 35000); assert.equal(f.buyer, 160000); assert.equal(f.spread, 8500);
+    assert.equal(calc({ ...v, price: f.buyer }, s, 1, false).stress, -3750, 'buyer downside at the ceiling');
+    assert.equal(calc(v, s, 1, false).hard, 160000, 'direct purchase skips the spread');
+
+    const subject = { parcel: 'SUBJ', type: 'Single Family', address: '1 Test St', sq: 1450, beds: 3 };
+    const sale = (i, extra = {}) => ({ id: 'c' + i, parcel: 'P' + i, address: (100 + i) + ' Comp Ln', sq: 1450, beds: 3, distance: 0.1 * (i + 1), date: '2026-12-01', value: 250000 + i * 1000, source: 'County qualified sale', status: 'closed', armLength: true, condition: 'arv', type: 'Single Family', ...extra });
+    const scan = rank(subject, [sale(0), sale(1), sale(2), sale(3, { parcel: 'SUBJ' }), sale(4, { condition: 'unknown' }), sale(5, { distance: 2 })], {}, '2026-12-29');
+    assert.equal(scan.groups[1].used.length, 3);
+    assert.equal(scan.groups[1].value, 251000, 'median of accepted sales');
+    assert.equal(scan.groups[0].reason, 'Insufficient records', 'no as-is sales without a recorded condition');
+    assert.equal(scan.rejected.length, 3, 'subject, unknown condition and outside radius are excluded');
+
+    const { rows: [county] } = await pool.query("SELECT county_id FROM ref.counties WHERE county_code = 'DUV'");
+    const tag = `DA${Date.now() % 1000000}`;
+    const { rows: [p] } = await pool.query(`INSERT INTO core.properties (county_id, parcel_raw, parcel_match, address_line1, city, state_code, postal_code, metadata)
+        VALUES ($1, $2, $2, '1000 Analyzer Test St', 'Jacksonville', 'FL', '32202', '{"bedrooms":3,"bathrooms":2,"living_area_sqft":1450}') RETURNING property_id`, [county.county_id, tag]);
+    const id = p.property_id;
+    try {
+        const st = await asJson(await json('GET', '/deal-desk/settings'));
+        assert.equal(st.status, 200); assert.equal(st.body.presets.buy, 55); assert.equal(st.body.rules.radius, 0.5);
+        assert.equal((await json('PUT', '/deal-desk/settings/presets', { ...s, buy: 70 })).status, 400, 'acquisition above buyer percentage');
+
+        assert.equal((await asJson(await json('GET', `/deal-desk/${id}/analysis`))).body.revision, 0);
+        const data = { v: { ...v, sq: 1450, beds: 3, baths: 2 }, mode: 1, wholesale: true, signature: 'x' };
+        const first = await asJson(await json('PUT', `/deal-desk/${id}/analysis`, { data, revision: 0 }));
+        assert.equal(first.status, 200, JSON.stringify(first.body)); assert.equal(first.body.revision, 1);
+        assert.equal((await json('PUT', `/deal-desk/${id}/analysis`, { data, revision: 0 })).status, 409, 'a second first save is refused');
+        assert.equal((await asJson(await json('PUT', `/deal-desk/${id}/analysis`, { data: { ...data, mode: 0 }, revision: 1 }))).body.revision, 2);
+        assert.equal((await json('PUT', `/deal-desk/${id}/analysis`, { data, revision: 1 })).status, 409, 'stale revision');
+        assert.equal((await json('PUT', `/deal-desk/${id}/analysis`, { data: { ...data, v: { price: -5 } }, revision: 2 })).status, 400);
+        assert.ok((await asJson(await json('GET', '/deal-desk/saved'))).body.deals.some(d => d.propertyId === id));
+
+        const sig = 'a'.repeat(64);
+        const base = { reviewer: 'DE', note: 'Comps checked', checks: [true, true, false], signature: sig, price: 150000, hard: 151000, mode: 1, route: 'Wholesale', after: null };
+        assert.equal((await json('POST', `/deal-desk/${id}/reviews`, { ...base, status: 'Reviewed' })).status, 400, 'all checks are required');
+        assert.equal((await json('POST', `/deal-desk/${id}/reviews`, { ...base, status: 'Reviewed', checks: [true, true, true], price: 160000 })).status, 400, 'price above the limit');
+        const held = await asJson(await json('POST', `/deal-desk/${id}/reviews`, { ...base, status: 'On hold' }));
+        assert.equal(held.status, 200, JSON.stringify(held.body));
+        assert.equal((await json('POST', `/deal-desk/${id}/reviews`, { ...base, status: 'In review' })).status, 409, 'a decision recorded in between');
+        const ok = await asJson(await json('POST', `/deal-desk/${id}/reviews`, { ...base, status: 'Reviewed', checks: [true, true, true], after: held.body.id }));
+        assert.equal(ok.status, 200);
+        const q = (await asJson(await json('GET', '/deal-desk/queue'))).body.queue.find(x => x.propertyId === id);
+        assert.equal(q.status, 'Reviewed'); assert.equal(q.changed, true, 'saved analysis has a different fingerprint');
+
+        assert.equal((await json('POST', `/deal-desk/${id}/memory`, { type: 1, plan: { price: 150000 }, snapshot: {} })).status, 400, 'every plan figure is needed');
+        const lock = await asJson(await json('POST', `/deal-desk/${id}/memory`, { type: 1, plan: { price: 150000, repairs: 35000, exit: 250000, expenses: 30000, days: 90 }, snapshot: { v }, limit: 151000 }));
+        assert.equal(lock.status, 200, JSON.stringify(lock.body));
+        assert.equal((await json('POST', `/deal-desk/memory/${lock.body.id}/actuals`, { data: { price: 148000, repairs: 41500, exit: 247000, expenses: 32500, days: 121 }, note: '' })).status, 400, 'a reason is required');
+        const act = await asJson(await json('POST', `/deal-desk/memory/${lock.body.id}/actuals`, { data: { price: 148000, repairs: 41500, exit: 247000, expenses: 32500, days: 121 }, note: 'Closing statement', after: null }));
+        assert.equal(act.status, 200, JSON.stringify(act.body));
+        const rec = act.body.book[0], a = rec.revisions[0];
+        assert.equal(a.exit - a.price - a.repairs - a.expenses, 25000, 'kit worked example: profit falls from 35,000 to 25,000');
+        assert.equal((await json('POST', `/deal-desk/memory/${lock.body.id}/actuals`, { data: { ...a, repairs: 41000 }, note: 'Corrected invoice', after: null })).status, 409, 'stale correction');
+        assert.equal((await asJson(await json('POST', `/deal-desk/memory/${lock.body.id}/actuals`, { data: { price: 148000, repairs: 41000, exit: 247000, expenses: 32500, days: 121 }, note: 'Corrected invoice', after: a.id }))).body.book[0].revisions.length, 2);
+        const out = (await asJson(await json('GET', '/deal-desk/outcomes'))).body.outcomes.filter(o => o.propertyId === id);
+        assert.equal(out.length, 1); assert.equal(out[0].a.repairs, 41000, 'the latest correction counts');
+        assert.equal((await asJson(await json('GET', '/deal-desk/incoming'))).status, 200);
+    } finally {
+        await pool.query('DELETE FROM core.properties WHERE property_id = $1', [id]);
+    }
+});

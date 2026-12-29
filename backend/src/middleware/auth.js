@@ -27,6 +27,7 @@ export const SECTION_RULES = [
     [/^\/vault(\/|$)/, ['/vault', '/properties', '/contracts']],
     [/^\/deal-funnel(\/|$)/, ['/acquisitions', '/home', '/dispositions', '/contracts']],
     [/^\/deal-analysis(\/|$)/, ['/deal-analyzer', '/seller-leads']],
+    [/^\/deal-desk(\/|$)/, ['/deal-analyzer']],
     [/^\/dispositions(\/|$)/, ['/dispositions']],
     [/^\/(buyers|cash-buyers)(\/|$)/, ['/cash-buyers', '/dispositions']],
     [/^\/marketing(\/|$)/, ['/marketing']],
