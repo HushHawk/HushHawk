@@ -2887,10 +2887,16 @@ test('Foreclosure (FORE, Duval field guide): complete batches only, replay adds 
         const ok = await load(`${tag}-1`, good);
         assert.equal(ok.body.status, 'complete', JSON.stringify(ok.body));
         assert.equal(ok.body.new, 4);
+        const bells = (await pool.query(`SELECT title, priority, action_url FROM ops.notifications WHERE metadata->>'case' = $1`, [caseId])).rows;
+        assert.equal(bells.length, 1, 'one bell per case, for its latest key step');
+        assert.equal(bells[0].title, 'Foreclosure · Sale notice');
+        assert.equal(bells[0].priority, 'HIGH');
+        assert.ok((await pool.query(`SELECT 1 FROM ops.notifications WHERE metadata->>'batch' = $1`, [`${tag}-bad`])).rows.length, 'a refused batch warns the team');
         assert.equal((await load(`${tag}-1`, good)).status, 409, 'the same batch ID cannot load twice');
         const replay = await load(`${tag}-2`, good);
         assert.equal(replay.body.repeated, 4, 'a replayed batch adds nothing');
         assert.equal(replay.body.new, 0);
+        assert.equal((await pool.query(`SELECT count(*)::int n FROM ops.notifications WHERE metadata->>'case' = $1`, [caseId])).rows[0].n, 1, 'a replay rings no new bell');
 
         let c = await asJson(await json('GET', `/foreclosure/cases/${caseId}`));
         assert.equal(c.status, 200, JSON.stringify(c.body));
@@ -2939,6 +2945,7 @@ test('Foreclosure (FORE, Duval field guide): complete batches only, replay adds 
         const sh = await asJson(await json('GET', `/skip-hawk/file/DUV/${parcel}`));
         assert.ok(sh.body.signals.some(s => s.code === 'FORE' && s.caseId === caseId), 'the case shows on the Skip Hawk property file');
     } finally {
+        await pool.query(`DELETE FROM ops.notifications WHERE metadata->>'case' = $1 OR metadata->>'batch' LIKE $2`, [caseId, tag + '%']);
         await pool.query('DELETE FROM fore.case_log WHERE case_id = $1', [caseId]);
         await pool.query('DELETE FROM fore.events WHERE case_id = $1', [caseId]);
         await pool.query('DELETE FROM fore.documents WHERE case_id = $1', [caseId]);

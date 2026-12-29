@@ -161,6 +161,33 @@ export function currentSale(events) {
     return cur ? { at: cur.sale_at, previous: cur.previous_sale_at, status: cur.sale_status, signal: cur.signal_id } : null;
 }
 
+/** Signals worth a bell for the team: judgment, sale set or moved, sale held, sale cancelled, title. */
+const ALERT_SIGNALS = { 'FORE-10': 'Judgment entered', 'FORE-11': 'Sale notice', 'FORE-13': 'Sale scheduled', 'FORE-14': 'Sale cancelled', 'FORE-15': 'Sale reset',
+    'FORE-16': 'Sale held / stayed', 'FORE-17': 'Sold at auction', 'FORE-18': 'Certificate of sale', 'FORE-19': 'Certificate of title' };
+const bell = (title, body, priority, color, url, meta) => pool.query(`INSERT INTO ops.notifications (title, body, category, priority, color, icon, action_url, metadata) VALUES ($1, $2, 'FORECLOSURE', $3, $4, 'gavel', $5, $6)`,
+    [title.slice(0, 255), body, priority, color, url, JSON.stringify(meta)]);
+
+/** Tells the team about a batch: one bell per case that moved to a key stage, a short summary for the rest, and a warning when a batch is refused. Never blocks the import. */
+async function notifyTeam(m, v, counts, alerts) {
+    try {
+        if (v.status !== 'complete') {
+            await bell(`Foreclosure file not loaded: ${m.batchId}`, `${m.source} batch was ${v.status}. ${v.why || ''} Nothing was saved and the checkpoint did not move.`.trim(), 'HIGH', 'red', '/county-data?view=foreclosure', { batch: m.batchId });
+            return;
+        }
+        const latest = new Map();
+        for (const r of alerts) if (!latest.has(r.case_id) || String(r.effective_date || '') >= String(latest.get(r.case_id).effective_date || '')) latest.set(r.case_id, r);
+        const key = [...latest.values()].filter(r => ALERT_SIGNALS[r.signal_id]);
+        for (const r of key.slice(0, 25)) {
+            const sale = r.sale_at ? ` Sale ${new Date(r.sale_at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })} ET.` : '';
+            const urgent = ['FORE-11', 'FORE-13', 'FORE-15', 'FORE-16'].includes(r.signal_id);
+            await bell(`Foreclosure · ${ALERT_SIGNALS[r.signal_id]}`, `Case ${r.case_id}${r.parcel_re ? ' · RE# ' + r.parcel_re : ''}.${sale} Source ${r.source}.`, urgent ? 'HIGH' : 'MEDIUM', urgent ? 'gold' : 'blue',
+                '/county-data?view=foreclosure&case=' + encodeURIComponent(r.case_id), { case: r.case_id, signal: r.signal_id, batch: m.batchId });
+        }
+        const rest = latest.size - Math.min(key.length, 25);
+        if (rest > 0) await bell('Foreclosure updates loaded', `${rest} more case(s) changed in ${m.batchId} (${counts.new} new, ${counts.updated} updated rows).`, 'NORMAL', 'blue', '/county-data?view=foreclosure', { batch: m.batchId });
+    } catch (e) { console.warn('[Foreclosure notify]', e.message); }
+}
+
 /** Same content from a replayed file gives the same fingerprint, so it is counted as already on file. */
 const fingerprint = values => crypto.createHash('sha256').update(JSON.stringify(values.map(v => v == null ? null : String(v)))).digest('hex');
 
@@ -240,6 +267,7 @@ export class ForeclosureService {
         rows.forEach(r => { const k = [r.case_id, r.source, r.event_id, r.version].join('|'); if (seen.has(k)) problems.push(`Event ${r.event_id} on ${r.case_id} appears twice in this file`); seen.add(k); });
         const v = verdict(m, table.length, problems);
         const counts = { observed: table.length, new: 0, updated: 0, repeated: 0, rejected: checked.filter(c => c.error).length };
+        let alerts = [];
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -247,6 +275,7 @@ export class ForeclosureService {
                 // The batch row goes first so events can point at it.
                 await recordBatch(client, m, counts, 'complete', [], actor);
                 const touched = new Set();
+                alerts = [];
                 for (const r of rows) {
                     await client.query(`INSERT INTO fore.cases (case_id, county_code) VALUES ($1, $2) ON CONFLICT (case_id) DO NOTHING`, [r.case_id, COUNTY]);
                     await client.query(`UPDATE fore.cases SET court_status = COALESCE($2, court_status), parcel_re = COALESCE(parcel_re, $3),
@@ -260,7 +289,9 @@ export class ForeclosureService {
                         if (old.rows[0].content_hash === hash) { counts.repeated++; continue; }
                         await client.query(`UPDATE fore.events SET ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')}, content_hash = $${cols.length + 2}, batch_id = $${cols.length + 3} WHERE id = $1`, [old.rows[0].id, ...cols.map(c => r[c]), hash, m.batchId]);
                         counts.updated++;
+                        if (!m.backfill && r.signal_id) alerts.push(r);
                     } else {
+                        if (!m.backfill && r.signal_id) alerts.push(r);
                         await client.query(`INSERT INTO fore.events (case_id, event_id, source, version, backfill, batch_id, content_hash, ${cols.join(', ')})
                             VALUES ($1,$2,$3,$4,$5,$6,$7,${cols.map((_, i) => '$' + (i + 8)).join(',')})`, [r.case_id, r.event_id, r.source, r.version, m.backfill, m.batchId, hash, ...cols.map(c => r[c])]);
                         counts.new++;
@@ -275,6 +306,7 @@ export class ForeclosureService {
         } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
         await audit(pool, { actor, action: 'FORE_BATCH_' + v.status.toUpperCase(), entityType: 'FORE_BATCH', entityId: crypto.randomUUID(), diff: { batch: m.batchId, source: m.source, ...counts } });
         cache = null;
+        await notifyTeam(m, v, counts, alerts);
         return { batchId: m.batchId, status: v.status, message: v.why || `Loaded: ${counts.new} new, ${counts.updated} updated, ${counts.repeated} already on file.`, ...counts, problems: problems.slice(0, 50) };
     }
 
