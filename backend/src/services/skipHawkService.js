@@ -288,7 +288,13 @@ export class SkipHawkService {
             x.contacts = x.contacts.filter(k => k.kind !== 'Mailing');
         }
         const owner = people[0];
-        const sigs = signalRows(r.signals, roll).concat(pillars.rows.filter(e => !(r.signals || []).includes(e.pillar_code)).map(e => ({
+        const fore = await pool.query(`SELECT c.case_id, e.signal_id, s.label, e.effective_date::text AS effective_date, e.entered_date::text AS entered_date, e.created_at FROM fore.cases c
+            JOIN LATERAL (SELECT signal_id, effective_date, entered_date, created_at FROM fore.events x WHERE x.case_id = c.case_id AND x.signal_id IS NOT NULL
+              ORDER BY coalesce(x.effective_date, x.entered_date) DESC NULLS LAST, x.id DESC LIMIT 1) e ON true
+            LEFT JOIN fore.signal_map s ON s.signal_id = e.signal_id WHERE c.county_code = $1 AND c.parcel_id = $2`, [c, p]).catch(() => ({ rows: [] }));
+        const foreRows = fore.rows.map(f => ({ code: 'FORE', label: 'Foreclosure · ' + (f.label || f.signal_id), hint: 'Case ' + f.case_id, seller: true, source: 'Duval Clerk',
+            caseId: f.case_id, date: f.effective_date || f.entered_date || new Date(f.created_at).toISOString().slice(0, 10) }));
+        const sigs = foreRows.concat(signalRows(r.signals, roll)).concat(pillars.rows.filter(e => !(r.signals || []).includes(e.pillar_code)).map(e => ({
             code: e.pillar_code, label: e.name, hint: e.case_reference ? 'Case ' + e.case_reference : '', seller: true, source: 'Recorded event', date: e.event_date ? new Date(e.event_date).toISOString().slice(0, 10) : new Date(e.created_at).toISOString().slice(0, 10)
         })));
         return {

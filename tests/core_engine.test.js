@@ -2854,3 +2854,97 @@ test('Skip Hawk (Dec 29 layout): deed names, possible links, reviewed connection
         await pool.query('DELETE FROM intel.county_parcels WHERE parcel_id = ANY($1)', [[A, B, C]]);
     }
 });
+
+test('Foreclosure (FORE, Duval field guide): complete batches only, replay adds nothing, stages, parcel link, CrownKey and the snapshot check', async () => {
+    const { stageOf, dateOnly, compareSnapshot } = await import('../backend/src/services/foreclosureService.js');
+    assert.equal(dateOnly('').value, null, 'unknown stays empty');
+    assert.equal(dateOnly('0').ok, false, 'never a zero date');
+    assert.equal(dateOnly('12/17/2026').value, '2026-12-17');
+    assert.equal(stageOf([{ signal_id: 'FORE-01' }, { signal_id: 'FORE-10' }, { signal_id: 'FORE-13' }]), 'auction');
+    assert.equal(stageOf([{ signal_id: 'FORE-10' }, { signal_id: 'FORE-13' }, { signal_id: 'FORE-14' }]), 'judgment', 'a cancelled sale falls back to the judgment');
+    assert.equal(stageOf([{ signal_id: 'FORE-13' }, { signal_id: 'FORE-16' }]), 'hold');
+    assert.equal(stageOf([{ signal_id: 'FORE-16' }, { signal_id: 'FORE-17' }]), 'closed');
+    assert.equal(stageOf([{ signal_id: 'FORE-18' }, { signal_id: 'FORE-19' }]), 'title_filed');
+
+    const tag = `FC${Date.now() % 1000000}`, parcel = `${tag}0000R`, caseId = `16-2026-CA-${tag}-AXXX-MA`;
+    await pool.query(`INSERT INTO intel.county_parcels (county_code, parcel_id, address_line1, city, postal_code, owner_name, roll_year) VALUES ('DUV', $1, '7 FORE TEST DR', 'JACKSONVILLE', '32210', 'ZQFORE OWEN', 2026)`, [parcel]);
+    const H = 'case_id,case_alias,court_status,parcel_RE,crownkey,event_id,signal_id,raw_description,effective_date,entered_date,recorded_at,sale_occurrence,previous_sale_at,sale_at,sale_status,source,source_url,source_locator,version,observed_at,review_reason';
+    const row = (ev, sig, eff, extra = {}) => [caseId, '2026-CA-' + tag, 'OPEN', `${tag}-0000`, '', ev, sig, `"${sig} test, with comma"`, eff, eff, '', extra.occ || '', '', extra.sale || '', extra.status || '', 'CORE', '', 'D' + ev, '1', '', ''].join(',');
+    const good = [H, row('3', 'FORE-01', '2026-01-02'), row('4', 'FORE-02', '2026-01-05'), row('37', 'FORE-10', '2026-12-17'),
+        row('40', 'FORE-11', '2026-12-22', { occ: 1, sale: '2027-02-02T11:00:00-05:00', status: 'scheduled' })].join('\n');
+    const load = async (batchId, csv, extra = {}) => asJson(await json('POST', '/foreclosure/import/events', { batchId, source: 'CORE', csv, cutoffAt: '2026-12-28T00:00:00Z', ...extra }));
+    try {
+        const bad = await load(`${tag}-bad`, good + '\n' + row('41', 'FORE-99', '0'));
+        assert.equal(bad.status, 200, JSON.stringify(bad.body));
+        assert.equal(bad.body.status, 'partial', 'one bad row stops the whole batch');
+        assert.equal(bad.body.rejected, 1);
+        assert.equal((await pool.query('SELECT count(*)::int n FROM fore.events WHERE case_id = $1', [caseId])).rows[0].n, 0, 'nothing written from a partial batch');
+        assert.equal((await pool.query(`SELECT count(*)::int n FROM fore.checkpoints WHERE batch_id = $1`, [`${tag}-bad`])).rows[0].n, 0);
+        const short = await load(`${tag}-short`, good, { expectedRows: 5 });
+        assert.equal(short.body.status, 'partial', 'provider total must match');
+        assert.equal((await load(`${tag}-empty`, H)).body.status, 'failed', 'an empty file never replaces records');
+
+        const ok = await load(`${tag}-1`, good);
+        assert.equal(ok.body.status, 'complete', JSON.stringify(ok.body));
+        assert.equal(ok.body.new, 4);
+        assert.equal((await load(`${tag}-1`, good)).status, 409, 'the same batch ID cannot load twice');
+        const replay = await load(`${tag}-2`, good);
+        assert.equal(replay.body.repeated, 4, 'a replayed batch adds nothing');
+        assert.equal(replay.body.new, 0);
+
+        let c = await asJson(await json('GET', `/foreclosure/cases/${caseId}`));
+        assert.equal(c.status, 200, JSON.stringify(c.body));
+        assert.equal(c.body.stage, 'auction');
+        assert.equal(c.body.parcelId, parcel, 'RE# with a dash resolves to the roll parcel');
+        assert.equal(c.body.crownkey, `DUV-${parcel}-FORE-001`);
+        assert.equal(c.body.timeline.length, 4);
+        assert.equal(c.body.timeline[0].description, 'FORE-01 test, with comma');
+        assert.equal(c.body.timeline[3].recorded, null, 'unknown recorded time stays empty');
+        assert.equal(new Date(c.body.nextSale).toISOString(), '2027-02-02T16:00:00.000Z', 'sale time keeps its offset');
+
+        const sum = await asJson(await json('GET', '/foreclosure/summary'));
+        assert.equal(sum.body.views.length, 8);
+        assert.ok(sum.body.views.find(v => v.key === 'auction').count >= 1);
+        const list = await asJson(await json('GET', `/foreclosure/cases?view=auction&q=${tag}`));
+        assert.equal(list.body.rows[0].caseId, caseId);
+
+        assert.equal((await json('POST', `/foreclosure/cases/${caseId}/actions`, { action: 'hold' })).status, 400, 'a reason is required');
+        c = await asJson(await json('POST', `/foreclosure/cases/${caseId}/actions`, { action: 'hold', reason: 'Bankruptcy filing seen on docket' }));
+        assert.equal(c.body.stage, 'hold');
+        c = await asJson(await json('POST', `/foreclosure/cases/${caseId}/actions`, { action: 'release', reason: 'Stay lifted' }));
+        assert.equal(c.body.stage, 'auction');
+        assert.equal(c.body.log.length, 2);
+
+        const MH = 'batch_id,case_id,source,source_url,line_id,document_id,attachment_id,raw_label,image_state,expected_pages,observed_pages,status,file_path,sha256,version,reviewer,reason';
+        const man = [MH, `,${caseId},CORE,,1,,,Case classification,,,,no_image_listed,,,,,`, `,${caseId},CORE,,2,D2,,Cover sheet,Ready to view,3,3,verified,,,,,`,
+            `,${caseId},CORE,,3,D3,,Complaint,Ready to view,26,,pending,,,,,`].join('\n');
+        const m1 = await asJson(await json('POST', '/foreclosure/import/manifest', { batchId: `${tag}-m1`, source: 'CORE', csv: man }));
+        assert.equal(m1.body.status, 'complete', JSON.stringify(m1.body));
+        assert.equal(m1.body.unresolved, 1);
+        c = await asJson(await json('GET', `/foreclosure/cases/${caseId}`));
+        assert.equal(c.body.reconcile.images, 2);
+        assert.equal(c.body.reconcile.balanced, true);
+        assert.ok(c.body.needsReview, 'an unresolved file keeps the case in Needs Review');
+        const wrongVerify = await asJson(await json('POST', '/foreclosure/import/manifest', { batchId: `${tag}-m2`, source: 'CORE', csv: [MH, `,${caseId},CORE,,4,D4,,Notice,,2,1,verified,,,,,`].join('\n') }));
+        assert.equal(wrongVerify.body.status, 'partial', 'verified needs matching page counts');
+
+        const snap = 'snapshot,case_id,line,document,expected_status,expected_pages\n' + [`2026-12-28,${caseId},1,,no_image_listed,`, `2026-12-28,${caseId},2,D2,listed,3`, `2026-12-28,${caseId},3,D3,listed,26`].join('\n');
+        const chk = await asJson(await json('POST', '/foreclosure/check-snapshot', { csv: snap }));
+        assert.equal(chk.body.ok, false, 'D3 is still pending, so the check fails');
+        assert.deepEqual(chk.body.errors, ['Line 3 requires observed_pages=26', 'Line 3 requires status=verified']);
+        assert.equal(compareSnapshot([{ line: '1', document: '', expected_pages: '' }], [{ line_id: '1', document_id: '', expected_pages: null, observed_pages: null, status: 'no_image_listed' }], 'X').ok, true);
+
+        const rep = await asJson(await json('GET', '/foreclosure/report'));
+        assert.ok(rep.body.totals.failures >= 3);
+        const sh = await asJson(await json('GET', `/skip-hawk/file/DUV/${parcel}`));
+        assert.ok(sh.body.signals.some(s => s.code === 'FORE' && s.caseId === caseId), 'the case shows on the Skip Hawk property file');
+    } finally {
+        await pool.query('DELETE FROM fore.case_log WHERE case_id = $1', [caseId]);
+        await pool.query('DELETE FROM fore.events WHERE case_id = $1', [caseId]);
+        await pool.query('DELETE FROM fore.documents WHERE case_id = $1', [caseId]);
+        await pool.query('DELETE FROM fore.cases WHERE case_id = $1', [caseId]);
+        await pool.query(`DELETE FROM fore.checkpoints WHERE batch_id LIKE $1`, [tag + '%']);
+        await pool.query(`DELETE FROM fore.batches WHERE batch_id LIKE $1`, [tag + '%']);
+        await pool.query(`DELETE FROM intel.county_parcels WHERE county_code = 'DUV' AND parcel_id = $1`, [parcel]);
+    }
+});

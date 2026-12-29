@@ -7,6 +7,7 @@ export const NAV_GROUPS = [
   { label: 'Data & Property', items: [
     { name: 'Properties', path: '/properties' },
     { name: 'County Data', path: '/county-data' },
+    { name: 'Foreclosure', path: '/county-data?view=foreclosure' },
     { name: 'Skip Hawk', path: '/skip-tracing' },
     { name: 'Deal Analyzer', path: '/deal-analyzer' }
   ] },
@@ -48,14 +49,19 @@ export const NAV_GROUPS = [
 export const PATH_ALIASES = { '/': '/home', '/vault': '/document-center', '/facebook-leads': '/digital-intelligence' };
 
 export function normalizePath(path) {
-  const clean = String(path || '/').toLowerCase().replace(/\/+$/, '') || '/';
+  const clean = String(path || '/').split('?')[0].toLowerCase().replace(/\/+$/, '') || '/';
   return PATH_ALIASES[clean] || clean;
 }
 
 export function findNavItem(path) {
   const p = normalizePath(path);
+  const q = String(path || '').includes('?') ? String(path).slice(String(path).indexOf('?')) : (typeof window !== 'undefined' ? window.location.search : '');
   for (const group of NAV_GROUPS) {
-    const item = group.items.find(i => p === i.path || p.startsWith(i.path + '/'));
+    const sub = group.items.find(i => i.path.includes('?') && p === normalizePath(i.path) && q.includes(i.path.split('?')[1]));
+    if (sub) return { group, item: sub };
+  }
+  for (const group of NAV_GROUPS) {
+    const item = group.items.find(i => !i.path.includes('?') && (p === i.path || p.startsWith(i.path + '/')));
     if (item) return { group, item };
   }
   return null;

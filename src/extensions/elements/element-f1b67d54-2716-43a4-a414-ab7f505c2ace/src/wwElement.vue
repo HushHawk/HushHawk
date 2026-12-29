@@ -293,6 +293,7 @@ import PropertiesClientView from './views/PropertiesClientView.vue';
 import PropertyDeskView from './views/PropertyDeskView.vue';
 import SkipBuddyView from './views/SkipBuddyView.vue';
 import SkipHawkView from './views/SkipHawkView.vue';
+import ForeclosureView from './views/ForeclosureView.vue';
 import CountyOpsView from './views/CountyOpsView.vue';
 import CountyIntelView from './views/CountyIntelView.vue';
 import DealAnalyzerClientView from './views/DealAnalyzerClientView.vue';
@@ -365,6 +366,7 @@ export default {
     PropertyDeskView,
     SkipBuddyView,
     SkipHawkView,
+    ForeclosureView,
     CountyOpsView,
     CountyIntelView,
     DealAnalyzerClientView,
@@ -552,7 +554,7 @@ export default {
         'cash-buyers': classic ? 'CashBuyersView' : 'CashBuyersClientView',
         'marketing': classic ? 'MarketingView' : 'MarketingClientView',
         // County Intelligence layout (Dec 27 kit); ?previous=1 keeps the earlier operations page for rollback.
-        'county-data': classic ? 'CountyDataView' : (typeof window !== 'undefined' && /[?&]previous=1/.test(window.location.search)) ? 'CountyOpsView' : 'CountyIntelView',
+        'county-data': classic ? 'CountyDataView' : (typeof window !== 'undefined' && /[?&]view=foreclosure/.test(window.location.search)) ? 'ForeclosureView' : (typeof window !== 'undefined' && /[?&]previous=1/.test(window.location.search)) ? 'CountyOpsView' : 'CountyIntelView',
         'skip-tracing': classic ? 'SkipTracingView' : (typeof window !== 'undefined' && /[?&]previous=1/.test(window.location.search)) ? 'SkipBuddyView' : 'SkipHawkView',
         'contracts': 'ContractsClientView',
         'follow-ups': 'FollowUpsClientView',
@@ -799,7 +801,7 @@ export default {
     updateDocumentTitle(section) {
       if (typeof document !== 'undefined') {
         const sec = (section || this.selectedSection || 'home').toLowerCase();
-        document.title = SECTION_TITLES[sec] || 'HushHawk | Property Intelligence & CrownKey';
+        document.title = (sec === 'county-data' && /[?&]view=foreclosure/.test(window.location.search)) ? 'Foreclosure | HushHawk' : (SECTION_TITLES[sec] || 'HushHawk | Property Intelligence & CrownKey');
       }
     },
     updateClock() {

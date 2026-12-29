@@ -36,6 +36,7 @@ import { CountyParcelService, PARCEL_SIGNALS } from '../services/countyParcelSer
 import { CountyIntelService } from '../services/countyIntelService.js';
 import { PropertyDeskService } from '../services/propertyDeskService.js';
 import { SkipHawkService } from '../services/skipHawkService.js';
+import { ForeclosureService } from '../services/foreclosureService.js';
 import { TaxDelinquentService } from '../services/taxDelinquentService.js';
 import { ParcelLookupService } from '../services/parcelLookupService.js';
 import { BackupService } from '../services/backupService.js';
@@ -4862,6 +4863,17 @@ apiRouter.put('/property-desk/:id/favorite', async (req, res) => {
 // Skip Hawk (Dec 29 layout): identity and relationship research on county parcels. Real records only; every decision is kept.
 const skipFail = (res, err) => res.status(err.status || 500).json({ error: err.message });
 const skip = fn => async (req, res) => { try { res.json(await fn(req)); } catch (err) { skipFail(res, err); } };
+// Foreclosure signal (FORE), from Alex's Duval foreclosure field guide. Imports are batches in the guide's CSV templates.
+apiRouter.get('/foreclosure/summary', skip(() => ForeclosureService.summary()));
+apiRouter.get('/foreclosure/signals', skip(async () => ({ signals: await ForeclosureService.signals() })));
+apiRouter.get('/foreclosure/cases', skip(req => ForeclosureService.cases(req.query)));
+apiRouter.get('/foreclosure/cases/:id', skip(req => ForeclosureService.case(req.params.id)));
+apiRouter.post('/foreclosure/cases/:id/actions', skip(req => ForeclosureService.act(req.params.id, req.body || {}, actorName(req))));
+apiRouter.get('/foreclosure/report', skip(() => ForeclosureService.report()));
+const foreAdmin = fn => async (req, res) => { if (!req.user?.isAdmin) return res.status(403).json({ error: 'Only an administrator can load foreclosure files.' }); return skip(fn)(req, res); };
+apiRouter.post('/foreclosure/import/events', foreAdmin(req => ForeclosureService.importEvents(req.body || {}, actorName(req))));
+apiRouter.post('/foreclosure/import/manifest', foreAdmin(req => ForeclosureService.importManifest(req.body || {}, actorName(req))));
+apiRouter.post('/foreclosure/check-snapshot', skip(req => ForeclosureService.checkSnapshot((req.body || {}).csv)));
 apiRouter.get('/skip-hawk/summary', skip(req => SkipHawkService.summary(req.query.zip)));
 apiRouter.get('/skip-hawk/start', skip(() => SkipHawkService.start()));
 apiRouter.get('/skip-hawk/search', skip(req => SkipHawkService.search(req.query)));
