@@ -61,12 +61,36 @@ function secret() {
 }
 const sign = (id, name) => crypto.createHmac('sha256', secret()).update(`comm-file:${id}/${name}`).digest('base64url').slice(0, 32);
 
+const pathName = n => encodeURIComponent(n).replace(/\(/g, '%28').replace(/\)/g, '%29');
+
+/** The signed path of a stored file (no sign-in needed: pictures, players and links in the browser cannot send one). */
+export function linkPath(key) {
+    const m = KEY_RE.exec(String(key || ''));
+    return m ? `/api/v1/f/${m[1]}/${sign(m[1], m[2])}/${pathName(m[2])}` : null;
+}
+
 /** The short link sent in emails and texts. Opens the file; add ?download=1 to save it. */
 export function publicLink(key) {
-    const m = KEY_RE.exec(String(key || ''));
-    if (!m) return null;
+    const p = linkPath(key);
+    if (!p) return null;
     const origin = String(process.env.PUBLIC_APP_ORIGIN || process.env.PUBLIC_API_URL || 'https://www.hushhawkai.com').replace(/\/+$/, '');
-    return `${origin}/api/v1/f/${m[1]}/${sign(m[1], m[2])}/${encodeURIComponent(m[2]).replace(/\(/g, '%28').replace(/\)/g, '%29')}`;
+    return origin + p;
+}
+
+// A file from Podio (received email or text): a signed path that works for about a week, renewed every time the
+// conversation is opened. Only files that belong to a stored message are served (checked by the route).
+const podioSign = (fileId, day) => crypto.createHmac('sha256', secret()).update(`podio-file:${fileId}:${day}`).digest('base64url').slice(0, 32);
+export function podioPath(fileId, name) {
+    const id = Number(fileId);
+    if (!Number.isSafeInteger(id) || id <= 0) return null;
+    const day = Math.floor(Date.now() / 864e5) + 7;
+    return `/api/v1/pf/${id}/${day}/${podioSign(id, day)}/${pathName(cleanName(name))}`;
+}
+export function podioLinkValid(fileId, day, sig) {
+    const id = Number(fileId), d = Number(day);
+    if (!Number.isSafeInteger(id) || id <= 0 || !Number.isInteger(d) || d < Math.floor(Date.now() / 864e5)) return false;
+    const want = Buffer.from(podioSign(id, d)), got = Buffer.from(String(sig || ''));
+    return want.length === got.length && crypto.timingSafeEqual(want, got);
 }
 
 /** The storage key for a short link, or null when the link was not made by us. */
@@ -154,13 +178,14 @@ function fromKey(key, extra = {}) {
     const m = KEY_RE.exec(key);
     if (!m) return null;
     const name = m[2], type = typeOf(name, extra.type);
-    const q = encodeURIComponent(key);
-    return { name, type, kind: kindOf(type), size: Number(extra.size) || null, key, url: `/api/v1/communications/file?key=${q}`, download: `/api/v1/communications/file?key=${q}&download=1` };
+    const url = linkPath(key);
+    return { name, type, kind: kindOf(type), size: Number(extra.size) || null, key, url, download: `${url}?download=1` };
 }
 
 function fromPodio(f) {
     const type = typeOf(f.name, f.mimetype);
-    return { name: String(f.name || 'file'), type, kind: kindOf(type), size: Number(f.size) || null, fileId: Number(f.fileId), url: `/api/v1/communications/attachments/${Number(f.fileId)}`, download: `/api/v1/communications/attachments/${Number(f.fileId)}?download=1` };
+    const url = podioPath(f.fileId, f.name);
+    return { name: String(f.name || 'file'), type, kind: kindOf(type), size: Number(f.size) || null, fileId: Number(f.fileId), url, download: `${url}?download=1` };
 }
 
 const safeDecode = s => { try { return decodeURIComponent(s); } catch { return s; } };

@@ -1023,7 +1023,15 @@ test('email attachments: placeholders are tidied, files are kept, and only attac
         [`${thread}-m`, thread, JSON.stringify([{ fileId: 987654321, name: 'photo.jpg', mimetype: 'image/jpeg', size: 50000 }])]);
     const comms = await asJson(await json('GET', '/communications'));
     const m = comms.body.threads.find(t => t.id === thread).messages[0];
-    assert.deepEqual(m.attachments, [{ fileId: 987654321, name: 'photo.jpg', type: 'image/jpeg', kind: 'image', size: 50000, url: '/api/v1/communications/attachments/987654321', download: '/api/v1/communications/attachments/987654321?download=1' }]);
+    const [att] = m.attachments;
+    assert.deepEqual({ ...att, url: undefined, download: undefined }, { fileId: 987654321, name: 'photo.jpg', type: 'image/jpeg', kind: 'image', size: 50000, url: undefined, download: undefined });
+    // A signed path, because a picture in the browser cannot send the sign-in; it opens without one, a changed one does not.
+    assert.match(att.url, /^\/api\/v1\/pf\/987654321\/\d+\/[\w-]{32}\/photo\.jpg$/);
+    assert.equal(att.download, att.url + '?download=1');
+    const signedOpen = await fetch(base + att.url.replace('/api/v1', ''));
+    assert.notEqual(signedOpen.status, 401, 'no sign-in needed');
+    const tampered = await fetch(base + att.url.replace('/api/v1', '').replace('/987654321/', '/987654322/'));
+    assert.equal(tampered.status, 404);
     const desk = await asJson(await json('GET', `/lead-desk/threads/${thread}`));
     assert.equal(desk.body.messages[0].attachments[0].name, 'photo.jpg');
 });
@@ -3077,7 +3085,7 @@ test('Communications files: storage links in old messages become files, short li
     const shown = C.present(old, [{ fileId: 12, name: 'Contract.PDF', mimetype: 'application/pdf', size: 2048 }], [{ text: 'Tour', url: 'https://youtu.be/abc' }]);
     assert.equal(shown.text, 'Testing123', 'no storage address is left in the text');
     assert.deepEqual(shown.attachments.map(a => [a.name, a.kind]), [['Contract.PDF', 'pdf'], ['icon.png', 'image'], ['walk.mov', 'video']]);
-    assert.ok(shown.attachments.every(a => a.url.startsWith('/api/v1/communications/') && a.download.includes('download=1')));
+    assert.ok(shown.attachments.every(a => /^\/api\/v1\/p?f\//.test(a.url) && a.download === a.url + '?download=1'));
     assert.equal(shown.links.length, 1);
     process.env.FILE_LINK_SECRET = 'test-file-link-secret';
     const key = 'comm-files/91b20589-9cb2-4667-bb50-faadb75f4920/Offer (final).pdf';
