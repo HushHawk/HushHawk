@@ -292,6 +292,7 @@ import HawkAIView from './views/HawkAIView.vue';
 import PropertiesClientView from './views/PropertiesClientView.vue';
 import PropertyDeskView from './views/PropertyDeskView.vue';
 import SkipBuddyView from './views/SkipBuddyView.vue';
+import SkipHawkView from './views/SkipHawkView.vue';
 import CountyOpsView from './views/CountyOpsView.vue';
 import CountyIntelView from './views/CountyIntelView.vue';
 import DealAnalyzerClientView from './views/DealAnalyzerClientView.vue';
@@ -335,7 +336,7 @@ const SECTION_TITLES = {
   'marketing': 'Marketing Command Center | HushHawk',
   'analytics': 'Market Analytics & Reports | HushHawk',
   'facebook-leads': 'Facebook Lead Desk | HushHawk',
-  'skip-tracing': 'SkipBuddy Smart Trace Queue | HushHawk',
+  'skip-tracing': 'Skip Hawk · Identity & Relationship Research | HushHawk',
   'hawkai': 'HawkAI Intelligence Center | HushHawk',
   'digital-intelligence': 'Digital Intelligence & Growth | HushHawk',
   'video-meetings': 'Video Meetings | HushHawk',
@@ -363,6 +364,7 @@ export default {
     PropertiesClientView,
     PropertyDeskView,
     SkipBuddyView,
+    SkipHawkView,
     CountyOpsView,
     CountyIntelView,
     DealAnalyzerClientView,
@@ -551,7 +553,7 @@ export default {
         'marketing': classic ? 'MarketingView' : 'MarketingClientView',
         // County Intelligence layout (Dec 27 kit); ?previous=1 keeps the earlier operations page for rollback.
         'county-data': classic ? 'CountyDataView' : (typeof window !== 'undefined' && /[?&]previous=1/.test(window.location.search)) ? 'CountyOpsView' : 'CountyIntelView',
-        'skip-tracing': classic ? 'SkipTracingView' : 'SkipBuddyView',
+        'skip-tracing': classic ? 'SkipTracingView' : (typeof window !== 'undefined' && /[?&]previous=1/.test(window.location.search)) ? 'SkipBuddyView' : 'SkipHawkView',
         'contracts': 'ContractsClientView',
         'follow-ups': 'FollowUpsClientView',
         'analytics': classic ? 'AnalyticsView' : 'AnalyticsClientView',

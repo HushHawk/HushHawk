@@ -2773,3 +2773,84 @@ test('Properties page (Dec 28 layout): library rows, desk numbers and spread, du
         await pool.query('DELETE FROM core.properties WHERE property_id = $1', [id]);
     }
 });
+
+test('Skip Hawk (Dec 29 layout): deed names, possible links, reviewed connections, contacts, Reverse Skip, queue and notes', async () => {
+    const { deedNames } = await import('../backend/src/services/skipHawkService.js');
+    assert.deepEqual(deedNames('STANCIK JERRY S & DIANE L LIFE').map(x => x.name), ['Jerry S Stancik', 'Diane L Stancik']);
+    assert.equal(deedNames('TRUITT INEZ J ESTATE')[0].estate, true);
+    assert.equal(deedNames('R & V PROPERTIES LLC').length, 1, 'a company stays one owner');
+    const tag = `SH${Date.now() % 1000000}`, A = `${tag}A`, B = `${tag}B`, C = `${tag}C`;
+    const mail = `77 ${tag} TEST LN, JACKSONVILLE, FL, 32209`;
+    await pool.query(`INSERT INTO intel.county_parcels (county_code, parcel_id, address_line1, city, postal_code, owner_name, owner_mailing, signals, score, roll_year) VALUES
+        ('DUV', $1, '3541 SKIP TEST AVE', 'JACKSONVILLE', '32209', 'ZQCARTER JAMES R & MARY', $4, '{ABS,OLD,NEW}', 40, 2026),
+        ('DUV', $2, '12 OTHER TEST ST', 'JACKSONVILLE', '32209', 'ZQCARTER ERIC', $4, '{}', 5, 2026),
+        ('DUV', $3, '9 CARE TEST RD', 'JACKSONVILLE', '32209', 'ZQSMITH ANN ESTATE', 'C/O ZQ HELPER, 1 MAIN ST, JACKSONVILLE, FL, 32207', '{EST}', 30, 2026)`, [A, B, C, mail]);
+    const base = `/skip-hawk/file/DUV/${A}`;
+    try {
+        let f = await asJson(await json('GET', base));
+        assert.equal(f.status, 200, JSON.stringify(f.body));
+        assert.deepEqual(f.body.people.slice(0, 2).map(x => [x.name, x.role, x.status]), [['James R Zqcarter', 'Owner', 'Documented'], ['Mary Zqcarter', 'Co-owner', 'Documented']]);
+        const link = f.body.people.find(x => x.key === `mail:DUV:${B}`);
+        assert.ok(link, 'same tax-bill address and surname is a possible link');
+        assert.equal(link.status, 'Pending');
+        assert.equal(f.body.mailing.street, `77 ${tag.charAt(0)}${tag.slice(1).toLowerCase()} Test Ln`);
+        assert.equal(f.body.sellerSignals, 2, 'NEW lowers the score and is not a seller signal');
+        const care = await asJson(await json('GET', `/skip-hawk/file/DUV/${C}`));
+        assert.equal(care.body.people.find(x => x.key === 'rep').name, 'Zq Helper');
+        assert.equal(care.body.people[0].estate, true);
+
+        assert.equal((await json('POST', `${base}/decisions`, { key: link.key, status: 'Documented', reason: '' })).status, 400);
+        assert.equal((await json('POST', `${base}/decisions`, { key: 'owner', status: 'Rejected', reason: 'not allowed' })).status, 400);
+        assert.equal((await json('POST', `${base}/people`, { name: 'Linda Reed', relation: 'Aunt' })).status, 400);
+        const aunt = await asJson(await json('POST', `${base}/people`, { name: 'Linda Reed', relation: 'Aunt', source: 'Family notice 2024-118' }));
+        const cousin = await asJson(await json('POST', `${base}/people`, { name: 'Marcus Reed', relation: 'Cousin', source: 'Family notice 2024-118', via: aunt.body.key }));
+        const blocked = await asJson(await json('POST', `${base}/decisions`, { key: cousin.body.key, status: 'Documented', reason: 'Notice names him' }));
+        assert.equal(blocked.status, 409, 'the cousin cannot be confirmed before the aunt');
+        assert.match(blocked.body.error, /Linda Reed/);
+        assert.equal((await json('POST', `${base}/decisions`, { key: aunt.body.key, status: 'Documented', reason: 'Probate filing lists her' })).status, 200);
+        assert.equal((await json('POST', `${base}/decisions`, { key: cousin.body.key, status: 'Documented', reason: 'Notice names him' })).status, 200);
+        assert.equal((await json('POST', `${base}/decisions`, { key: aunt.body.key, status: 'Rejected', reason: 'Wrong Linda' })).status, 200);
+        f = await asJson(await json('GET', base));
+        assert.equal(f.body.people.find(x => x.key === aunt.body.key).status, 'Rejected');
+        assert.equal(f.body.decisions.length, 3, 'earlier decisions stay in the log');
+
+        assert.equal((await json('POST', `${base}/contacts`, { key: 'owner', kind: 'Phone', value: '555', source: 'Owner call' })).status, 400);
+        assert.equal((await json('POST', `${base}/contacts`, { key: 'owner', kind: 'Phone', value: '(904) 555-0101' })).status, 400, 'a source is required');
+        assert.equal((await json('POST', `${base}/contacts`, { key: 'owner', kind: 'Phone', value: '(904) 555-0101', source: 'Owner call Dec 29' })).status, 200);
+        assert.equal((await json('POST', `${base}/contacts`, { key: 'owner', kind: 'Phone', value: '904.555.0101', source: 'again' })).status, 409);
+        f = await asJson(await json('GET', base));
+        assert.equal(f.body.people[0].contacts[0].value, '(904) 555-0101');
+        assert.equal(f.body.traced, true);
+        const rev = await asJson(await json('GET', '/skip-hawk/reverse?kind=Phone&value=9045550101'));
+        assert.ok(rev.body.results.some(r => r.parcel === A && r.exact));
+        const byName = await asJson(await json('GET', '/skip-hawk/reverse?kind=Social&value=&first=James&last=Zqcarter'));
+        assert.ok(byName.body.results.some(r => r.parcel === A && !r.exact));
+        const id = f.body.people[0].contacts[0].id;
+        assert.equal((await json('DELETE', `${base}/contacts/${id}`)).status, 400, 'removing needs a reason');
+        assert.equal((await json('DELETE', `${base}/contacts/${id}?reason=Wrong%20number`)).status, 200);
+
+        assert.equal((await json('POST', `${base}/addresses`, { key: 'owner', street: '1 New St', city: 'Jacksonville, FL 32209', source: 'Owner confirmed' })).status, 200);
+        assert.equal((await asJson(await json('GET', base))).body.people[0].mailing.street, '1 New St');
+        assert.equal((await json('POST', `${base}/notes`, { body: '' })).status, 400);
+        assert.equal((await json('POST', `${base}/notes`, { body: 'Called county clerk' })).status, 200);
+
+        assert.equal((await asJson(await json('POST', '/skip-hawk/queue', { items: [{ county: 'DUV', parcel: A }] }))).body.added, 1);
+        const q = await asJson(await json('GET', '/skip-hawk/queue'));
+        assert.ok(q.body.waiting.some(x => x.parcel === A));
+        const csv = await json('GET', '/skip-hawk/queue/export').then(r => r.text());
+        assert.match(csv, /ZQCARTER JAMES R & MARY/);
+        assert.equal((await json('DELETE', `/skip-hawk/queue/DUV/${A}`)).status, 200);
+
+        const s = await asJson(await json('GET', '/skip-hawk/summary?zip=32209'));
+        assert.equal(s.status, 200, JSON.stringify(s.body));
+        assert.ok(s.body.total >= 3 && s.body.pending >= 0);
+        const found = await asJson(await json('GET', `/skip-hawk/search?q=${encodeURIComponent('James Zqcarter')}`));
+        assert.ok(found.body.rows.some(r => r.parcel === A), 'owner search works in either name order');
+        const ev = await asJson(await json('GET', '/skip-hawk/events'));
+        assert.ok(ev.body.events.some(e => e.parcel === A && e.action === 'Case note saved'));
+        assert.equal((await json('GET', '/skip-hawk/file/DUV/NOPE-NOT-THERE')).status, 404);
+    } finally {
+        for (const t of ['skip_people', 'skip_decisions', 'skip_contacts', 'skip_addresses', 'skip_notes', 'skip_queue', 'skip_events']) await pool.query(`DELETE FROM crm.${t} WHERE parcel_id = ANY($1)`, [[A, B, C]]);
+        await pool.query('DELETE FROM intel.county_parcels WHERE parcel_id = ANY($1)', [[A, B, C]]);
+    }
+});
