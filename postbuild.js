@@ -129,7 +129,8 @@ function enhanceHtmlMetaAndFavicons() {
         <link rel="manifest" href="/manifest.webmanifest" />
         <meta name="theme-color" content="#0f2a44" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-title" content="HushHawk" />`;
+        <meta name="apple-mobile-web-app-title" content="HushHawk" />
+        <script>(function(){if(!('serviceWorker' in navigator)||!window.isSecureContext)return;window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__hhInstallPrompt=e;window.dispatchEvent(new Event('hh-install-ready'));});window.addEventListener('load',function(){navigator.serviceWorker.register('/hh-sw.js',{scope:'/'}).catch(function(){});});})();</script>`;
 
     function processDir(dir) {
         const entries = fs.readdirSync(dir, { withFileTypes: true });
