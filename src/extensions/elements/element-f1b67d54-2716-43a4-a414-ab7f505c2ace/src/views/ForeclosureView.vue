@@ -207,7 +207,10 @@ export default {
     checkpoint() { return (this.report?.sources || []).find(s => s.source.toLowerCase() === String(this.up.source || '').toLowerCase()) || null; }
   },
   mounted() {
-    try { this.isAdmin = Boolean((JSON.parse(localStorage.getItem('hushhawk_user') || 'null') || {}).isAdmin); } catch (e) { /* not signed in */ }
+    try {
+      const u = JSON.parse(localStorage.getItem('hushhawk_user') || 'null') || (JSON.parse(localStorage.getItem('ww-auth-session') || 'null') || {}).user || {};
+      this.isAdmin = Boolean(u.isAdmin);
+    } catch (e) { /* not signed in */ }
     this.dark = document.documentElement.classList.contains('ww-app-theme-dark');
     this.mo = new MutationObserver(() => { this.dark = document.documentElement.classList.contains('ww-app-theme-dark'); });
     this.mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
