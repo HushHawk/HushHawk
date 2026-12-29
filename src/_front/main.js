@@ -255,15 +255,29 @@ function activateBrowserRuntime() {
     }
 }
 
+/** The app worker makes HushHawk installable on computers and phones and receives device alerts. */
+function registerAppWorker() {
+    if (!window.isSecureContext) return;
+    navigator.serviceWorker.register('/hh-sw.js', { scope: '/' }).catch(error => console.warn('App worker registration failed:', error));
+}
+if (typeof window !== 'undefined') {
+    // Keep the browser's install offer so the Install app button can show it later.
+    window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); window.__hhInstallPrompt = event; window.dispatchEvent(new Event('hh-install-ready')); });
+    window.addEventListener('appinstalled', () => { window.__hhInstallPrompt = null; window.dispatchEvent(new Event('hh-install-ready')); });
+}
+
 function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
 
     if (window.wwg_disableManifest) {
         navigator.serviceWorker.getRegistrations().then(registrations => {
+            // The HushHawk app worker (install and device alerts) stays; only the old builder worker is removed.
             for (const registration of registrations) {
-                registration.unregister();
+                const url = (registration.active || registration.waiting || registration.installing || {}).scriptURL || '';
+                if (!url.includes('/hh-sw.js')) registration.unregister();
             }
         });
+        registerAppWorker();
         return;
     }
 

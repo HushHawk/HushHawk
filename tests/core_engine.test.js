@@ -2955,3 +2955,51 @@ test('Foreclosure (FORE, Duval field guide): complete batches only, replay adds 
         await pool.query(`DELETE FROM intel.county_parcels WHERE county_code = 'DUV' AND parcel_id = $1`, [parcel]);
     }
 });
+
+test('Device alerts (Web Push): payload encryption round-trips, only push services are accepted, old alerts are never sent', async () => {
+    const crypto = await import('node:crypto');
+    const { encrypt, allowedEndpoint, PushService } = await import('../backend/src/services/pushService.js');
+    const b64u = b => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const hmac = (k, d) => crypto.createHmac('sha256', k).update(d).digest();
+    // The receiving browser's side of RFC 8291, written out separately to check the sender.
+    const ua = crypto.createECDH('prime256v1'); ua.generateKeys();
+    const authSecret = crypto.randomBytes(16);
+    const msg = JSON.stringify({ title: 'Foreclosure · Sale notice', body: 'Case 16-2026-CA-000063-AXXX-MA' });
+    const box = encrypt(msg, b64u(ua.getPublicKey()), b64u(authSecret));
+    const salt = box.subarray(0, 16), idlen = box[20], asPublic = box.subarray(21, 21 + idlen), body = box.subarray(21 + idlen);
+    assert.equal(box.readUInt32BE(16), 4096);
+    const shared = ua.computeSecret(asPublic);
+    const ikm = hmac(hmac(authSecret, shared), Buffer.concat([Buffer.from('WebPush: info\0'), ua.getPublicKey(), asPublic, Buffer.from([1])])).subarray(0, 32);
+    const prk = hmac(salt, ikm);
+    const cek = hmac(prk, Buffer.from('Content-Encoding: aes128gcm\0\x01', 'binary')).subarray(0, 16);
+    const nonce = hmac(prk, Buffer.from('Content-Encoding: nonce\0\x01', 'binary')).subarray(0, 12);
+    const d = crypto.createDecipheriv('aes-128-gcm', cek, nonce);
+    d.setAuthTag(body.subarray(body.length - 16));
+    const plain = Buffer.concat([d.update(body.subarray(0, body.length - 16)), d.final()]);
+    assert.equal(plain[plain.length - 1], 2, 'last-record delimiter');
+    assert.equal(plain.subarray(0, -1).toString(), msg);
+
+    assert.ok(allowedEndpoint('https://fcm.googleapis.com/fcm/send/abc'));
+    assert.ok(allowedEndpoint('https://web.push.apple.com/QWERTY'));
+    assert.ok(!allowedEndpoint('https://169.254.169.254/latest'), 'never an arbitrary address');
+    assert.ok(!allowedEndpoint('http://fcm.googleapis.com/x'), 'https only');
+
+    const key = await asJson(await json('GET', '/push/key'));
+    assert.equal(Buffer.from(key.body.publicKey.replace(/-/g, '+').replace(/_/g, '/'), 'base64').length, 65);
+    const bad = await asJson(await json('POST', '/push/subscribe', { subscription: { endpoint: 'https://evil.example/x', keys: { p256dh: b64u(ua.getPublicKey()), auth: b64u(authSecret) } } }));
+    assert.equal(bad.status, 400);
+    assert.equal((await json('POST', '/push/test')).status, 400, 'no device yet');
+    const endpoint = `https://fcm.googleapis.com/fcm/send/test-${Date.now()}`;
+    try {
+        const ok = await asJson(await json('POST', '/push/subscribe', { subscription: { endpoint, keys: { p256dh: b64u(ua.getPublicKey()), auth: b64u(authSecret) } } }));
+        assert.equal(ok.status, 200, JSON.stringify(ok.body));
+        assert.equal(ok.body.devices, 1);
+        await pool.query('UPDATE ops.push_keys SET last_sent_at = NULL WHERE id = 1');
+        assert.equal((await PushService.dispatch()).sent, 0, 'the first run only sets the starting point');
+        assert.ok((await pool.query('SELECT last_sent_at FROM ops.push_keys WHERE id = 1')).rows[0].last_sent_at);
+        const off = await asJson(await json('POST', '/push/unsubscribe', { endpoint }));
+        assert.equal(off.body.devices, 0);
+    } finally {
+        await pool.query('DELETE FROM ops.push_subscriptions WHERE endpoint = $1', [endpoint]);
+    }
+});
