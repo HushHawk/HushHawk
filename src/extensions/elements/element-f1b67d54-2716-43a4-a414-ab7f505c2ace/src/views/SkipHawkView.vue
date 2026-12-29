@@ -179,7 +179,7 @@
 
           <template v-else-if="dlg.t === 'file' && file">
             <button class="sh-clickrow" @click="open('story')"><HhIcon name="user" :size="18" /><span class="sh-fl"><b>Owner connection story</b><small>{{ owner.name }}</small></span><span class="sh-pill">Open</span></button>
-            <div class="sh-summary"><b>{{ file.street }}</b><small>{{ file.city }}, FL {{ file.zip }} · {{ file.countyName }} County · {{ file.parcel }}</small></div>
+            <div class="sh-summary"><b>{{ file.street }}</b><small>{{ file.city }}, FL {{ file.zip }} · {{ countyShort }} County · {{ file.parcel }}</small></div>
             <div class="sh-subcard"><div class="sh-row sh-wrap"><b>{{ factLine || 'No building details on the roll' }}</b></div><p class="sh-p">Just value (county) <b class="sh-gold">{{ file.facts.value ? money(file.facts.value) : '—' }}</b></p><small>{{ file.facts.type || 'Property' }} · {{ file.traced ? 'Trace complete' : 'Awaiting trace' }}{{ file.facts.lastSaleYear ? ' · Last sale ' + file.facts.lastSaleYear + (file.facts.lastSalePrice ? ' for ' + money(file.facts.lastSalePrice) : '') : '' }}</small></div>
             <button class="sh-clickrow" @click="open('person', { key: owner.key })"><HhIcon name="user" :size="18" /><span class="sh-fl"><b>{{ owner.name }}</b><small>Recorded owner · View identifiers</small></span><span class="sh-chev">›</span></button>
             <button class="sh-clickrow" @click="open('proof', { key: owner.key })"><HhIcon name="landmark" :size="18" /><span class="sh-fl"><b>County roll entry</b><small>Ownership evidence</small></span><span class="sh-chev">›</span></button>
@@ -359,17 +359,75 @@
           </template>
 
           <template v-else-if="dlg.t === 'identity' && dperson">
-            <div class="sh-summary"><b>{{ dperson.name }}</b><small>{{ dperson.key === file.ownerKey ? 'Other parcels on the roll under the same owner name.' : 'Where this person appears in HushHawk.' }}</small></div>
+            <div class="sh-summary"><b>{{ dperson.name }}</b><small>{{ dperson.role }} · {{ dperson.status }} · {{ file.street }}</small></div>
+            <div class="sh-dtabs"><button v-for="t in idTabs" :key="t[0]" :class="{ on: (dlg.part || 'overview') === t[0] }" @click="dlg.part = t[0]">{{ t[1] }}<template v-if="t[2] != null"> · {{ t[2] }}</template></button></div>
+            <template v-if="(dlg.part || 'overview') === 'overview'">
+            <div class="sh-tiles">
+              <button class="sh-tile" @click="dlg.part = 'social'"><small>Social platforms</small><b>{{ new Set(idSocial.map(c => c.kind)).size }}</b><span>{{ idSocial.length ? [...new Set(idSocial.map(c => c.kind))].join(' · ') : 'No profiles' }} ↗</span></button>
+              <button class="sh-tile" @click="dlg.part = 'emails'"><small>Email addresses</small><b>{{ idEmails.length }}</b><span>{{ idEmails.filter(c => c.state === 'Historical').length }} historical ↗</span></button>
+              <button class="sh-tile" @click="dlg.part = 'homes'"><small>Addresses on file</small><b>{{ idHomes.length }}</b><span>Review by date ↗</span></button>
+              <button class="sh-tile" @click="dlg.part = 'age'"><small>Age</small><b>Unknown</b><span>No source ↗</span></button>
+            </div>
+            <h3>How this person connects</h3>
+            <button class="sh-clickrow" @click="open('proof', { key: dperson.key })"><HhIcon name="fileText" :size="18" /><span class="sh-fl"><b>{{ dperson.source }}</b><small>{{ dperson.role }} · {{ file.street }}</small></span><span class="sh-pill">{{ dperson.status }}</span></button>
+            <button class="sh-clickrow" @click="open('address', { key: dperson.key })"><HhIcon name="home" :size="18" /><span class="sh-fl"><b>Mailing record</b><small>{{ dperson.mailing ? dperson.mailing.street : 'No selected address' }}</small></span><span class="sh-pill">{{ dperson.mailing ? (dperson.mailing.auto ? 'From roll' : 'Selected') : 'None' }}</span></button>
+            <h3>{{ dperson.key === file.ownerKey ? 'Other parcels under this owner name' : 'Shared identifiers' }}</h3>
             <template v-if="dperson.key === file.ownerKey">
               <button v-for="o in file.identity" :key="o.parcel" class="sh-clickrow" @click="openFile(o.county, o.parcel)"><HhIcon name="home" :size="18" /><span class="sh-fl"><b>{{ o.street }}</b><small>{{ o.city }}, FL {{ o.zip }} · {{ o.parcel }}</small></span><span class="sh-chev">›</span></button>
-              <p v-if="!file.identity.length" class="sh-p">No other parcel in {{ file.countyName }} County is under exactly this owner name.</p>
+              <p v-if="!file.identity.length" class="sh-p">No other parcel in {{ countyShort }} County is under exactly this owner name.</p>
             </template>
-            <div class="sh-subcard"><b>{{ dperson.source }}</b><p class="sh-p">{{ dperson.evidence }}</p></div>
+            <p v-else class="sh-p">{{ idShared.length ? idShared.join(' · ') : 'No identifier on this profile is shared with another person in this file.' }}</p>
             <small>Names on the roll are matched exactly. A common name can belong to different people, so check the mailing address before treating two parcels as one owner.</small>
+            </template>
+            <template v-else-if="dlg.part === 'social'">
+              <button v-for="(c, n) in idSocial" :key="n" class="sh-clickrow" @click="open('channel', { key: dperson.key, id: c.id })"><HhIcon name="link" :size="18" /><span class="sh-fl"><b class="sh-anywhere">{{ c.value }}</b><small>{{ c.kind }} · {{ c.source }} · {{ c.seen }}</small></span><span class="sh-pill">{{ c.state || 'On file' }}</span></button>
+              <p v-if="!idSocial.length" class="sh-p">No website or social profile is on file for {{ dperson.name }}. Add one only with its source.</p>
+              <div class="sh-actions"><button class="sh-primary" @click="open('attach', { key: dperson.key })">Add identifier</button></div>
+            </template>
+            <template v-else-if="dlg.part === 'emails'">
+              <button v-for="(c, n) in idEmails" :key="n" class="sh-clickrow" @click="open('channel', { key: dperson.key, id: c.id })"><HhIcon name="mail" :size="18" /><span class="sh-fl"><b class="sh-anywhere">{{ c.value }}</b><small>{{ c.source }} · {{ c.seen }}</small></span><span class="sh-pill">{{ c.state || 'On file' }}</span></button>
+              <p v-if="!idEmails.length" class="sh-p">No email address is on file for {{ dperson.name }}.</p>
+              <div class="sh-actions"><button class="sh-primary" @click="open('attach', { key: dperson.key })">Add identifier</button></div>
+            </template>
+            <template v-else-if="dlg.part === 'homes'">
+              <div v-for="(h, n) in idHomes" :key="n" class="sh-clickrow"><HhIcon name="home" :size="18" /><span class="sh-fl"><b>{{ h.street }}</b><small>{{ h.city }}{{ h.city ? ' · ' : '' }}{{ h.source }}{{ h.date ? ' · ' + h.date : '' }}</small></span><span class="sh-pill">{{ h.label }}</span></div>
+              <p v-if="!idHomes.length" class="sh-p">No residence is reported for {{ dperson.name }}. A homestead exemption on the roll is the only residence source today.</p>
+              <div class="sh-actions"><button class="sh-btn" @click="open('address', { key: dperson.key })">Mailing addresses</button></div>
+            </template>
+            <template v-else-if="dlg.part === 'age'">
+              <div class="sh-subcard"><b>Age not on file</b><p class="sh-p">The county roll and seller leads do not carry a date of birth, so HushHawk cannot show an age for {{ dperson.name }}. Traces run in BatchLeads can add one later; it will show here with its source.</p></div>
+              <small>Skip Hawk lists adults only. Do not guess an age from a name or a relationship.</small>
+            </template>
           </template>
 
           <template v-else-if="dlg.t === 'story' && file">
             <div class="sh-summary"><b>{{ owner.name }}</b><small>{{ file.street }} · {{ file.parcel }} · how we know who to reach</small></div>
+            <div class="sh-dtabs"><button v-for="t in STORY_TABS" :key="t[0]" :class="{ on: (dlg.part || 'story') === t[0] }" @click="dlg.part = t[0]">{{ t[1] }}</button></div>
+            <template v-if="dlg.part === 'chain'">
+              <div v-for="x in visiblePeople" :key="x.key" class="sh-subcard">
+                <div class="sh-row"><b>{{ x.name }}</b><span class="sh-pill end">{{ x.status }}</span></div>
+                <small>{{ x.role }} · {{ x.source }}{{ x.reference ? ' · ' + x.reference : '' }}</small>
+                <p class="sh-p">{{ x.evidence || 'No evidence text was recorded.' }}</p>
+                <small v-if="x.reason">Review note: {{ x.reason }}</small>
+                <div v-if="x.key !== file.ownerKey" class="sh-actions"><button class="sh-btn" @click="open('path', { key: x.key })">Find path</button><button class="sh-btn" @click="open('proof', { key: x.key })">Evidence</button></div>
+              </div>
+            </template>
+            <template v-else-if="dlg.part === 'chron'">
+              <div v-for="(e, n) in storyTimeline" :key="n" class="sh-logrow"><small>{{ e.date }} · {{ e.by }}</small><span>{{ e.text }}</span></div>
+              <p v-if="!storyTimeline.length" class="sh-p">Nothing has been recorded on this file yet.</p>
+            </template>
+            <template v-else-if="dlg.part === 'roles'">
+              <div v-for="g in storyEntities" :key="g[0]"><h3>{{ g[0] }}</h3>
+                <button v-for="x in g[1]" :key="x.key" class="sh-clickrow" @click="open('person', { key: x.key })"><span class="sh-av">{{ initials(x.name) }}</span><span class="sh-fl"><b>{{ x.name }}</b><small>{{ x.role }} · {{ x.source }}</small></span><span class="sh-pill">{{ x.status }}</span></button>
+              </div>
+            </template>
+            <template v-else-if="dlg.part === 'resolve'">
+              <p class="sh-p">Records that may describe the same owner. Treat them as one only when the mailing address or an identifier matches.</p>
+              <div v-for="d in storyDupes" :key="d.name" class="sh-subcard"><div class="sh-row"><b>{{ d.name }}</b><span class="sh-pill end">{{ d.count }} records</span></div><small>{{ d.where }}</small></div>
+              <button v-for="o in file.identity" :key="o.parcel" class="sh-clickrow" @click="openFile(o.county, o.parcel)"><HhIcon name="home" :size="18" /><span class="sh-fl"><b>{{ owner.name }} · {{ o.street }}</b><small>Same owner name on the roll · {{ o.city }}, FL {{ o.zip }} · {{ o.parcel }}</small></span><span class="sh-chev">›</span></button>
+              <p v-if="!storyDupes.length && !file.identity.length" class="sh-p">No possible duplicates: no other parcel uses this exact owner name and no name repeats in this file.</p>
+            </template>
+            <template v-else>
             <div class="sh-steps">
               <div class="sh-step"><span class="sh-n">1</span><span class="sh-fl"><b>Deed owner</b><small>{{ file.countyName }} property roll {{ file.facts.roll || '' }} lists “{{ file.ownerRaw }}”.</small></span><span class="sh-pill">Documented</span></div>
               <div class="sh-step" :class="{ open: !owner.mailing }"><span class="sh-n">2</span><span class="sh-fl"><b>Mailing address</b><small>{{ owner.mailing ? owner.mailing.street + ', ' + owner.mailing.city + ' · ' + owner.mailing.source : 'No mailing address on file.' }}</small></span><span class="sh-pill">{{ owner.mailing ? (owner.mailing.auto ? 'From roll' : 'Selected') : 'Missing' }}</span></div>
@@ -380,6 +438,7 @@
             <h3 v-if="file.decisions.length">Decision log</h3>
             <div v-for="(d, n) in file.decisions" :key="n" class="sh-logrow"><small>{{ when(d.created_at) }} · {{ d.actor }}</small><span>{{ personName(d.person_key) }} → {{ d.status }} · {{ d.reason }}</span></div>
             <div class="sh-actions"><button class="sh-primary" :disabled="busy" @click="saveStory">Save story to case notes</button><button class="sh-btn" @click="open('reviews')">Review links</button></div>
+            </template>
           </template>
 
           <template v-else-if="dlg.t === 'sources'">
@@ -429,7 +488,7 @@ export default {
   name: 'SkipHawkView',
   data() {
     return {
-      RELATIONS, KINDS, RTABS: ['Social profile', 'Phone', 'Email', 'Website'], RKEYS: ['social', 'phone', 'email', 'website'],
+      RELATIONS, KINDS, RTABS: ['Social profile', 'Phone', 'Email', 'Website'], RKEYS: ['social', 'phone', 'email', 'website'], STORY_TABS: [['story', 'Overview'], ['chain', 'Evidence'], ['chron', 'Timeline'], ['roles', 'Entities'], ['resolve', 'Duplicates']],
       SCENES: [{ name: 'Golden oak', src: IMG + 'tree1.jpg' }, { name: 'Sunset oak', src: IMG + 'stormlight.jpg' }, { name: 'Morning field', src: IMG + 'tree2.jpg' }, { name: 'Evening glow', src: IMG + 'tree3.jpg' }, { name: 'Misty hills', src: IMG + 'tree4.jpg' }, { name: 'Watercolor oak', src: IMG + 'oak.jpg' }, { name: 'Spring meadow', src: IMG + 'tree5.jpg' }],
       NAV: [
         { h: 'Command center', items: [{ t: 'Skip Hawk', i: 'grid', k: 'home' }, { t: 'Search all records', i: 'search', k: 'search' }, { t: 'Trace queue', i: 'list', k: 'queue' }] },
@@ -481,6 +540,46 @@ export default {
     docCount() { return this.visiblePeople.filter(x => x.status === 'Documented' && x.key !== this.file?.ownerKey).length; },
     multi() { return this.visiblePeople.length > 3; },
     sel() { return this.visiblePeople.find(x => x.key === this.focusKey) || this.visiblePeople[0] || null; },
+    countyShort() { return String(this.file?.countyName || '').replace(/\s+County$/i, ''); },
+    idSocial() { return (this.dperson?.contacts || []).filter(c => c.kind !== 'Phone' && c.kind !== 'Email'); },
+    idEmails() { return (this.dperson?.contacts || []).filter(c => c.kind === 'Email'); },
+    idHomes() {
+      const x = this.dperson; if (!x) return [];
+      const out = (x.addresses || []).map(a => ({ street: a.street, city: a.city, source: a.source, date: a.date, label: x.mailing && x.mailing.street === a.street ? 'Mailing' : 'Previous' }));
+      if (x.key === this.file?.ownerKey && this.file?.residence) out.unshift({ street: this.file.residence.split(',')[0], city: this.file.residence.split(',').slice(1).join(',').trim(), source: 'Homestead exemption · ' + this.file.countyName + ' property roll', date: this.file.facts?.roll || '', label: 'Residence' });
+      return out;
+    },
+    idTabs() { return [['overview', 'Overview'], ['social', 'Social', new Set(this.idSocial.map(c => c.kind)).size], ['emails', 'Email', this.idEmails.length], ['homes', 'Residences', this.idHomes.length], ['age', 'Age check']]; },
+    idShared() {
+      const x = this.dperson; if (!x) return [];
+      const mine = new Set((x.contacts || []).map(c => String(c.value).toLowerCase()));
+      return (this.file?.people || []).filter(y => y.key !== x.key && (y.contacts || []).some(c => mine.has(String(c.value).toLowerCase()))).map(y => y.name + ' shares an identifier');
+    },
+    storyTimeline() {
+      const f = this.file; if (!f) return [];
+      const d = v => v ? String(v).slice(0, 10) : '';
+      const rows = [];
+      (f.signals || []).forEach(g => g.date && rows.push({ date: d(g.date), by: g.source || 'County', text: g.label + (g.hint ? ' · ' + g.hint : '') }));
+      (f.events || []).forEach(e => rows.push({ date: d(e.created_at), by: e.actor || 'Team', text: e.action + (e.detail ? ' · ' + e.detail : '') }));
+      (f.notes || []).forEach(n => rows.push({ date: d(n.created_at), by: n.created_by || 'Team', text: 'Case note · ' + String(n.body).slice(0, 140) }));
+      if (f.facts?.roll) rows.push({ date: f.facts.roll + '-01-01', by: (this.countyShort || f.county) + ' County', text: 'Property roll lists ' + f.ownerRaw + ' as owner' });
+      const seen = new Set();
+      return rows.filter(r => { const k = r.date + r.text; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => b.date.localeCompare(a.date));
+    },
+    storyEntities() {
+      const g = { 'Deed owners': [], 'Contacts and representatives': [], 'Family connections': [] };
+      this.visiblePeople.forEach(x => {
+        if (x.key === this.file?.ownerKey || (/owner|company|estate/i.test(x.role) && !/possible/i.test(x.role))) g['Deed owners'].push(x);
+        else if (/lead|care of|rep|contact/i.test(x.role)) g['Contacts and representatives'].push(x);
+        else g['Family connections'].push(x);
+      });
+      return Object.entries(g).filter(e => e[1].length);
+    },
+    storyDupes() {
+      const m = new Map();
+      (this.file?.people || []).forEach(x => { const k = String(x.name).toLowerCase().replace(/[^a-z ]/g, '').trim(); if (!m.has(k)) m.set(k, []); m.get(k).push(x); });
+      return [...m.values()].filter(v => v.length > 1).map(v => ({ name: v[0].name, count: v.length, where: v.map(x => x.role + ' · ' + x.source).join('  |  ') }));
+    },
     dperson() { const k = this.dlg?.key; return k ? (this.file?.people || []).find(x => x.key === k) || null : null; },
     reviewText() {
       const p = this.pendingHere, o = this.owner;
@@ -957,6 +1056,19 @@ export default {
 .sh-evrow { margin: 12px 0; }
 .sh-actions2 { gap: 10px; }
 .sh-actions2 > * { flex: 1; }
+.sh-dtabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.sh .sh-dtabs button { padding: 7px 13px; border-radius: 7px; border: 1px solid #355672; color: #cfe0f1; font-size: 13px; font-weight: 600; background: transparent; }
+.sh .sh-dtabs button.on { background: linear-gradient(180deg, #f6d27a, #e1ae47) !important; color: #2b200b !important; border-color: #e1ae47; }
+.sh-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 6px; }
+.sh .sh-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px; border-radius: 10px; border: 1px solid #2f5170; background: #0c2238; color: #eaf3fc; text-align: left; }
+.sh-tile small { color: #9fb7d0; font-size: 12px; }
+.sh-tile b { font-size: 22px; }
+.sh-tile span { color: #8fc6ff; font-size: 12px; }
+.sh.paper .sh-dtabs button { color: #1d3a57; border-color: #c9d6e3; }
+.sh.paper .sh-tile { background: #f3f7fb; border-color: #d2dde8; color: #13283d; }
+.sh.paper .sh-tile small { color: #5a7088; }
+.sh.paper .sh-tile span { color: #1f63a8; }
+@media (max-width: 760px) { .sh-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .sh-tabs { display: flex; gap: 4px; background: #071628; padding: 4px; border-radius: 8px; margin-bottom: 6px; }
 .sh .sh-tabs button { flex: 1; text-align: center; padding: 8px 0; color: #9fb7d0; font-size: 13.5px; font-weight: 600; border-radius: 5px; white-space: nowrap; }
 .sh .sh-tabs button.active { background: #234b70; color: #fff; }
