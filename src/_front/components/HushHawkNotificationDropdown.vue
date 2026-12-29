@@ -64,6 +64,19 @@
       <p v-else-if="!error" class="empty-title">No alerts</p>
     </div>
 
+    <!-- This device: install the app and get alerts with HushHawk closed -->
+    <div class="hh-device">
+      <div class="hh-device-text">
+        <strong>Alerts on this device</strong>
+        <span>{{ device.note }}</span>
+      </div>
+      <div class="hh-device-actions">
+        <button v-if="device.canInstall" type="button" class="hh-device-btn" @click.stop="installApp">Install app</button>
+        <button v-if="device.state === 'off'" type="button" class="hh-device-btn gold" :disabled="device.busy" @click.stop="enableAlerts">Turn on</button>
+        <button v-else-if="device.state === 'on'" type="button" class="hh-device-btn" :disabled="device.busy" @click.stop="disableAlerts">Turn off</button>
+      </div>
+    </div>
+
     <!-- Dropdown Footer -->
     <div v-if="notifications.length" class="hushhawk-notif-foot">
       <button type="button" class="clear-btn" @click.stop="clearAll">
@@ -74,7 +87,7 @@
 </template>
 
 <script>
-import { onMounted } from 'vue';
+import { onMounted, onBeforeUnmount, reactive } from 'vue';
 import { useNotifications } from '@/_common/use/useNotifications.js';
 
 export default {
@@ -101,6 +114,75 @@ export default {
 
     onMounted(fetchNotifications);
 
+    // ---- Device alerts (Web Push) and Install app ----
+    const device = reactive({ state: 'unsupported', note: '', canInstall: false, busy: false });
+    const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const keyBytes = b64 => { const s = atob((b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+    const api = async (method, path, body) => {
+      const r = await fetch('/api/v1' + path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Something went wrong (' + r.status + ').');
+      return j;
+    };
+    async function worker() {
+      const reg = await navigator.serviceWorker.getRegistration('/');
+      return reg && (reg.active || reg.installing || reg.waiting) && String((reg.active || reg.installing || reg.waiting).scriptURL).includes('/hh-sw.js') ? reg : navigator.serviceWorker.register('/hh-sw.js', { scope: '/' });
+    }
+    async function refreshDevice() {
+      device.canInstall = Boolean(window.__hhInstallPrompt) && !standalone();
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+        device.state = 'unsupported';
+        device.note = isIOS() && !standalone() ? 'On iPhone or iPad: tap Share, then Add to Home Screen. Open HushHawk from the home screen and turn alerts on there.' : 'This browser cannot show HushHawk alerts. Try Chrome, Edge or Safari.';
+        return;
+      }
+      if (Notification.permission === 'denied') { device.state = 'blocked'; device.note = 'Alerts are blocked for this site. Allow notifications in the browser settings, then reopen this menu.'; return; }
+      try {
+        const reg = await worker();
+        await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        device.state = sub ? 'on' : 'off';
+        device.note = sub ? 'On. You will get team alerts here, even with HushHawk closed.' : 'Get team alerts here, even with HushHawk closed.' + (device.canInstall ? ' You can also install HushHawk as an app.' : '');
+      } catch (e) { device.state = 'unsupported'; device.note = 'Alerts could not start on this device.'; }
+    }
+    async function enableAlerts() {
+      device.busy = true;
+      try {
+        const reg = await worker();
+        await navigator.serviceWorker.ready;
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') { await refreshDevice(); device.busy = false; return; }
+        const { publicKey } = await api('GET', '/push/key');
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+        await api('POST', '/push/subscribe', { subscription: sub.toJSON() });
+        await api('POST', '/push/test');
+        await refreshDevice();
+      } catch (e) { device.note = e.message || 'Alerts could not be turned on.'; }
+      device.busy = false;
+    }
+    async function disableAlerts() {
+      device.busy = true;
+      try {
+        const reg = await worker();
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) { await api('POST', '/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+        await refreshDevice();
+      } catch (e) { device.note = e.message || 'Alerts could not be turned off.'; }
+      device.busy = false;
+    }
+    async function installApp() {
+      const p = window.__hhInstallPrompt;
+      if (!p) return;
+      p.prompt();
+      try { await p.userChoice; } catch (e) { /* dismissed */ }
+      window.__hhInstallPrompt = null;
+      refreshDevice();
+    }
+    const onInstallReady = () => refreshDevice();
+    onMounted(() => { refreshDevice(); window.addEventListener('hh-install-ready', onInstallReady); });
+    onBeforeUnmount(() => window.removeEventListener('hh-install-ready', onInstallReady));
+
     function getIcon(iconName) {
       if (props.icons && props.icons[iconName]) {
         return props.icons[iconName];
@@ -123,6 +205,10 @@ export default {
     }
 
     return {
+      device,
+      enableAlerts,
+      disableAlerts,
+      installApp,
       notifications,
       unreadCount,
       loading,
@@ -390,6 +476,38 @@ export default {
   font-size: 0.68rem;
   line-height: 1.4;
 }
+
+.hh-device {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.4rem 0;
+  padding: 0.55rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid rgba(225, 174, 71, 0.35);
+  background: rgba(225, 174, 71, 0.08);
+}
+.hh-device-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hh-device-text strong { font-size: 0.74rem; color: inherit; }
+.hh-device-text span { font-size: 0.68rem; opacity: 0.8; line-height: 1.35; }
+.hh-device-actions { display: flex; gap: 0.35rem; flex: none; }
+.hushhawk-notif-dropdown .hh-device-btn {
+  padding: 0.35rem 0.6rem !important;
+  border-radius: 7px !important;
+  border: 1px solid rgba(148, 163, 184, 0.45) !important;
+  background: transparent !important;
+  color: inherit !important;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hushhawk-notif-dropdown .hh-device-btn.gold {
+  background: linear-gradient(180deg, #f6d27a, #e1ae47) !important;
+  border-color: #e1ae47 !important;
+  color: #2b200b !important;
+}
+.hushhawk-notif-dropdown .hh-device-btn:disabled { opacity: 0.55; cursor: default; }
 
 .hushhawk-notif-foot {
   display: flex;

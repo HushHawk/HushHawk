@@ -24,6 +24,7 @@ import { CountyFilesService } from './services/countyFilesService.js';
 import { AppointmentService } from './services/appointmentService.js';
 import { runCommFollowUps } from './services/commFollowUp.js';
 import { ConnectionHealth } from './services/integrationHub.js';
+import { PushService } from './services/pushService.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -141,6 +142,11 @@ function startScheduler() {
         if (sent.team || sent.client) console.log(`[Scheduler:event-reminders] ${JSON.stringify(sent)}`);
     }, { now: true });
     // Unanswered messages: back to unread a minute after being opened without a reply, Snoozed after 18 hours, hourly reminders.
+    // Every new alert also goes to the computers and phones that turned device alerts on.
+    schedule('push-alerts', 20_000, async () => {
+        const r = await PushService.dispatch();
+        if (r.sent) console.log(`[Scheduler:push-alerts] ${JSON.stringify(r)}`);
+    });
     schedule('comm-follow-ups', 30_000, async () => {
         const r = await runCommFollowUps();
         if (r.unreadAgain.length || r.snoozed.length || r.reminded.length) console.log(`[Scheduler:comm-follow-ups] ${JSON.stringify({ unreadAgain: r.unreadAgain.length, snoozed: r.snoozed.length, reminded: r.reminded })}`);

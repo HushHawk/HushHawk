@@ -37,6 +37,7 @@ import { CountyIntelService } from '../services/countyIntelService.js';
 import { PropertyDeskService } from '../services/propertyDeskService.js';
 import { SkipHawkService } from '../services/skipHawkService.js';
 import { ForeclosureService } from '../services/foreclosureService.js';
+import { PushService } from '../services/pushService.js';
 import { TaxDelinquentService } from '../services/taxDelinquentService.js';
 import { ParcelLookupService } from '../services/parcelLookupService.js';
 import { BackupService } from '../services/backupService.js';
@@ -4863,6 +4864,12 @@ apiRouter.put('/property-desk/:id/favorite', async (req, res) => {
 // Skip Hawk (Dec 29 layout): identity and relationship research on county parcels. Real records only; every decision is kept.
 const skipFail = (res, err) => res.status(err.status || 500).json({ error: err.message });
 const skip = fn => async (req, res) => { try { res.json(await fn(req)); } catch (err) { skipFail(res, err); } };
+// Device alerts (Web Push) for the installed app on computers and phones.
+apiRouter.get('/push/key', skip(async () => ({ publicKey: await PushService.publicKey() })));
+apiRouter.post('/push/subscribe', skip(req => PushService.subscribe(req.user, req.body || {}, req.get('user-agent'))));
+apiRouter.post('/push/unsubscribe', skip(req => PushService.unsubscribe(req.user, (req.body || {}).endpoint)));
+apiRouter.post('/push/test', skip(req => PushService.test(req.user)));
+
 // Foreclosure signal (FORE), from Alex's Duval foreclosure field guide. Imports are batches in the guide's CSV templates.
 apiRouter.get('/foreclosure/summary', skip(() => ForeclosureService.summary()));
 apiRouter.get('/foreclosure/signals', skip(async () => ({ signals: await ForeclosureService.signals() })));
