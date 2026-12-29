@@ -5120,7 +5120,13 @@ apiRouter.post('/county-records/push-to-skip-trace', async (req, res) => {
 // --- Communications (Real PostgreSQL Database) ---
 // A file attached to a synced message. Only files that belong to a stored message can be fetched, so this cannot be
 // used to read other Podio files. Images and PDFs open in the browser; everything else downloads.
-apiRouter.get('/communications/attachments/:fileId', async (req, res) => {
+// The same file through a signed path (pictures, video players and links in the browser cannot send the sign-in).
+apiRouter.get('/pf/:fileId/:day/:sig/:name', (req, res) => {
+    if (!CommFiles.podioLinkValid(req.params.fileId, req.params.day, req.params.sig)) return res.status(404).type('text/plain').send('This file link has expired. Open the conversation again.');
+    return servePodioFile(req, res);
+});
+apiRouter.get('/communications/attachments/:fileId', (req, res) => servePodioFile(req, res));
+async function servePodioFile(req, res) {
     const fileId = Number(req.params.fileId);
     if (!Number.isSafeInteger(fileId) || fileId <= 0) return res.status(400).json({ error: 'Invalid file.' });
     try {
@@ -5141,7 +5147,7 @@ apiRouter.get('/communications/attachments/:fileId', async (req, res) => {
         console.error('[Attachment Error]', err.message);
         if (!res.headersSent) res.status(502).json({ error: 'The file could not be loaded from Podio.' }); else res.destroy();
     }
-});
+}
 
 // One shared formatter: creating a new one per message cost about 70 ms per request.
 const deskTimeFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'America/New_York' });
