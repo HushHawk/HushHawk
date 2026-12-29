@@ -7,7 +7,7 @@ export const NAV_GROUPS = [
   { label: 'Data & Property', items: [
     { name: 'Properties', path: '/properties' },
     { name: 'County Data', path: '/county-data' },
-    { name: 'SkipBuddy', path: '/skip-tracing' },
+    { name: 'Skip Hawk', path: '/skip-tracing' },
     { name: 'Deal Analyzer', path: '/deal-analyzer' }
   ] },
   { label: 'Acquisitions', items: [

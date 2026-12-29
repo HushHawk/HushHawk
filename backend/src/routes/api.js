@@ -35,6 +35,7 @@ import { CountyRollService } from '../services/countyRollService.js';
 import { CountyParcelService, PARCEL_SIGNALS } from '../services/countyParcelService.js';
 import { CountyIntelService } from '../services/countyIntelService.js';
 import { PropertyDeskService } from '../services/propertyDeskService.js';
+import { SkipHawkService } from '../services/skipHawkService.js';
 import { TaxDelinquentService } from '../services/taxDelinquentService.js';
 import { ParcelLookupService } from '../services/parcelLookupService.js';
 import { BackupService } from '../services/backupService.js';
@@ -4858,6 +4859,35 @@ apiRouter.post('/property-desk/:id/entries', async (req, res) => {
 apiRouter.put('/property-desk/:id/favorite', async (req, res) => {
     try { res.json(await PropertyDeskService.setFavorite(req.params.id, actorName(req), req.body?.star !== false)); } catch (err) { deskFail(res, err); }
 });
+// Skip Hawk (Dec 29 layout): identity and relationship research on county parcels. Real records only; every decision is kept.
+const skipFail = (res, err) => res.status(err.status || 500).json({ error: err.message });
+const skip = fn => async (req, res) => { try { res.json(await fn(req)); } catch (err) { skipFail(res, err); } };
+apiRouter.get('/skip-hawk/summary', skip(req => SkipHawkService.summary(req.query.zip)));
+apiRouter.get('/skip-hawk/start', skip(() => SkipHawkService.start()));
+apiRouter.get('/skip-hawk/search', skip(req => SkipHawkService.search(req.query)));
+apiRouter.get('/skip-hawk/directory', skip(req => SkipHawkService.directory(req.query.q, req.query.page)));
+apiRouter.get('/skip-hawk/reviews', skip(async () => ({ reviews: await SkipHawkService.reviews() })));
+apiRouter.get('/skip-hawk/events', skip(async () => ({ events: await SkipHawkService.events() })));
+apiRouter.get('/skip-hawk/sources', skip(() => SkipHawkService.sources()));
+apiRouter.get('/skip-hawk/reverse', skip(req => SkipHawkService.reverse(req.query).then(results => ({ results }))));
+apiRouter.get('/skip-hawk/queue', skip(() => SkipHawkService.queue()));
+apiRouter.post('/skip-hawk/queue', skip(req => (req.body?.untraced ? SkipHawkService.enqueueUntraced(req.body.zip, actorName(req)) : SkipHawkService.enqueue(req.body?.items, actorName(req)))));
+apiRouter.delete('/skip-hawk/queue/:county/:parcel', skip(req => SkipHawkService.dequeue(req.params.county, req.params.parcel, actorName(req))));
+apiRouter.get('/skip-hawk/queue/export', async (req, res) => {
+    try {
+        const csv = await SkipHawkService.queueCsv(actorName(req));
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="skip-hawk-trace-queue-${new Date().toISOString().slice(0, 10)}.csv"`);
+        res.send(csv);
+    } catch (err) { skipFail(res, err); }
+});
+apiRouter.get('/skip-hawk/file/:county/:parcel', skip(req => SkipHawkService.file(req.params.county, req.params.parcel)));
+apiRouter.post('/skip-hawk/file/:county/:parcel/people', skip(req => SkipHawkService.addPerson(req.params.county, req.params.parcel, req.body || {}, actorName(req))));
+apiRouter.post('/skip-hawk/file/:county/:parcel/decisions', skip(req => SkipHawkService.decide(req.params.county, req.params.parcel, req.body || {}, actorName(req))));
+apiRouter.post('/skip-hawk/file/:county/:parcel/contacts', skip(req => SkipHawkService.addContact(req.params.county, req.params.parcel, req.body || {}, actorName(req))));
+apiRouter.delete('/skip-hawk/file/:county/:parcel/contacts/:id', skip(req => SkipHawkService.removeContact(req.params.county, req.params.parcel, req.params.id, req.query.reason, actorName(req))));
+apiRouter.post('/skip-hawk/file/:county/:parcel/addresses', skip(req => SkipHawkService.chooseAddress(req.params.county, req.params.parcel, req.body || {}, actorName(req))));
+apiRouter.post('/skip-hawk/file/:county/:parcel/notes', skip(req => SkipHawkService.addNote(req.params.county, req.params.parcel, req.body?.body, actorName(req))));
 apiRouter.get('/county/properties/:id', async (req, res) => {
     try { res.json(await CountyIntelService.file(req.params.id, actorName(req))); } catch (err) { intelFail(res, err); }
 });
