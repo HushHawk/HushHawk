@@ -61,15 +61,15 @@
               <article v-for="m in p.items" :key="m.key" class="pc-mail" :class="{ me: m.outgoing }">
                 <div class="pc-mail-top"><b>{{ m.outgoing ? (m.name || 'Our team') : name }}</b><em>{{ when(m.at) }}</em></div>
                 <div v-if="m.subject" class="pc-subj">{{ m.subject }}</div>
-                <div class="pc-body">{{ m.body }}</div>
-                <div v-if="m.attachments.length" class="pc-att"><template v-if="!junk"><a v-for="(a, i) in m.attachments" :key="i" :href="a.url || a" target="_blank" rel="noopener"><HhIcon name="paperclip" /> {{ a.name || 'Attachment ' + (i + 1) }}</a></template>
-                  <span v-else v-for="(a, i) in m.attachments" :key="i" title="Not opened during spam review"><HhIcon name="paperclip" /> {{ a.name || 'Attachment ' + (i + 1) }} (not opened)</span></div>
+                <div v-if="m.body" class="pc-body"><template v-for="(s, j) in parts(m.body)" :key="j"><a v-if="s.u" :href="s.u" target="_blank" rel="noopener noreferrer">{{ s.t }}</a><template v-else>{{ s.t }}</template></template></div>
+                <CommAttachments :attachments="m.attachments" :links="m.links" :body="m.body" :junk="junk" />
               </article>
             </template>
             <template v-else>
               <div v-for="m in p.items" :key="m.key" class="pc-msg" :class="{ me: m.outgoing }">
                 <small>{{ m.outgoing ? (m.name || 'Our team') : name }} · {{ when(m.at) }}</small>
-                <span>{{ m.body }}</span>
+                <span v-if="m.body"><template v-for="(s, j) in parts(m.body)" :key="j"><a v-if="s.u" :href="s.u" target="_blank" rel="noopener noreferrer">{{ s.t }}</a><template v-else>{{ s.t }}</template></template></span>
+                <CommAttachments :attachments="m.attachments" :links="m.links" :body="m.body" :junk="junk" />
               </div>
             </template>
             <p v-if="!p.items.length" class="pc-empty">No {{ p.key === 'email' ? 'emails' : 'texts' }} with {{ name }} yet.</p>
@@ -80,7 +80,7 @@
               <input v-if="mode !== 'reply'" v-model="drafts.to" class="cx-input pc-subj-in" maxlength="300" :placeholder="mode === 'replyAll' ? 'Everyone on this conversation, separated by commas' : 'To: email address (up to 5, separated by commas)'" @input="saveDraft" />
               <input v-model="drafts.subject" class="cx-input pc-subj-in" maxlength="200" :placeholder="mode === 'reply' ? 'Subject (blank: ' + (lastSubject ? 'Re: ' + lastSubject : 'Your property') + ')' : 'Subject'" @input="saveDraft" />
             </template>
-            <div v-if="(drafts.files[p.key] || []).length" class="pc-files"><span v-for="(f, i) in drafts.files[p.key]" :key="f.key"><HhIcon :name="/^voice-note/.test(f.name) ? 'mic' : 'paperclip'" /> {{ f.name }} <button type="button" title="Remove" @click="drafts.files[p.key].splice(i, 1); saveDraft()"><HhIcon name="x" /></button></span></div>
+            <div v-if="(drafts.files[p.key] || []).length" class="pc-files"><span v-for="(f, i) in drafts.files[p.key]" :key="f.key || 'p' + f.fileId"><HhIcon :name="/^voice-note/.test(f.name) ? 'mic' : 'paperclip'" /> {{ f.name }} <button type="button" title="Remove" @click="drafts.files[p.key].splice(i, 1); saveDraft()"><HhIcon name="x" /></button></span></div>
             <div class="pc-row">
               <button type="button" class="pc-ico" :disabled="Boolean((!p.to && mode === 'reply') || uploading === p.key)" title="Attach files, documents or photos" @click="pickFile(p.key)"><HhIcon name="paperclip" /></button>
               <textarea v-model="drafts[p.key]" class="cx-input" rows="2" :placeholder="p.to || mode !== 'reply' ? (p.key === 'email' ? (mode === 'forward' ? 'Add a note above the forwarded email…' : 'Reply to ' + firstName + ' by email') : 'Text ' + firstName) : 'No ' + (p.key === 'email' ? 'email address' : 'phone number') + ' on file for ' + name" :disabled="!p.to && (p.key === 'text' || mode === 'reply')" @input="saveDraft" @focus="tab = p.key"></textarea>
@@ -100,7 +100,7 @@
           <span class="cm-chan" :class="m.cls"><HhIcon :name="m.icon" /></span>
           <div><b>{{ m.kind }} · {{ m.outgoing ? 'Sent' : 'Received' }}</b><small>{{ m.body }}</small>
             <audio v-if="m.recordingUrl" :src="m.recordingUrl" controls preload="none"></audio>
-            <span v-if="m.attachments.length" class="pc-att"><a v-for="(a, i) in m.attachments" :key="i" :href="a.url || a" target="_blank" rel="noopener"><HhIcon name="paperclip" /> {{ a.name || 'Attachment ' + (i + 1) }}</a></span></div>
+            <CommAttachments :attachments="m.attachments" :links="tab === 'files' ? m.links : []" :body="m.body" :junk="junk" /></div>
           <em>{{ when(m.at) }}</em>
         </li>
         <li v-if="!otherItems.length" class="pc-empty">{{ tab === 'social' ? 'No social messages with ' + name + ' yet.' : tab === 'files' ? 'No files shared with ' + name + ' yet.' : tab === 'calls' ? 'No calls with ' + name + ' yet.' : 'Nothing yet.' }}</li>
@@ -111,9 +111,12 @@
 
 <script>
 import { when } from '@/_front/helpers/when.js';
+import CommAttachments from './CommAttachments.vue';
+const CHUNK = 900 * 1024, MAX_FILE = 100 * 1024 * 1024;
 const SOCIAL = ['Facebook', 'Instagram', 'WhatsApp', 'Messenger', 'Social'];
 export default {
   name: 'PersonConversation',
+  components: { CommAttachments },
   props: { person: { type: Object, required: true }, threads: { type: Array, default: () => [] }, contact: { type: Object, default: null }, junk: { type: Boolean, default: false } },
   emits: ['sent'],
   data: () => ({ tab: 'email', mins: { email: false, text: false }, max: '', away: { email: false, text: false }, drafts: { email: '', text: '', subject: '', to: '', files: { email: [], text: [] } }, mode: 'reply', uploading: '', recording: '', notes: {}, sending: '', prop: null, options: [], pick: '', propLoading: false, from: {}, details: null, savingFound: false, foundNote: null }),
@@ -130,7 +133,7 @@ export default {
         const raw = this.plain(m.text), sub = /^Subject:\s*([\s\S]{1,200}?)\s+—\s([\s\S]*)$/.exec(raw);
         const kind = t.type === 'Email' ? 'Email' : t.type === 'Calls' || m.isCall ? 'Call' : SOCIAL.includes(t.type) ? 'Social' : 'Text';
         out.push({ key: t.id + ':' + i, thread: t.id, kind, at: m.at || m.timestamp, name: m.name, outgoing: m.outgoing || m.sender === 'rep', subject: sub ? sub[1].trim() : '', body: sub ? sub[2].trim() : raw,
-          attachments: Array.isArray(m.attachments) ? m.attachments : [], recordingUrl: m.recordingUrl || '', icon: { Email: 'mail', Call: 'phone', Social: 'globe', Text: 'message' }[kind], cls: 'k-' + (kind === 'Social' ? 'podio' : kind.toLowerCase()) });
+          attachments: Array.isArray(m.attachments) ? m.attachments : [], links: Array.isArray(m.links) ? m.links : [], recordingUrl: m.recordingUrl || '', icon: { Email: 'mail', Call: 'phone', Social: 'globe', Text: 'message' }[kind], cls: 'k-' + (kind === 'Social' ? 'podio' : kind.toLowerCase()) });
       }));
       return out.sort((a, b) => new Date(a.at || 0) - new Date(b.at || 0));
     },
@@ -144,7 +147,7 @@ export default {
     tabs() {
       const n = k => this.msgs.filter(m => m.kind === k).length;
       return [{ key: 'email', label: 'Email', icon: 'mail', count: n('Email') }, { key: 'text', label: 'Text', icon: 'message', count: n('Text') }, { key: 'calls', label: 'Calls', icon: 'phone', count: n('Call') },
-        { key: 'social', label: 'Social', icon: 'globe', count: n('Social') }, { key: 'files', label: 'Files', icon: 'paperclip', count: this.msgs.filter(m => m.attachments.length).length }, { key: 'timeline', label: 'Timeline', icon: 'activity', count: this.msgs.length }];
+        { key: 'social', label: 'Social', icon: 'globe', count: n('Social') }, { key: 'files', label: 'Files', icon: 'paperclip', count: this.msgs.reduce((n, m) => n + m.attachments.length, 0) }, { key: 'timeline', label: 'Timeline', icon: 'activity', count: this.msgs.length }];
     },
     otherItems() {
       const all = [...this.msgs].reverse();
@@ -225,22 +228,40 @@ export default {
       if (m === 'compose') { this.drafts.to = ''; this.drafts.subject = ''; }
       if (m === 'replyAll') { this.drafts.to = all.join(', '); this.drafts.subject = this.lastSubject ? 'Re: ' + this.lastSubject : ''; }
       if (m === 'forward' && last) { this.drafts.to = ''; this.drafts.subject = 'Fwd: ' + (last.subject || this.lastSubject || 'Your property').replace(/^(re|fwd):\s*/i, '');
-        this.drafts.email = (this.drafts.email ? this.drafts.email + '\n\n' : '') + '---------- Forwarded message ----------\nFrom: ' + (last.outgoing ? (last.name || 'Our team') : this.name) + '\nDate: ' + this.when(last.at) + '\nSubject: ' + (last.subject || '') + '\n\n' + last.body; }
+        this.drafts.email = (this.drafts.email ? this.drafts.email + '\n\n' : '') + '---------- Forwarded message ----------\nFrom: ' + (last.outgoing ? (last.name || 'Our team') : this.name) + '\nDate: ' + this.when(last.at) + '\nSubject: ' + (last.subject || '') + '\n\n' + last.body;
+        // The forwarded email's own files go with it (files from a received email are copied from Podio when sent).
+        const carry = (last.attachments || []).map(a => (a.key ? { key: a.key, name: a.name, size: a.size || 0, type: a.type || '' } : a.fileId ? { fileId: a.fileId, name: a.name } : null)).filter(Boolean);
+        this.drafts.files.email = [...(this.drafts.files.email || []), ...carry].slice(0, 10); }
       if (m === 'reply') { this.drafts.to = ''; }
       this.saveDraft();
     },
     pickFile(k) { const el = this.$refs['file-' + k]; (Array.isArray(el) ? el[0] : el)?.click(); },
     async onFiles(k, e) { const files = [...(e.target.files || [])]; e.target.value = ''; for (const f of files) await this.upload(k, f, f.name); },
+    // Files up to 100 MB: sent in pieces under 1 MB, because the web server refuses bigger requests.
     async upload(k, blob, name) {
-      if (blob.size > 7 * 1024 * 1024) { this.notes = { ...this.notes, [k]: { text: name + ' is over 7 MB.', err: true } }; return; }
-      this.uploading = k; this.notes = { ...this.notes, [k]: null };
+      if (blob.size > MAX_FILE) { this.notes = { ...this.notes, [k]: { text: name + ' is over 100 MB. Share a link to it instead.', err: true } }; return; }
+      if ((this.drafts.files[k] || []).length >= 10) { this.notes = { ...this.notes, [k]: { text: 'Up to 10 files per message.', err: true } }; return; }
+      this.uploading = k; this.notes = { ...this.notes, [k]: { text: 'Attaching ' + name + '…', err: false } };
+      const call = async (url, opts) => { const r = await fetch(url, opts); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'The file could not be attached.'); return j; };
       try {
-        const data = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = bad; r.readAsDataURL(blob); });
-        const r = await fetch('/api/v1/communications/files', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, type: blob.type, data }) });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || 'The file could not be attached.');
-        this.drafts.files[k] = [...(this.drafts.files[k] || []), { key: j.key, name: j.name }].slice(0, 5); this.saveDraft();
+        const start = await call('/api/v1/communications/files/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, type: blob.type, size: blob.size }) });
+        const size = start.chunkSize || CHUNK;
+        for (let i = 0; i < start.parts; i++) {
+          await call('/api/v1/communications/files/' + start.uploadId + '/' + i, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: blob.slice(i * size, (i + 1) * size) });
+          if (start.parts > 1) this.notes = { ...this.notes, [k]: { text: 'Attaching ' + name + '… ' + Math.round(((i + 1) / start.parts) * 100) + '%', err: false } };
+        }
+        const j = await call('/api/v1/communications/files/' + start.uploadId + '/finish', { method: 'POST' });
+        this.drafts.files[k] = [...(this.drafts.files[k] || []), { key: j.key, name: j.name, size: j.size, type: j.type }].slice(0, 10); this.saveDraft();
+        this.notes = { ...this.notes, [k]: null };
       } catch (err) { this.notes = { ...this.notes, [k]: { text: err.message, err: true } }; } finally { this.uploading = ''; }
+    },
+    // The text of a message with each web address clickable (nothing in it is treated as HTML).
+    parts(text) {
+      const s = String(text || ''), out = [], re = /https?:\/\/[^\s<>"')\]]+/g; let last = 0, m;
+      if (this.junk) return [{ t: s }];
+      while ((m = re.exec(s))) { const u = m[0].replace(/[.,;:!?]+$/, ''); if (m.index > last) out.push({ t: s.slice(last, m.index) }); out.push({ t: u, u }); last = m.index + u.length; re.lastIndex = last; }
+      if (last < s.length) out.push({ t: s.slice(last) });
+      return out;
     },
     // Voice notes are recorded in the browser and attached like any other file.
     async toggleRecord(k) {
@@ -320,6 +341,7 @@ export default {
 .pc-mail { border: 1px solid #dfe6f1; border-radius: 10px; padding: 8px 10px; background: #fff; } .pc-mail.me { background: #f2f8ff; border-color: #cfe2fb; }
 .pc-mail-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; } .pc-mail-top b { color: #0c1a33; } .pc-mail-top em { font-style: normal; color: #5a6a85; white-space: nowrap; }
 .pc-subj { font-size: 13px; font-weight: 700; color: #13213a; margin-top: 2px; }
+.pc-body a, .pc-msg span a { color: #1d5ead; text-decoration: underline; overflow-wrap: anywhere; }
 .pc-body { white-space: pre-wrap; font-size: 13px; line-height: 1.5; color: #13213a; overflow-wrap: anywhere; margin-top: 4px; }
 .pc-att { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; } .pc-att a { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: #1d5ead; }
 .pc-msg { max-width: 72%; display: flex; flex-direction: column; gap: 2px; align-self: flex-start; }

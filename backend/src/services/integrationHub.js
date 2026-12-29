@@ -630,14 +630,15 @@ export const OutlookMail = {
         const stored = await kvGet(calKey('microsoft')).catch(() => null);
         return { ready: Boolean(stored?.token && stored.mail), account: stored?.account || null };
     },
-    async send({ to, subject, text, html }) {
+    async send({ to, subject, text, html, attachments = [] }) {
         const recipients = String(to || '').split(/[,;]/).map(x => x.trim()).filter(Boolean);
         if (!recipients.length) throw new HttpError(400, 'An email address is required.');
         const token = await CalendarSync.accessToken('microsoft');
         const message = {
             subject: String(subject || ''),
             body: { contentType: 'HTML', content: html || `<p>${String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>` },
-            toRecipients: recipients.map(address => ({ emailAddress: { address } }))
+            toRecipients: recipients.map(address => ({ emailAddress: { address } })),
+            ...(Array.isArray(attachments) && attachments.length ? { attachments } : {})
         };
         const res = await fetch('https://graph.microsoft.com/v1.0/me/sendMail', {
             method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

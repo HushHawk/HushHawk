@@ -48,8 +48,8 @@ export class DeliveryService {
         return plain(carrier, 'text message');
     }
 
-    static async email({ to, subject, text, leadName = null, propertyAddress = null }) {
-        const carrier = await CarrierDispatchService.dispatchEmail({ to, subject, text });
+    static async email({ to, subject, text, html = null, attachments = [], leadName = null, propertyAddress = null }) {
+        const carrier = await CarrierDispatchService.dispatchEmail({ to, subject, text, html, attachments });
         if (carrier.success) return carrier;
         const podio = await viaPodio('EMAIL', { to, subject, body: text, leadName, propertyAddress });
         if (podio) return podio;

@@ -171,7 +171,7 @@ export class CarrierDispatchService {
         return outlookMail;
     }
 
-    static async dispatchEmail({ to, subject, text, html = null, from = null }) {
+    static async dispatchEmail({ to, subject, text, html = null, from = null, attachments = [] }) {
         const fromAddress = from || process.env.SENDGRID_FROM_EMAIL || process.env.SMTP_USER || null;
         const nativeUri = `mailto:${encodeURIComponent(to || '')}?subject=${encodeURIComponent(subject || '')}&body=${encodeURIComponent(text || '')}`;
 
@@ -179,7 +179,7 @@ export class CarrierDispatchService {
         const ms = await CarrierDispatchService.refreshMailState();
         if (ms.ready && to) {
             try {
-                await OutlookMail.send({ to, subject, text, html });
+                await OutlookMail.send({ to, subject, text, html, attachments });
                 return { success: true, liveCarrier: true, provider: 'outlook', from: ms.account, nativeUri };
             } catch (err) {
                 console.error('[CarrierDispatch] Outlook failed:', err.message);

@@ -635,7 +635,7 @@ export class PodioSyncService {
             INSERT INTO core.conversation_desk_messages
             (id, thread_id, sender_type, sender_name, content, sent_at, created_at, links, attachments)
             VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)
-            ON CONFLICT (id) DO UPDATE SET content = EXCLUDED.content, links = EXCLUDED.links, attachments = EXCLUDED.attachments,
+            ON CONFLICT (id) DO UPDATE SET content = EXCLUDED.content, links = EXCLUDED.links, attachments = coalesce(EXCLUDED.attachments, core.conversation_desk_messages.attachments),
                 sender_name = CASE WHEN core.conversation_desk_messages.sender_type = 'agent' AND core.conversation_desk_messages.sender_name IN ('Podio user', 'Feeds', 'Leads') THEN EXCLUDED.sender_name ELSE core.conversation_desk_messages.sender_name END
             RETURNING (xmax = 0) AS created
         `, [
@@ -1481,7 +1481,8 @@ export class PodioSyncService {
 /** Streams one file that is attached to a synced message, from Podio, using the app's own Podio sign-in. */
 export async function fetchPodioFile(fileId) {
     const auth = await PodioService.authenticateApp(PodioSyncService.LEADS_APP_ID, PodioSyncService.APP_TOKEN);
-    const res = await fetch(`https://api.podio.com/file/${Number(fileId)}/raw`, { headers: { Authorization: `OAuth2 ${auth.access_token}` }, signal: AbortSignal.timeout(30000) });
+    // Long enough for a video to finish streaming through to the browser.
+    const res = await fetch(`https://api.podio.com/file/${Number(fileId)}/raw`, { headers: { Authorization: `OAuth2 ${auth.access_token}` }, signal: AbortSignal.timeout(10 * 60000) });
     if (!res.ok) throw new Error(`Podio returned ${res.status} for that file`);
     return res;
 }
