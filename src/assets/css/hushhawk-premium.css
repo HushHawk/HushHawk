@@ -467,3 +467,11 @@ html .hushhawk-gold .cx-page .di-links + p { margin-top: 10px; }
   html.hh-nav-auto body .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold.dashboard-gold .dashboard-body.dashboard-body { grid-template-columns: minmax(0, 1fr) !important; padding-left: 14px !important; }
 }
 }
+
+/* Alex, Dec 30 2026: Foreclosure sits under County Data as a sub-tab (indented, with a small lead line).
+   Inside the same layer as the sidebar rules above: layered !important beats unlayered !important. */
+@layer ww-style-reset {
+html .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold .sidebar.sidebar nav.hh-groups.hh-groups a.hh-item.sub,
+html .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold .sidebar.sidebar nav.hh-groups.hh-groups a.hh-item.sub.active { padding-left: 28px !important; font-size: 12.5px !important; min-height: 28px !important; position: relative !important; }
+html .hushhawk-gold.hushhawk-gold.hushhawk-gold.hushhawk-gold .sidebar.sidebar nav.hh-groups.hh-groups a.hh-item.sub::before { content: '' !important; position: absolute !important; left: 15px !important; top: 50% !important; width: 7px !important; height: 1px !important; background: currentColor !important; opacity: .55 !important; }
+}

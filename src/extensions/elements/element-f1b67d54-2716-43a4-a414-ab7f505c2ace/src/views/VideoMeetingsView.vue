@@ -243,7 +243,7 @@ export default {
     paused(p) { return !isPathOpen(p); },
     go(path, e) {
       if (e) e.preventDefault();
-      if (!isPathOpen(path)) { if (window.showHushHawkToast) window.showHushHawkToast('Coming soon', 'Communications, Properties and County Data are open right now.', 'info'); return; }
+      if (!isPathOpen(path)) { if (window.showHushHawkToast) window.showHushHawkToast('Coming soon', 'This part of HushHawk is not open yet.', 'info'); return; }
       if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path;
     },
     open(url) { if (url && /^https?:\/\//.test(url)) window.open(url, '_blank', 'noopener'); },
