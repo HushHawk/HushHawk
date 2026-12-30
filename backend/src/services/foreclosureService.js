@@ -163,7 +163,7 @@ export function currentSale(events) {
 
 /** Signals worth a bell for the team: judgment, sale set or moved, sale held, sale cancelled, title. */
 const ALERT_SIGNALS = { 'FORE-10': 'Judgment entered', 'FORE-11': 'Sale notice', 'FORE-13': 'Sale scheduled', 'FORE-14': 'Sale cancelled', 'FORE-15': 'Sale reset',
-    'FORE-16': 'Sale held / stayed', 'FORE-17': 'Sold at auction', 'FORE-18': 'Certificate of sale', 'FORE-19': 'Certificate of title' };
+    'FORE-16': 'Sale held / stayed', 'FORE-17': 'Case exit to review (dismissal, payoff or release)', 'FORE-18': 'Certificate of sale', 'FORE-19': 'Certificate of title' };
 const bell = (title, body, priority, color, url, meta) => pool.query(`INSERT INTO ops.notifications (title, body, category, priority, color, icon, action_url, metadata) VALUES ($1, $2, 'FORECLOSURE', $3, $4, 'gavel', $5, $6)`,
     [title.slice(0, 255), body, priority, color, url, JSON.stringify(meta)]);
 
@@ -434,12 +434,13 @@ export class ForeclosureService {
         const caseId = String(id || '').trim().toUpperCase();
         const head = (await this.board()).find(r => r.caseId === caseId);
         if (!head) throw fail(404, 'That case is not in HushHawk.');
-        const [events, docs, log, parcel, batches] = await Promise.all([
+        const [events, docs, log, parcel, batches, parties] = await Promise.all([
             pool.query(`SELECT e.*, e.effective_date::text AS effective_date, e.entered_date::text AS entered_date, s.label, s.stage_group, s.plain_language, s.interpretation FROM fore.events e LEFT JOIN fore.signal_map s USING (signal_id) WHERE e.case_id = $1`, [caseId]),
             pool.query(`SELECT * FROM fore.documents WHERE case_id = $1 ORDER BY CASE WHEN line_id ~ '^\\d+$' THEN line_id::int END NULLS LAST, line_id, attachment_id`, [caseId]),
             pool.query(`SELECT action, detail, actor, created_at FROM fore.case_log WHERE case_id = $1 ORDER BY created_at DESC LIMIT 100`, [caseId]),
             head.parcelId ? pool.query(`SELECT * FROM intel.county_parcels WHERE county_code = $1 AND parcel_id = $2`, [COUNTY, head.parcelId]) : { rows: [] },
-            pool.query(`SELECT DISTINCT b.batch_id, b.source, b.received_at, b.status FROM fore.batches b WHERE b.batch_id IN (SELECT batch_id FROM fore.events WHERE case_id = $1 UNION SELECT batch_id FROM fore.documents WHERE case_id = $1) ORDER BY b.received_at DESC`, [caseId])
+            pool.query(`SELECT DISTINCT b.batch_id, b.source, b.received_at, b.status FROM fore.batches b WHERE b.batch_id IN (SELECT batch_id FROM fore.events WHERE case_id = $1 UNION SELECT batch_id FROM fore.documents WHERE case_id = $1) ORDER BY b.received_at DESC`, [caseId]),
+            pool.query(`SELECT role, name, address_line1, address_line2, city, state, zip, attorney, source FROM fore.parties WHERE case_id = $1 ORDER BY CASE WHEN role ILIKE 'plaintiff%' THEN 0 ELSE 1 END, id`, [caseId])
         ]);
         const ev = events.rows.sort(order);
         const listed = docs.rows.filter(d => d.status !== 'no_image_listed');
@@ -463,7 +464,7 @@ export class ForeclosureService {
                 justValue: p.just_value, use: p.property_type, roll: p.roll_year } : null,
             auction: auction.map(e => ({ signal: e.signal_id, label: e.label, effective: e.effective_date, saleAt: e.sale_at, previousSaleAt: e.previous_sale_at, status: e.sale_status, source: e.source })),
             log: log.rows, batches: batches.rows,
-            parties: null
+            parties: parties.rows.map(r => ({ role: r.role, name: r.name, address: [r.address_line1, r.address_line2, [r.city, r.state, r.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '), attorney: r.attorney, source: r.source }))
         };
     }
 
