@@ -59,6 +59,7 @@ import { isAutomatedSender } from '../services/leadClassifierService.js';
 import { teamMembers, nextOwner } from '../services/teamDirectory.js';
 import { lookupRouter } from './lookupRoutes.js';
 import { DealDeskService } from '../services/dealDeskService.js';
+import { LegalPartnerService } from '../services/legalPartnerService.js';
 import { requireSession, loginRateLimit, accountLocked, recordLoginFailure, clearLoginFailures, webhookUrl as signedWebhookUrl, publicWebhookUrl, actorName } from '../middleware/auth.js';
 
 export const apiRouter = Router();
@@ -4868,6 +4869,28 @@ apiRouter.put('/property-desk/:id/favorite', async (req, res) => {
 // Skip Hawk (Dec 29 layout): identity and relationship research on county parcels. Real records only; every decision is kept.
 const skipFail = (res, err) => res.status(err.status || 500).json({ error: err.message });
 const skip = fn => async (req, res) => { try { res.json(await fn(req)); } catch (err) { skipFail(res, err); } };
+// Legal Partners (Alex's Legal Partner Network kit): HushHawk's referral desk (administrators) and each firm's own portal.
+// A firm login reaches only /legal-partners/portal (see requireSession); its firm comes from the session, never from the request.
+const legal = fn => async (req, res) => {
+    try { res.json(await fn(req)); }
+    catch (err) { if (!err.status) console.error('[Legal Partners]', err.message); res.status(err.status || 500).json({ error: err.status ? err.message : 'Something went wrong. Try again.' }); }
+};
+const firmOf = req => { if (!req.user.legalFirmId) throw Object.assign(new Error('This page is for partner law firms.'), { status: 403 }); return req.user.legalFirmId; };
+apiRouter.get('/legal-partners/admin', legal(() => LegalPartnerService.admin()));
+apiRouter.post('/legal-partners/firms', legal(req => LegalPartnerService.saveFirm(null, req.body || {}, req.user)));
+apiRouter.put('/legal-partners/firms/:id', legal(req => LegalPartnerService.saveFirm(req.params.id, req.body || {}, req.user)));
+apiRouter.post('/legal-partners/firms/:id/access', legal(req => LegalPartnerService.firmAccess(req.params.id, req.body?.op, req.user)));
+apiRouter.put('/legal-partners/firms/:id/routes', legal(req => LegalPartnerService.routes(req.params.id, req.body || {}, req.user.name, false)));
+apiRouter.post('/legal-partners/firms/:id/logins', legal(req => LegalPartnerService.createLogin(req.params.id, req.body || {}, req.user)));
+apiRouter.post('/legal-partners/firms/:id/logins/:userId', legal(req => LegalPartnerService.loginAccess(req.params.id, req.params.userId, req.body?.op, req.user)));
+apiRouter.post('/legal-partners/inquiries', legal(req => LegalPartnerService.inquiry(req.body || {}, req.user)));
+apiRouter.post('/legal-partners/calls', legal(req => LegalPartnerService.logCall(req.body || {}, req.user)));
+apiRouter.post('/legal-partners/mail', legal(req => LegalPartnerService.addMail(req.body || {}, req.user)));
+apiRouter.put('/legal-partners/mail/:id', legal(req => LegalPartnerService.setMailStatus(req.params.id, req.body?.status, req.user)));
+apiRouter.post('/legal-partners/leads/:id', legal(req => LegalPartnerService.act(req.params.id, req.body || {}, req.user)));
+apiRouter.get('/legal-partners/portal', legal(req => LegalPartnerService.portal(firmOf(req))));
+apiRouter.post('/legal-partners/portal/leads/:id', legal(req => LegalPartnerService.act(req.params.id, req.body || {}, req.user, firmOf(req))));
+apiRouter.put('/legal-partners/portal/routes', legal(req => LegalPartnerService.routes(firmOf(req), req.body || {}, req.user.name + ' (firm)', true)));
 // Deal Analyzer (Alex's Auto Analyzer kit): saved analyses, team defaults, review decisions and Deal Memory.
 apiRouter.get('/deal-desk/settings', skip(() => DealDeskService.settings()));
 apiRouter.put('/deal-desk/settings/:key', skip(req => DealDeskService.saveSetting(req.params.key, req.body || {}, req.user)));

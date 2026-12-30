@@ -1,12 +1,16 @@
 // The HushHawk sidebar, grouped exactly as the client's UI layout (Dec 2026). One list used by every page shell.
 export const NAV_GROUPS = [
+  // Alex, Dec 30 2026: Communications on top with Properties and Data next to it; everything else shows "Coming soon".
+  { label: 'Open Now', items: [
+    { name: 'Communications', path: '/communications' },
+    { name: 'Properties', path: '/properties' },
+    { name: 'County Data', path: '/county-data' }
+  ] },
   { label: 'Command Center', items: [
     { name: 'Dashboard', path: '/home' },
     { name: 'HawkAI', path: '/hawkai' }
   ] },
   { label: 'Data & Property', items: [
-    { name: 'Properties', path: '/properties' },
-    { name: 'County Data', path: '/county-data' },
     { name: 'Foreclosure', path: '/county-data?view=foreclosure' },
     { name: 'Skip Hawk', path: '/skip-tracing' },
     { name: 'Deal Analyzer', path: '/deal-analyzer' }
@@ -27,7 +31,6 @@ export const NAV_GROUPS = [
   ] },
   { label: 'Communications', items: [
     { name: 'Contacts', path: '/contacts' },
-    { name: 'Communications', path: '/communications' },
     { name: 'Video Meetings', path: '/video-meetings' },
     { name: 'Calendar & Scheduling', path: '/calendar' }
   ] },
@@ -42,6 +45,10 @@ export const NAV_GROUPS = [
   { label: 'Admin & Insights', items: [
     { name: 'Analytics', path: '/analytics' },
     { name: 'Settings', path: '/settings' }
+  ] },
+  // A separate product, kept apart from the control board (Alex, Dec 30 2026).
+  { label: 'Products', product: true, items: [
+    { name: 'Legal Partners', path: '/team?view=legal-partners' }
   ] }
 ];
 
@@ -70,13 +77,27 @@ export function findNavItem(path) {
 // TEMPORARY (Dec 22 2026): the team is testing HushHawk one area at a time, so only these pages are open.
 // Every other page is grayed out in the sidebar and sends people to Communications.
 // To open everything again, set OPEN_PATHS = null.
-export const OPEN_PATHS = null; // testing mode off: every tab is open again (put the list back to pause tabs)
+// Dec 30 2026 (Alex): only Communications, Properties and County Data are open, plus the Legal Partners product.
+// Every other tab shows "Coming soon", is grayed out and cannot be clicked. To open everything again, set OPEN_PATHS = null.
+export const OPEN_PATHS = ['/communications', '/properties', '/county-data', '/team?view=legal-partners'];
+// Items under an open page that are still coming (same page, different view).
+const SOON_ITEMS = ['/county-data?view=foreclosure'];
 export const TESTING_HOME = '/communications';
 const ALWAYS_OPEN = ['/login', '/forgot-password', '/signup', '/404'];
 
+// path may carry its query (?view=...): a view listed with its query is open only with that query.
 export function isPathOpen(path) {
   if (!OPEN_PATHS) return true;
-  const p = normalizePath(path);
-  const under = list => list.some(o => p === o || p.startsWith(o + '/'));
+  const raw = String(path || '/'), p = normalizePath(raw);
+  const query = raw.includes('?') ? raw.slice(raw.indexOf('?')) : (typeof window !== 'undefined' && raw === window.location.pathname ? window.location.search : '');
+  const under = list => list.some(o => {
+    if (o.includes('?')) return p === normalizePath(o) && query.includes(o.split('?')[1]);
+    return p === o || p.startsWith(o + '/');
+  });
   return under(ALWAYS_OPEN) || under(OPEN_PATHS);
+}
+
+/** A sidebar entry that can be clicked (an open page that is not one of its "coming soon" views). */
+export function isItemOpen(itemPath) {
+  return !SOON_ITEMS.includes(itemPath) && isPathOpen(itemPath);
 }
