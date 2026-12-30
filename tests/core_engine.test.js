@@ -3256,3 +3256,51 @@ test('Legal Partners: calls, texts and emails on a firm\'s designated line becom
     assert.equal(seen.length, 1); assert.equal(seen[0].name, 'Capta Owner'); assert.equal(seen[0].firmNote, 'Call after 6pm');
     assert.ok(!JSON.stringify(seen).includes('Screened'));
 });
+
+test('Foreclosure: the Duval Clerk civil file loads foreclosure cases with parties, links a parcel only when sure, and replays safely', async () => {
+    const { etDate, street, eventsFor } = await import('../backend/src/services/clerkCivilService.js');
+    assert.equal(etDate('2025-11-15T20:18:52.863-05:00'), '2025-11-15');
+    assert.equal(etDate('2026-12-01T01:30:00Z'), '2026-11-30', 'the date is read in Jacksonville time');
+    assert.equal(etDate(''), '');
+    assert.equal(street('14595 Bradley Max Court Apt 4'), '14595 BRADLEY MAX CT');
+    assert.equal(street('PO Box 590959'), '');
+
+    const n = run.replace(/\D/g, '').slice(-6).padStart(6, '1');
+    const roadA = `${n} TESTA HOME DR`, roadB = `${n} FICTIO RENTAL CT`;
+    await pool.query(`INSERT INTO intel.county_parcels (county_code, parcel_id, address_line1, city, postal_code) VALUES ('DUV', $1, $2, 'JACKSONVILLE', '32218'), ('DUV', $3, $4, 'JACKSONVILLE', '32218')`,
+        [`CF${n}A`, roadA, `CF${n}B`, roadB]);
+    const party = (role, name, address1, zip = '32218-0856') => ({ id: String(Math.floor(Math.random() * 1e8)), role, name, address1, address2: '', city: 'JACKSONVILLE', state: 'FL', zip, attorney: role === 'PLAINTIFF' ? 'Testa Counsel' : '' });
+    const mk = (id, type, extra = {}) => ({ caseId: id, caseNumber: `16-2026-CA-${id.slice(-6)}-AXXX-MA`, caseType: type, department: 'Circuit Civil', division: 'CV-A', fileDate: '2026-12-01T10:00:00-05:00', ...extra });
+    const cases = [
+        mk(`9${n}1`, 'Homestead Residential Foreclosure - $50,001 - $249,999', { parties: [party('PLAINTIFF', 'TESTA MORTGAGE BANK', '1 BANK PLAZA', '33701'), party('DEFENDANT', 'FICTIO OWNER', `${roadA.replace('DR', 'DRIVE')}`), party('DEFENDANT', 'UNKNOWN TENANT', roadA), party('MEDIATOR', 'SOME MEDIATOR', '1 X ST')] }),
+        mk(`9${n}2`, 'Non-Homestead Residential Foreclosure $50,001 -  $249,999', { disposition: 'Dismissed Before Hearing - Other', dispositionDate: '2026-12-03T09:00:00-05:00', parties: [party('PLAINTIFF', 'TESTA LENDER LLC', '2 BANK PLAZA', '33701'), party('DEFENDANT', 'FICTIO LANDLORD', roadB)] }),
+        mk(`9${n}3`, 'MORTGAGE/LIEN FORECLOSURE - UP TO $15000', { disposition: 'DISPOSED BY DEFAULT', dispositionDate: '2026-12-04T09:00:00-05:00', nextEventDate: '2027-01-12T09:00:00-05:00', parties: [party('PLAINTIFF', 'TESTA HOA', '3 HOA WAY', '32256'), party('DEFENDANT', 'FICTIO MEMBER', '1 NOWHERE LN', '32099')] }),
+        mk(`9${n}4`, 'DISSOLUTION OF MARRIAGE', { parties: [party('PETITIONER', 'NOT LOADED', '1 A ST')] })
+    ];
+    const batchId = `CLERK-CIVIL-T${n}`;
+    const send = (id = batchId, list = cases) => json('POST', '/foreclosure/import/clerk-civil', { batchId: id, fileName: 'CivilNewCase20261130-20261206.xml', rangeStart: '2026-11-30T05:00:00Z', cutoffAt: '2026-12-07T04:59:00Z', backfill: true, cases: list });
+    const first = (await asJson(await send())).body;
+    assert.equal(first.status, 'complete', first.message);
+    assert.deepEqual([first.cases, first.linked, first.suggested], [3, 1, 1], 'only foreclosure cases; homestead match linked, non-homestead only suggested');
+    assert.equal(first.parties, 7, 'plaintiffs, defendants and the unknown tenant; no mediator');
+
+    const kase = async id => (await asJson(await json('GET', `/foreclosure/cases/${encodeURIComponent(id)}`))).body;
+    const a = await kase(cases[0].caseNumber);
+    assert.equal(a.parcelId, `CF${n}A`); assert.equal(a.stage, 'pre');
+    assert.ok(a.timeline.some(e => e.signal === 'FORE-01' && e.effective === '2026-12-01' && /Plaintiff: TESTA MORTGAGE BANK/.test(e.description)));
+    assert.equal(a.parties.length, 3); assert.equal(a.parties[0].role, 'PLAINTIFF'); assert.equal(a.parties[0].attorney, 'Testa Counsel');
+    const b = await kase(cases[1].caseNumber);
+    assert.equal(b.parcelId, null, 'a non-homestead address match is not linked'); assert.equal(b.stage, 'closed', 'dismissal is an exit');
+    assert.ok(b.timeline.some(e => /Possible parcel CF\d+B/.test(e.review || '')));
+    const c = await kase(cases[2].caseNumber);
+    assert.equal(c.stage, 'pre', 'a disposition alone does not prove a judgment');
+    assert.ok(c.timeline.some(e => !e.signal && /Clerk disposition: DISPOSED BY DEFAULT/.test(e.description)));
+    assert.ok(c.timeline.some(e => e.effective === '2027-01-12' && /Next court event/.test(e.description)));
+    assert.equal((await json('GET', `/foreclosure/cases/${encodeURIComponent('16-2026-CA-' + cases[3].caseId.slice(-6) + '-AXXX-MA')}`)).status, 404, 'other case types are not loaded');
+
+    assert.equal((await send()).status, 409, 'a batch ID is used once');
+    const again = (await asJson(await send(batchId + '-R'))).body;
+    assert.equal(again.status, 'complete'); assert.equal(again.new, 0, 'a replayed file adds nothing');
+    assert.equal((await kase(cases[0].caseNumber)).parties.length, 3, 'parties are replaced, not doubled');
+    assert.equal((await send(batchId + '-X', [cases[3]])).status, 400, 'a file with no foreclosure cases is refused');
+});

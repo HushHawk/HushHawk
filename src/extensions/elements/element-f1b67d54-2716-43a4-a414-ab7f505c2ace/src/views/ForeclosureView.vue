@@ -95,7 +95,9 @@
               </template>
 
               <template v-else-if="tab === 'Parties'">
-                <p class="fc-muted">The import templates carry no party list yet, so plaintiffs and defendants are not shown. When the Clerk file includes parties they will appear here with their service status.</p>
+                <ul v-if="kase.parties && kase.parties.length" class="fc-parties"><li v-for="(p, n) in kase.parties" :key="n"><em>{{ p.role }}</em><b>{{ p.name }}</b><small>{{ p.address || 'No address given' }}<template v-if="p.attorney"> · Attorney: {{ p.attorney }}</template></small></li></ul>
+                <p v-if="kase.parties && kase.parties.length" class="fc-muted">From the {{ kase.parties[0].source }}. Service status is not in that file.</p>
+                <p v-else class="fc-muted">No party list has come in for this case yet. Parties appear here when the Clerk civil file includes the case.</p>
                 <button v-if="kase.parcelId" class="fc-btn" @click="go('/skip-tracing?parcel=DUV:' + kase.parcelId)"><HhIcon name="users" :size="16" /> Owner and family in Skip Hawk</button>
               </template>
 
@@ -139,18 +141,26 @@
           <template v-else-if="dlg.t === 'upload'">
             <p class="fc-muted">Load one file per source and window, in the guide's template. If any row is wrong, or the row count does not match the provider total, nothing is written and the checkpoint stays where it is.</p>
             <div class="fc-grid2">
-              <label>File type<select v-model="up.kind"><option value="events">Event_Import (case events)</option><option value="manifest">Document_Manifest (files)</option></select></label>
-              <label>Source<input v-model="up.source" placeholder="CORE, Acclaim, Daily Record…" /></label>
+              <label>File type<select v-model="up.kind" @change="upResult = null; up.csv = ''; up.fileName = ''; clerk = null"><option value="clerk">Clerk civil file (XML)</option><option value="events">Event_Import (case events)</option><option value="manifest">Document_Manifest (files)</option></select></label>
+              <label v-if="up.kind !== 'clerk'">Source<input v-model="up.source" placeholder="CORE, Acclaim, Daily Record…" /></label>
               <label>Batch ID<input v-model="up.batchId" placeholder="CORE-2026-12-29-01" /></label>
-              <label>Rows the provider says it sent<input v-model="up.expectedRows" inputmode="numeric" placeholder="optional" /></label>
+              <label v-if="up.kind !== 'clerk'">Rows the provider says it sent<input v-model="up.expectedRows" inputmode="numeric" placeholder="optional" /></label>
               <label>Window start<input v-model="up.rangeStart" type="datetime-local" /></label>
               <label>Cutoff<input v-model="up.cutoffAt" type="datetime-local" /></label>
             </div>
             <p v-if="checkpoint" class="fc-muted">Last good cutoff for {{ up.source }}: {{ when(checkpoint.cutoff_at) }}. Start this window at {{ when(checkpoint.nextWindowFrom) }} (seven days back) so nothing is missed.</p>
             <label class="fc-check"><input v-model="up.backfill" type="checkbox" /> Historical backfill (no alerts for these rows)</label>
+            <template v-if="up.kind === 'clerk'">
+              <p class="fc-muted">The Clerk's weekly civil file (CivilNewCase….xml). HushHawk reads it here and loads only the foreclosure cases: filing date, disposition, next court date and the parties. A case joins a parcel only when it is a homestead case and a defendant's address matches one parcel on the county roll; other matches are suggested for review.</p>
+              <label class="fc-file"><input type="file" accept=".xml,text/xml,application/xml" @change="pickClerk" /> {{ up.fileName || 'Choose the Clerk XML file' }}</label>
+              <p v-if="clerk" class="fc-muted"><b>{{ clerk.cases.length }}</b> foreclosure cases of {{ clerk.total.toLocaleString() }} in this file · {{ clerk.parties }} parties</p>
+              <div class="fc-actions"><button class="fc-primary" :disabled="busy || !clerk || !clerk.cases.length" @click="doClerk">Load foreclosure cases</button></div>
+            </template>
+            <template v-else>
             <label class="fc-file"><input type="file" accept=".csv,text/csv" @change="pick($event, 'up')" /> {{ up.fileName || 'Choose the CSV file' }}</label>
             <div class="fc-actions"><button class="fc-primary" :disabled="busy || !up.csv" @click="doUpload">Load batch</button></div>
-            <div v-if="upResult" class="fc-result" :class="upResult.status"><b>{{ upResult.status }}</b> · {{ upResult.message }}<small>{{ upResult.observed }} rows · {{ upResult.new }} new · {{ upResult.updated }} updated · {{ upResult.repeated }} already on file · {{ upResult.rejected }} rejected</small>
+            </template>
+            <div v-if="upResult" class="fc-result" :class="upResult.status"><b>{{ upResult.status }}</b> · {{ upResult.message }}<small v-if="upResult.cases">{{ upResult.cases }} cases · {{ upResult.parties }} parties · {{ upResult.linked }} linked to a parcel · {{ upResult.suggested }} parcel suggestions to review</small><small>{{ upResult.observed }} rows · {{ upResult.new }} new · {{ upResult.updated }} updated · {{ upResult.repeated }} already on file · {{ upResult.rejected }} rejected</small>
               <small v-for="(p, n) in upResult.problems" :key="n">{{ p }}</small></div>
           </template>
 
@@ -196,7 +206,7 @@ export default {
     const v = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('stage') : null;
     return {
       view: VIEWS.some(x => x[0] === v) ? v : 'review', q: '', summary: null, list: null, err: '', dlg: null, kase: null, tab: 'Timeline', busy: false,
-      act: { action: 'hold', reason: '', reviewer: '', parcel: '' }, up: this.blankUpload(), upResult: null, snap: { csv: '', fileName: '' }, snapResult: null, report: null,
+      act: { action: 'hold', reason: '', reviewer: '', parcel: '' }, up: this.blankUpload(), upResult: null, clerk: null, snap: { csv: '', fileName: '' }, snapResult: null, report: null,
       isAdmin: false, dark: false, actErr: '', CASE_TABS: ['Timeline', 'Documents', 'Parties', 'Property', 'Auction History'],
       defaultViews: VIEWS.map(([key, name]) => ({ key, name, count: null }))
     };
@@ -222,7 +232,7 @@ export default {
   },
   beforeUnmount() { this.mo?.disconnect(); window.removeEventListener('keydown', this.onKey); },
   methods: {
-    blankUpload() { return { kind: 'events', source: 'CORE', batchId: '', expectedRows: '', rangeStart: '', cutoffAt: '', backfill: false, csv: '', fileName: '' }; },
+    blankUpload() { return { kind: 'clerk', source: 'CORE', batchId: '', expectedRows: '', rangeStart: '', cutoffAt: '', backfill: false, csv: '', fileName: '' }; },
     async refresh() { try { this.summary = await send('GET', '/api/v1/foreclosure/summary'); } catch (e) { this.err = e.message; } this.load(0); },
     async load(page) {
       try { this.err = ''; this.list = await send('GET', `/api/v1/foreclosure/cases?view=${this.view}&q=${encodeURIComponent(this.q)}&page=${page}`); } catch (e) { this.err = e.message; this.list = { rows: [], total: 0, page: 0, size: 25 }; }
@@ -255,6 +265,56 @@ export default {
       } catch (e) { this.upResult = { status: 'failed', message: e.message, observed: 0, new: 0, updated: 0, repeated: 0, rejected: 0, problems: [] }; }
       this.busy = false;
     },
+    // The Clerk XML is read in the browser (it is too big to upload whole); only the foreclosure cases are sent.
+    pickClerk(ev) {
+      const f = ev.target.files && ev.target.files[0]; if (!f) return;
+      this.clerk = null; this.upResult = null; this.err = '';
+      const r = new FileReader();
+      r.onload = () => {
+        const doc = new DOMParser().parseFromString(String(r.result || ''), 'application/xml');
+        if (doc.querySelector('parsererror')) { this.upResult = { status: 'failed', message: 'This is not a readable XML file.', observed: 0, new: 0, updated: 0, repeated: 0, rejected: 0, problems: [] }; return; }
+        const all = [...doc.getElementsByTagName('Case')];
+        const kid = (el, tag) => { for (const c of el.children) if (c.tagName === tag) return c.textContent.trim(); return ''; };
+        const cases = all.filter(c => /foreclos/i.test(kid(c, 'CaseTypeDescription'))).map(c => ({
+          caseId: kid(c, 'CaseID'), caseNumber: kid(c, 'CaseNumber'), caseType: kid(c, 'CaseTypeDescription'), department: kid(c, 'Department'), division: kid(c, 'DivisionName'),
+          fileDate: kid(c, 'FileDate'), disposition: kid(c, 'Disposition'), dispositionDate: kid(c, 'DispositionDate'), nextEventDate: kid(c, 'NextCourtEventDate'),
+          parties: [...c.children].filter(x => x.tagName === 'Party').map(p => {
+            const att = [...p.children].find(x => x.tagName === 'PartyAttorney');
+            return { id: kid(p, 'PartyID'), role: kid(p, 'PartyTypeDescription'), name: [kid(p, 'FirstName'), kid(p, 'MiddleName'), kid(p, 'LastName'), kid(p, 'NameSuffixCode')].filter(Boolean).join(' '),
+              address1: kid(p, 'PartyAddress1'), address2: kid(p, 'PartyAddress2'), city: kid(p, 'PartyCity'), state: kid(p, 'PartyState'), zip: kid(p, 'PartyZip'), attorney: att ? kid(att, 'AttorneyName') : '' };
+          })
+        }));
+        this.clerk = { total: all.length, cases, parties: cases.reduce((n, c) => n + c.parties.length, 0) };
+        this.up.fileName = f.name;
+        const m = f.name.match(/(\d{4})(\d{2})(\d{2})-(\d{4})(\d{2})(\d{2})/);
+        if (m) { this.up.rangeStart = `${m[1]}-${m[2]}-${m[3]}T00:00`; this.up.cutoffAt = `${m[4]}-${m[5]}-${m[6]}T23:59`; this.up.batchId = `CLERK-CIVIL-${m[1]}${m[2]}${m[3]}-${m[4]}${m[5]}${m[6]}`; }
+        else if (!this.up.batchId) this.up.batchId = 'CLERK-CIVIL-' + new Date().toISOString().slice(0, 10);
+      };
+      r.readAsText(f);
+    },
+    async doClerk() {
+      this.busy = true; this.upResult = null;
+      const u = this.up, cases = this.clerk.cases;
+      // The server takes about 1 MB per request, so a big week goes in parts, each its own batch.
+      const parts = [], limit = 700000; let cur = [], size = 0;
+      for (const c of cases) { const n = JSON.stringify(c).length; if (cur.length && size + n > limit) { parts.push(cur); cur = []; size = 0; } cur.push(c); size += n; }
+      if (cur.length) parts.push(cur);
+      const total = { status: 'complete', message: '', observed: 0, new: 0, updated: 0, repeated: 0, rejected: 0, problems: [], cases: 0, parties: 0, linked: 0, suggested: 0 };
+      try {
+        for (let i = 0; i < parts.length; i++) {
+          const r = await send('POST', '/api/v1/foreclosure/import/clerk-civil', { batchId: parts.length > 1 ? `${u.batchId}-P${i + 1}` : u.batchId, fileName: u.fileName,
+            rangeStart: iso(u.rangeStart), cutoffAt: iso(u.cutoffAt), backfill: u.backfill, cases: parts[i] });
+          ['observed', 'new', 'updated', 'repeated', 'rejected', 'cases', 'parties', 'linked', 'suggested'].forEach(k => { total[k] += r[k] || 0; });
+          total.problems.push(...(r.problems || []));
+          if (r.status !== 'complete') { total.status = r.status; total.message = (parts.length > 1 ? `Part ${i + 1} of ${parts.length}: ` : '') + r.message; break; }
+          total.message = r.message;
+        }
+        if (total.status === 'complete' && parts.length > 1) total.message = `Loaded in ${parts.length} parts: ${total.new} new, ${total.updated} updated, ${total.repeated} already on file.`;
+        this.upResult = total;
+        this.refresh();
+      } catch (e) { this.upResult = { ...total, status: 'failed', message: e.message }; }
+      this.busy = false;
+    },
     async doSnapshot() {
       this.busy = true;
       try { this.snapResult = await send('POST', '/api/v1/foreclosure/check-snapshot', { csv: this.snap.csv }); } catch (e) { this.snapResult = { caseId: '', ok: false, message: e.message, errors: [] }; }
@@ -274,6 +334,10 @@ export default {
 </script>
 
 <style>
+.fc-parties { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.fc-parties li { display: grid; grid-template-columns: 150px 1fr; column-gap: 10px; padding: 8px 10px; border: 1px solid rgba(150, 165, 190, .25); border-radius: 8px; }
+.fc-parties em { grid-row: span 2; font-style: normal; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; opacity: .7; }
+.fc-parties small { opacity: .75; }
 .fc { --ink: #13283d; --muted: #5b7088; --line: #d7e0e9; --card: #fff; --soft: #f3f7fb; --navy: #0f2a44; --gold: #e1ae47; padding: 22px 26px 40px; color: var(--ink); font-family: Inter, system-ui, sans-serif; }
 .fc.dark { --ink: #eaf2fb; --muted: #9fb3c8; --line: #24425e; --card: #0f2236; --soft: #0b1b2d; --navy: #0a1a2c; }
 .fc :where(button) { font: inherit; cursor: pointer; background: none; border: 0; color: inherit; }

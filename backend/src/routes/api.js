@@ -40,6 +40,7 @@ import { CountyIntelService } from '../services/countyIntelService.js';
 import { PropertyDeskService } from '../services/propertyDeskService.js';
 import { SkipHawkService } from '../services/skipHawkService.js';
 import { ForeclosureService } from '../services/foreclosureService.js';
+import { ClerkCivilService } from '../services/clerkCivilService.js';
 import { PushService } from '../services/pushService.js';
 import { TaxDelinquentService } from '../services/taxDelinquentService.js';
 import { ParcelLookupService } from '../services/parcelLookupService.js';
@@ -4921,6 +4922,7 @@ apiRouter.post('/foreclosure/cases/:id/actions', skip(req => ForeclosureService.
 apiRouter.get('/foreclosure/report', skip(() => ForeclosureService.report()));
 const foreAdmin = fn => async (req, res) => { if (!req.user?.isAdmin) return res.status(403).json({ error: 'Only an administrator can load foreclosure files.' }); return skip(fn)(req, res); };
 apiRouter.post('/foreclosure/import/events', foreAdmin(req => ForeclosureService.importEvents(req.body || {}, actorName(req))));
+apiRouter.post('/foreclosure/import/clerk-civil', foreAdmin(req => ClerkCivilService.importCases(req.body || {}, actorName(req))));
 apiRouter.post('/foreclosure/import/manifest', foreAdmin(req => ForeclosureService.importManifest(req.body || {}, actorName(req))));
 apiRouter.post('/foreclosure/check-snapshot', skip(req => ForeclosureService.checkSnapshot((req.body || {}).csv)));
 apiRouter.get('/skip-hawk/summary', skip(req => SkipHawkService.summary(req.query.zip)));
