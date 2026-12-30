@@ -7,6 +7,7 @@ import { ComplianceService, isOptOutMessage } from './complianceService.js';
 import { db } from '../store/database.js';
 import { extractEmail, readable, isInternalAlert, alertDetails } from './emailContent.js';
 import { isAutomatedSender } from './leadClassifierService.js';
+import { LegalPartnerService } from './legalPartnerService.js';
 
 function toDeterministicUuid(str) {
     const hash = crypto.createHash('md5').update(str).digest('hex');
@@ -660,6 +661,18 @@ export class PodioSyncService {
         // A reply that asks to stop is a legal opt-out: add the sender to the do-not-contact list so the outbound gate blocks them.
         if (isInbound && method !== 'CALL' && isOptOutMessage(content, method)) {
             await ComplianceService.recordOptOut({ phone, email, text: content }).catch(error => console.error('[PodioSync] opt-out not recorded:', error.message));
+        }
+
+        // A new message on a law firm's designated campaign line or intake email becomes a Legal Partners inquiry, held for screening.
+        // Only recent messages: bringing in old history never creates inquiries.
+        if (isInbound && message.created && Date.now() - itemDate.getTime() < 3 * 24 * 3600e3 && !isOptOutMessage(content, method)
+            && !(isEmail && isAutomatedSender(email || '', callerName))) {
+            const own = fMap[isEmail ? 'To Email' : 'To Phone'];
+            await LegalPartnerService.capture({
+                toPhone: !isEmail && typeof own === 'string' ? own : null, toEmail: isEmail && typeof own === 'string' ? own : null,
+                fromPhone: phone, fromEmail: email, name: String(callerName).includes('@') ? '' : callerName,
+                channel: method === 'EMAIL' ? 'Email' : method === 'CALL' ? 'Call' : 'Text', threadId
+            }).catch(error => console.error('[PodioSync] Legal Partners capture failed:', error.message));
         }
 
         // The same message on the lead's own timeline, matched by the email address or phone number.

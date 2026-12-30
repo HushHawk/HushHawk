@@ -53,7 +53,7 @@
                 </section>
                 <section class="lp-card">
                   <h2><HhIcon name="bell" :size="17" /> Needs attention</h2>
-                  <button class="lp-att" @click="deskFilter = 'screen'; go('desk')"><span class="ic gold"><HhIcon name="file" :size="16" /></span><span><b>Review intake</b><small>{{ count(l => l.state === -1 && l.legalOk && !l.hold) }} ready to send · {{ count(l => l.state === -1 && l.hold) }} need screening</small></span><em class="gold">{{ count(l => l.state === -1 && l.legalOk) }}</em></button>
+                  <button class="lp-att" @click="deskFilter = 'screen'; go('desk')"><span class="ic gold"><HhIcon name="file" :size="16" /></span><span><b>Review intake</b><small>{{ count(l => l.state === -1 && l.legalOk && !l.hold) }} ready to send · {{ count(l => l.state === -1 && l.hold && l.legalOk) }} need screening · {{ count(pending) }} need a permission check</small></span><em class="gold">{{ count(l => l.state === -1 && (l.legalOk || pending(l))) }}</em></button>
                   <button class="lp-att" @click="deskFilter = 'sent'; go('desk')"><span class="ic blue"><HhIcon name="clock" :size="16" /></span><span><b>Awaiting acknowledgment</b><small>Delivered to a firm inbox</small></span><em>{{ count(l => l.state === 0) }}</em></button>
                   <button class="lp-att" @click="go('followups')"><span class="ic red"><HhIcon name="bell" :size="16" /></span><span><b>Overdue follow-ups</b><small>Assigned firm needs to respond</small></span><em class="red">{{ count(l => l.due !== null && l.due < 0) }}</em></button>
                 </section>
@@ -102,13 +102,29 @@
                   <span :class="{ yes: sel.shareClosing }"><HhIcon :name="sel.shareClosing ? 'checkCircle' : 'x'" :size="14" /> Closing updates to the firm</span>
                 </div>
                 <div v-if="sel.note" class="lp-quote"><small>Screening note (HushHawk only)</small>{{ sel.note }}</div>
+                <div v-if="sel.firmNote" class="lp-quote firm"><small>Note for the firm (the firm sees this)</small>{{ sel.firmNote }}</div>
                 <div class="lp-do">
+                  <template v-if="pending(sel)">
+                    <p class="lp-muted sm">This came in automatically on {{ sel.firm }}'s {{ sel.source === 'Email' ? 'intake email' : 'campaign line' }}. Call or write back, then record what the homeowner asked for. The firm sees nothing until it is screened and sent.</p>
+                    <div class="lp-inline"><input v-model="form.cName" class="lp-in" maxlength="120" placeholder="Homeowner name (if different)" />
+                      <select v-model="form.cTopic" class="lp-in" aria-label="Topic"><option value="">Topic not given</option><option v-for="t in data.options.topics" :key="t">{{ t }}</option></select>
+                      <select v-model="form.cPref" class="lp-in" aria-label="Best time"><option value="">Best time not given</option><option v-for="t in data.options.callback" :key="t">{{ t }}</option></select></div>
+                    <label class="lp-check"><input v-model="form.cLegal" type="checkbox" /> A callback from {{ sel.firm }}</label>
+                    <label class="lp-check"><input v-model="form.cElite" type="checkbox" /> A conversation with Elite Homes about selling</label>
+                    <label class="lp-check"><input v-model="form.cShare" type="checkbox" :disabled="!form.cLegal" /> The firm may follow closing milestones</label>
+                    <label class="lp-check strong"><input v-model="form.cOk" type="checkbox" /> The homeowner gave this permission</label>
+                    <button class="lp-primary" :disabled="busy || !form.cOk || (!form.cLegal && !form.cElite)" @click="act('confirm', { legalOk: form.cLegal, eliteOk: form.cElite, shareClosing: form.cLegal && form.cShare, confirmed: form.cOk, name: form.cName, topic: form.cTopic, callbackPref: form.cPref })"><HhIcon name="checkSquare" :size="15" /> Save permission</button>
+                  </template>
                   <template v-if="sel.state === -1 && sel.legalOk && sel.hold">
                     <textarea v-model="form.note" class="lp-in" maxlength="180" rows="2" placeholder="Screening note, kept at HushHawk (no legal facts)"></textarea>
                     <button class="lp-primary" :disabled="busy" @click="act('qualify', { note: form.note })"><HhIcon name="checkSquare" :size="15" /> Screening complete</button>
                   </template>
                   <button v-if="sel.state === -1 && sel.legalOk && !sel.hold" class="lp-primary" :disabled="busy" @click="confirmSend"><HhIcon name="send" :size="15" /> Send to {{ sel.firm }}</button>
-                  <p v-if="sel.state === -1 && !sel.legalOk && sel.state !== -2" class="lp-muted sm">Purchase inquiry only: it stays with Elite and cannot be sent to a firm.</p>
+                  <p v-if="sel.state === -1 && !sel.legalOk && !pending(sel)" class="lp-muted sm">Purchase inquiry only: it stays with Elite and cannot be sent to a firm.</p>
+                  <div v-if="sel.legalOk && sel.state !== -2" class="lp-inline">
+                    <textarea v-model="form.firmNote" class="lp-in" maxlength="600" rows="2" placeholder="Note for the firm: what the homeowner needs and when to call. The firm sees this. No offers or property details."></textarea>
+                    <button class="lp-btn" :disabled="busy || form.firmNote === (sel.firmNote || '')" @click="act('firmnote', { note: form.firmNote })">{{ sel.firmNote ? 'Update note' : 'Save note' }}</button>
+                  </div>
                   <template v-if="sel.shareClosing && sel.legalOk && !sel.linked">
                     <div class="lp-inline"><input v-model="propQ" class="lp-in" placeholder="Find the property by street or parcel" @keyup.enter="findProp" /><button class="lp-btn" @click="findProp"><HhIcon name="search" :size="15" /> Find</button></div>
                     <button v-for="p in props" :key="p.property_id" class="lp-row slim" @click="confirmLink(p)"><span><b>{{ p.address_line1 || 'No street' }}</b><small>{{ [p.city, p.county_name].filter(Boolean).join(' · ') }} · {{ p.parcel_raw }}</small></span><em class="lp-chip">Verify and link</em></button>
@@ -207,7 +223,7 @@
                   <label class="lp-check"><input type="checkbox" :checked="f.available" :disabled="busy" @change="setAvailable(f, $event.target.checked)" /> Taking new referrals</label>
                 </section>
               </div>
-              <p class="lp-note">Only the firm can approve its name on mail and email. Before a real campaign goes out, the firm's written approval of the final piece and an ethics review are still needed.</p>
+              <p class="lp-note">Calls and texts to a firm's campaign line, and emails to its intake address, become inquiries automatically (marked Check permission). They stay at HushHawk until someone records what the homeowner asked for, screens them and sends them. Only the firm can approve its name on mail and email. Before a real campaign goes out, the firm's written approval of the final piece and an ethics review are still needed.</p>
             </div>
 
             <div v-else-if="page === 'performance'"><section class="lp-card flush"><table class="lp-table"><thead><tr><th>Firm</th><th>Sent</th><th>Acknowledged</th><th>Retained</th><th>Closed matters</th><th>Elite purchases</th></tr></thead>
@@ -268,6 +284,7 @@
               <section v-if="sel" class="lp-card">
                 <h2>{{ sel.name }} <span class="lp-muted">{{ sel.ref }}</span></h2>
                 <div class="lp-kv"><span>Phone</span><b>{{ sel.phone || '—' }}</b><span>Email</span><b>{{ sel.email || '—' }}</b><span>Source</span><b>{{ sel.source }}</b><span>Best time</span><b>{{ sel.callbackPref || '—' }}</b><span>Stage</span><b>{{ stateName(sel) }}</b><span>Follow-up</span><b>{{ sel.due !== null ? sel.task + ' · ' + dueText(sel.due) + ' · ' + sel.owner : 'None open' }}</b></div>
+                <div v-if="sel.firmNote" class="lp-quote firm"><small>Note from HushHawk</small>{{ sel.firmNote }}</div>
                 <div class="lp-do">
                   <div class="lp-row-btns">
                     <button v-for="n in NEXT[sel.state] || []" :key="n" class="lp-btn" :class="{ primary: n < 5, danger: n === 6 }" :disabled="busy" @click="n >= 5 ? ask((n === 5 ? 'Flag a prior relationship with ' : 'Decline the referral for ') + sel.name + '?', () => act('stage', { value: n })) : act('stage', { value: n })">{{ STAGE_BTN[n] }}</button>
@@ -341,6 +358,7 @@
             <label class="lp-check"><input v-model="inq.eliteOk" type="checkbox" /> A conversation with Elite Homes about selling</label>
             <label class="lp-check"><input v-model="inq.shareClosing" type="checkbox" :disabled="!inq.legalOk" /> The firm may follow closing milestones</label>
             <label>Screening note (stays at HushHawk, no legal facts)<textarea v-model="inq.note" class="lp-in" rows="2" maxlength="180"></textarea></label>
+            <label>Note for the firm (the firm sees this; what the homeowner needs, no offers or property details)<textarea v-model="inq.firmNote" class="lp-in" rows="2" maxlength="600" :disabled="!inq.legalOk"></textarea></label>
             <label class="lp-check strong"><input v-model="inq.confirmed" type="checkbox" /> The homeowner gave this permission on this call or form</label>
             <p class="lp-muted sm">Nothing is sent yet. A firm callback waits for screening, then Send to firm.</p>
           </template>
@@ -377,7 +395,7 @@ const FIRM_NAV = [
   { label: 'Account', items: [{ k: 'log', t: 'Firm activity', i: 'clock' }, { k: 'privacy', t: 'Privacy controls', i: 'shield' }] }
 ];
 const STATE = { '-2': 'Withdrawn', '-1': 'At HushHawk', 0: 'New referral', 1: 'Accepted', 2: 'Consultation', 3: 'Retained', 4: 'Closed', 5: 'Prior relationship', 6: 'Declined' };
-const blankInquiry = () => ({ name: '', phone: '', email: '', source: 'Mailer call', topic: '', callbackPref: '', legalOk: true, firmId: '', eliteOk: false, shareClosing: false, note: '', confirmed: false });
+const blankInquiry = () => ({ name: '', phone: '', email: '', source: 'Mailer call', topic: '', callbackPref: '', legalOk: true, firmId: '', eliteOk: false, shareClosing: false, note: '', firmNote: '', confirmed: false });
 
 export default {
   name: 'LegalPartnersView',
@@ -385,7 +403,7 @@ export default {
     return {
       isFirm: false, dark: false, data: null, err: '', page: 'overview', selId: null, q: '', deskFilter: 'all', leadFilter: 'all',
       mailTab: 'mail', firmFilter: '', busy: false, dlg: null, dlgErr: '', toast: '', propQ: '', props: [],
-      form: { note: '', elite: '', task: 'Call homeowner', due: 1, owner: 'Intake desk', clear: '' },
+      form: { note: '', elite: '', task: 'Call homeowner', due: 1, owner: 'Intake desk', clear: '', firmNote: '', cName: '', cTopic: '', cPref: '', cLegal: true, cElite: false, cShare: false, cOk: false },
       firmForm: { id: null, name: '', contactName: '', phone: '', email: '', campaignLine: '', intakeEmail: '' },
       loginForm: {}, mailForm: { firmId: '', address: '', creative: 'Letter', sentOn: '' }, callForm: { firmId: '', caller: '', asked: true },
       inq: blankInquiry(), NEXT: [[1, 5, 6], [2, 5, 6], [3, 6], [4], [], [], []],
@@ -404,7 +422,7 @@ export default {
     closedCount() { return this.leads.filter(l => l.state === 4).length; },
     needle() { return this.q.trim().toLowerCase(); },
     deskList() {
-      const f = { all: () => true, screen: l => l.state === -1 && l.legalOk, sent: l => l.state >= 0, elite: l => !l.legalOk && l.state !== -2, withdrawn: l => l.state === -2 }[this.deskFilter];
+      const f = { all: () => true, screen: l => l.state === -1 && (l.legalOk || this.pending(l)), sent: l => l.state >= 0, elite: l => !l.legalOk && l.state !== -2 && !this.pending(l), withdrawn: l => l.state === -2 }[this.deskFilter];
       return this.leads.filter(f).filter(l => !this.needle || (l.name + ' ' + l.ref + ' ' + l.phone).toLowerCase().includes(this.needle));
     },
     firmList() {
@@ -419,7 +437,7 @@ export default {
     callRows() { return (this.data.calls || []).filter(c => !this.firmFilter || c.firmId === this.firmFilter); },
     monthLabel() { return new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'America/New_York' }); }
   },
-  watch: { selId() { this.form.note = ''; this.form.elite = ''; this.form.clear = ''; this.props = []; this.propQ = ''; } },
+  watch: { selId() { this.form.note = ''; this.form.elite = ''; this.form.clear = ''; this.form.firmNote = (this.sel && this.sel.firmNote) || ''; Object.assign(this.form, { cName: '', cTopic: '', cPref: '', cLegal: true, cElite: false, cShare: false, cOk: false }); this.props = []; this.propQ = ''; } },
   mounted() {
     try { const u = JSON.parse(localStorage.getItem('hushhawk_session') || 'null') || {}; this.isFirm = Boolean(u.legalFirmId); } catch (e) { /* not signed in */ }
     const view = new URLSearchParams(window.location.search).get('page');
@@ -446,7 +464,8 @@ export default {
     count(fn) { return this.leads.filter(fn).length; },
     pct(a, b) { return b ? Math.round(a * 100 / b) + '%' : '0%'; },
     barPct(n) { const max = Math.max(1, ...this.data.sources.map(s => s.count)); return Math.round(n * 100 / max); },
-    stateName(l) { return l.state === -1 && l.legalOk && l.hold ? 'Needs screening' : l.state === -1 && !l.legalOk ? 'Elite only' : l.state === -1 ? 'Ready to send' : STATE[l.state]; },
+    pending(l) { return Boolean(l && l.captured && l.state === -1 && !l.legalOk && !l.eliteOk); },
+    stateName(l) { return this.pending(l) ? 'Check permission' : l.state === -1 && l.legalOk && l.hold ? 'Needs screening' : l.state === -1 && !l.legalOk ? 'Elite only' : l.state === -1 ? 'Ready to send' : STATE[l.state]; },
     stateClass(l) { return { off: l.state === -2 || l.state === 6, gold: l.state === -1 || l.state === 0, good: l.state === 3 || l.state === 4 }; },
     dueText(d) { return d === null || d === undefined ? '' : d < 0 ? 'Overdue' : d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : 'In ' + d + ' days'; },
     dueClass(d) { return d < 0 ? 'red' : d === 0 ? 'gold' : 'muted'; },
@@ -595,6 +614,7 @@ html.lp-portal-on .partner-launcher-btn, html.lp-portal-on .launcher-avatars-clu
 .lp-row b { display: block; font-size: 13.5px; } .lp-row small { display: block; color: var(--muted); font-size: 12px; }
 .lp-kv { display: grid; grid-template-columns: 110px 1fr 110px 1fr; gap: 7px 10px; font-size: 13px; margin-bottom: 10px; } .lp-kv span { color: var(--muted); } .lp-kv b { font-weight: 600; overflow-wrap: anywhere; }
 .lp-perms { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; } .lp-perms span { display: inline-flex; gap: 6px; align-items: center; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(140, 150, 165, .14); color: var(--muted); } .lp-perms span.yes { background: rgba(79, 211, 168, .14); color: var(--green); }
+.lp-quote.firm { border-left-color: #3b82f6; }
 .lp-quote { border-left: 3px solid var(--gold); padding: 6px 10px; background: var(--soft); border-radius: 0 8px 8px 0; font-size: 13px; margin-bottom: 10px; } .lp-quote small { display: block; color: var(--muted); font-size: 11.5px; }
 .lp-do { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; } .lp-do > * { max-width: 100%; }
 .lp-inline { display: flex; gap: 8px; width: 100%; flex-wrap: wrap; } .lp-row-btns { display: flex; gap: 8px; flex-wrap: wrap; }

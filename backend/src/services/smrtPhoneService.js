@@ -3,6 +3,8 @@ import { pool, withTransaction, audit } from '../store/pgClient.js';
 import { db } from '../store/database.js';
 import { CrownKeyService } from './crownkeyService.js';
 import { HttpError } from './eventService.js';
+import { LegalPartnerService } from './legalPartnerService.js';
+import { isOptOutMessage } from './complianceService.js';
 
 const digits = v => String(v || '').replace(/\D/g, '');
 const formatDuration = sec => (sec > 0 ? `${Math.floor(sec / 60)}m ${sec % 60}s` : null);
@@ -91,6 +93,12 @@ export class SmrtPhoneService {
             db.data.crm.communications.unshift(thread);
         }
         db.persist();
+
+        // A call or text to a law firm's designated campaign line becomes a Legal Partners inquiry, held for screening.
+        if (direction === 'INBOUND' && !(body && isOptOutMessage(body, 'TEXT'))) {
+            await LegalPartnerService.capture({ toPhone: payload.to || payload.to_number || null, fromPhone: String(external), name: match?.full_name || payload.contact_name || '',
+                channel: isCall ? 'Call' : 'Text', threadId: null }).catch(error => console.error('[smrtPhone] Legal Partners capture failed:', error.message));
+        }
 
         if (isCall) {
             this.activeCall = { callId: payload.call_id || interaction.interaction_id, interactionId: interaction.interaction_id, fromNumber: String(external), contactName,

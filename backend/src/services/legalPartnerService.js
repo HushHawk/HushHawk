@@ -4,8 +4,10 @@
  * Every homeowner inquiry reaches HushHawk first (a firm's campaign line or intake email, a QR form, a search ad). HushHawk screens it and
  * sends it only to the one firm the homeowner named, and only when the homeowner asked for that firm's callback. The firm signs in to its
  * own portal, acknowledges the referral, keeps its follow-ups and posts approved closing milestones. HushHawk controls property links,
- * closing updates and withdrawal. A firm never sees an address, property ID, screening note, offer or another firm's records; private
- * legal work stays in the firm's own system. Real records only: nothing here is sample data.
+ * closing updates and withdrawal. A firm never sees an address, property ID, screening note, offer or another firm's records (it sees only
+ * the note HushHawk writes for it); private
+ * legal work stays in the firm's own system. Calls, texts and emails that reach a firm's designated campaign line or intake email are
+ * captured as inquiries automatically and held until staff confirm what the homeowner asked for. Real records only: nothing here is sample data.
  */
 import crypto from 'node:crypto';
 import { pool } from '../store/pgClient.js';
@@ -21,7 +23,7 @@ const STAGES = ['', 'Referral acknowledged', 'Consultation scheduled', 'Client r
 // Which stage a firm may move to from each stage (kit portal.py).
 const NEXT = [[1, 5, 6], [2, 5, 6], [3, 6], [4], [], [], []];
 // The event titles a firm may see on its own referrals. Closing milestones only while closing updates are shared.
-const FIRM_EVENTS = new Set(['Named firm callback authorized', 'Delivered to firm inbox', ...STAGES.filter(Boolean), 'Follow-up scheduled', 'Follow-up completed']);
+const FIRM_EVENTS = new Set(['Named firm callback authorized', 'Note for the firm updated', 'Delivered to firm inbox', ...STAGES.filter(Boolean), 'Follow-up scheduled', 'Follow-up completed']);
 
 const bad = (message, status = 400) => new HttpError(status, message);
 const clean = (v, max, label, required = false) => {
@@ -70,7 +72,7 @@ function leadDto(l, events, firmNames) {
     const due = daysUntil(l.due_date);
     return {
         id: l.lead_id, ref: l.ref, firmId: l.firm_id, firm: firmNames[l.firm_id] || '', name: l.name, phone: l.phone || '', email: l.email || '',
-        source: l.source, topic: l.topic || '', callbackPref: l.callback_pref || '', note: l.note || '', legalOk: l.legal_ok, eliteOk: l.elite_ok,
+        source: l.source, topic: l.topic || '', callbackPref: l.callback_pref || '', note: l.note || '', firmNote: l.firm_note || '', captured: l.captured, legalOk: l.legal_ok, eliteOk: l.elite_ok,
         shareClosing: l.share_closing, propertyId: l.property_id, propertyAddress: l.address || '', linked: l.linked, hold: l.hold, state: l.state,
         task: l.task || '', due, dueDate: l.due_date, owner: l.owner || '', threadId: l.thread_id || '', version: l.version, createdAt: l.created_at,
         events: events.filter(e => e.lead_id === l.lead_id).map(e => ({ actor: e.actor, by: e.by_name || '', title: e.title, at: e.at }))
@@ -150,7 +152,7 @@ export class LegalPartnerService {
         const leads = d.leads.filter(l => l.firm_id === firmId && l.state >= 0 && l.legal_ok).map(l => {
             const x = leadDto(l, d.events, names);
             const closingOn = l.share_closing && l.linked && l.state < 5;
-            return { id: x.id, ref: x.ref, name: x.name, phone: x.phone, email: x.email, source: x.source, callbackPref: x.callbackPref, state: x.state,
+            return { id: x.id, ref: x.ref, name: x.name, phone: x.phone, email: x.email, source: x.source, callbackPref: x.callbackPref, firmNote: x.firmNote, state: x.state,
                 task: x.task, due: x.due, dueDate: x.dueDate, owner: x.owner, version: x.version, closingEnabled: closingOn, createdAt: x.createdAt,
                 events: x.events.filter(e => FIRM_EVENTS.has(e.title) || (closingOn && CLOSING.includes(e.title))).map(e => ({ actor: e.actor, title: e.title, at: e.at })) };
         });
@@ -264,6 +266,8 @@ export class LegalPartnerService {
         if (share && !legal) throw bad('Closing updates can only be shared with a firm the homeowner asked to hear from.');
         const topic = b.topic ? pick(b.topic, TOPICS, 'topic') : null, pref = b.callbackPref ? pick(b.callbackPref, CALLBACK, 'callback time') : null;
         const note = clean(b.note, 180, 'Screening note');
+        const firmNote = clean(b.firmNote, 600, 'Note for the firm');
+        if (firmNote && !legal) throw bad('A note for the firm needs a homeowner who asked for that firm.');
         const threadId = clean(b.threadId, 120, 'Conversation');
         return tx(async c => {
             let firm = null;
@@ -281,9 +285,9 @@ export class LegalPartnerService {
                 await log(c, firm?.firm_id, user.name, 'Repeat response matched · ' + prior.ref);
                 return { repeat: true, id: prior.lead_id, ref: prior.ref };
             }
-            const { rows: [l] } = await c.query(`INSERT INTO legal.leads (firm_id, name, phone, email, source, topic, callback_pref, note, legal_ok, elite_ok, share_closing, hold, owner, thread_id, created_by)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING lead_id, ref`,
-                [firm?.firm_id || null, name, phone, email, source, topic, pref, note, legal, elite, share, legal, null, threadId, user.name]);
+            const { rows: [l] } = await c.query(`INSERT INTO legal.leads (firm_id, name, phone, email, source, topic, callback_pref, note, legal_ok, elite_ok, share_closing, hold, owner, thread_id, created_by, firm_note)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING lead_id, ref`,
+                [firm?.firm_id || null, name, phone, email, source, topic, pref, note, legal, elite, share, legal, null, threadId, user.name, firmNote]);
             await event(c, l.lead_id, 'HushHawk', user.name, 'Inbound · ' + source);
             if (legal) await event(c, l.lead_id, 'HushHawk', user.name, 'Named firm callback authorized');
             if (elite) await event(c, l.lead_id, 'HushHawk', user.name, legal ? 'Elite purchase contact authorized' : 'Purchase inquiry only');
@@ -350,6 +354,22 @@ export class LegalPartnerService {
             if (!asFirm && op === 'qualify') {
                 need(s === -1 && x.legal_ok && x.hold, 'Only a referral waiting for screening can be screened.');
                 set.note = clean(b.note, 180, 'Screening note'); set.hold = false; title = 'Screening completed';
+            } else if (!asFirm && op === 'confirm') {
+                // An inquiry captured from a firm's line: staff record what the homeowner asked for before anything else can happen.
+                need(x.captured && s === -1 && !x.legal_ok && !x.elite_ok, 'Only an automatically captured inquiry needs this check.');
+                const legal = bool(b.legalOk), elite = bool(b.eliteOk), share = bool(b.shareClosing);
+                need(legal || elite, 'Record what the homeowner asked for: a callback from the firm, a purchase conversation with Elite, or both.');
+                need(bool(b.confirmed), 'Confirm that the homeowner gave this permission.');
+                need(!share || legal, 'Closing updates can only be shared with a firm the homeowner asked to hear from.');
+                need(!legal || x.firm_id, 'This inquiry has no firm.');
+                Object.assign(set, { legal_ok: legal, elite_ok: elite, share_closing: share, hold: legal });
+                if (b.topic) set.topic = pick(b.topic, TOPICS, 'topic');
+                if (b.callbackPref) set.callback_pref = pick(b.callbackPref, CALLBACK, 'callback time');
+                const nm = clean(b.name, 120, 'Name'); if (nm) set.name = nm;
+                title = legal ? 'Named firm callback authorized' : 'Purchase inquiry only';
+            } else if (!asFirm && op === 'firmnote') {
+                need(s !== -2 && x.legal_ok, 'A note for the firm needs a homeowner who asked for that firm.');
+                set.firm_note = clean(b.note, 600, 'Note for the firm'); title = 'Note for the firm updated';
             } else if (!asFirm && op === 'send') {
                 need(s === -1 && !x.hold && x.legal_ok, 'Screen the inquiry first. Only a homeowner who asked for this firm can be sent.');
                 need(x.firm_status === 'Active' && x.available, x.firm_name + ' is not taking referrals right now.');
@@ -389,6 +409,45 @@ export class LegalPartnerService {
             await event(c, leadId, actor, user.name, title);
             await log(c, x.firm_id, asFirm ? user.name + ' (' + x.firm_name + ')' : user.name, x.ref + ' · ' + title);
             return { ok: true, version: x.version + 1 };
+        });
+    }
+
+    /**
+     * A call, text or email that reached HushHawk. When it came in on a firm's designated campaign line or intake email, it becomes an
+     * inquiry for that firm, held for screening with no permission recorded, so the firm sees nothing until staff confirm and send it.
+     * A repeat from the same person for the same firm is added to the first record. Returns null when no firm line matches.
+     */
+    static async capture({ toPhone = null, toEmail = null, fromPhone = null, fromEmail = null, name = '', channel = 'Call', threadId = null }) {
+        const line = digits(toPhone), box = String(toEmail || '').trim().toLowerCase();
+        if (line.length < 7 && !box.includes('@')) return null;
+        const from = digits(fromPhone), mail = String(fromEmail || '').trim().toLowerCase();
+        if (from.length < 7 && !mail.includes('@')) return null;
+        const { rows: [f] } = await pool.query(`SELECT firm_id, name FROM legal.firms
+            WHERE ($1 <> '' AND length($1) >= 7 AND right(regexp_replace(coalesce(campaign_line, ''), '\\D', '', 'g'), 10) = $1) OR ($2 <> '' AND lower(intake_email) = $2)
+            ORDER BY created_at LIMIT 1`, [line.length >= 7 ? line : '', box.includes('@') ? box : '']);
+        if (!f) return null;
+        if (line.length >= 7 && from === line) return null;
+        const source = channel === 'Email' ? 'Email' : channel === 'Text' ? 'Text message' : 'Mailer call';
+        const via = channel === 'Email' ? 'intake email' : 'campaign line';
+        return tx(async c => {
+            const { rows: [prior] } = await c.query(`SELECT lead_id, ref FROM legal.leads
+                WHERE state <> -2 AND firm_id = $1
+                  AND ((right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10) = $2 AND $2 <> '') OR (lower(email) = $3 AND $3 <> ''))
+                ORDER BY created_at LIMIT 1`, [f.firm_id, from.length >= 7 ? from : '', mail.includes('@') ? mail : '']);
+            if (prior) {
+                await event(c, prior.lead_id, 'HushHawk', 'Automatic capture', 'Repeat · ' + source);
+                await c.query('UPDATE legal.leads SET version = version + 1, updated_at = now() WHERE lead_id = $1', [prior.lead_id]);
+                await log(c, f.firm_id, 'Automatic capture', 'Repeat response matched · ' + prior.ref);
+                return { repeat: true, id: prior.lead_id, ref: prior.ref };
+            }
+            const who = String(name || '').trim().slice(0, 120) || (from.length >= 7 ? String(fromPhone).trim() : mail);
+            const { rows: [l] } = await c.query(`INSERT INTO legal.leads (firm_id, name, phone, email, source, legal_ok, elite_ok, share_closing, hold, captured, thread_id, created_by)
+                VALUES ($1, $2, $3, $4, $5, false, false, false, true, true, $6, 'Automatic capture') RETURNING lead_id, ref`,
+                [f.firm_id, who, from.length >= 7 ? String(fromPhone).trim().slice(0, 40) : null, mail.includes('@') ? mail.slice(0, 254) : null, source, threadId ? String(threadId).slice(0, 120) : null]);
+            await event(c, l.lead_id, 'HushHawk', 'Automatic capture', 'Inbound · ' + source);
+            await event(c, l.lead_id, 'HushHawk', 'Automatic capture', `Captured from ${f.name} ${via}`);
+            await log(c, f.firm_id, 'Automatic capture', `${l.ref} · Check permission · ${source}`);
+            return { repeat: false, id: l.lead_id, ref: l.ref };
         });
     }
 
