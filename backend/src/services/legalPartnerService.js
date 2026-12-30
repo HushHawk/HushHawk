@@ -38,6 +38,9 @@ const phoneOf = v => { const s = clean(v, 40, 'Phone'); if (s && (!/^[+\d(][\d\s
 const emailOf = v => { const s = clean(v, 254, 'Email'); if (s && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) throw bad('Enter a valid email address.'); return s ? s.toLowerCase() : null; };
 const uuid = (v, label) => { if (!/^[0-9a-f-]{36}$/i.test(String(v || ''))) throw bad(label + ' was not found.', 404); return String(v); };
 const digits = v => String(v || '').replace(/\D/g, '').slice(-10);
+// Easy to read aloud and type: 16 letters and digits with no look-alikes (no l, 1, I, 0, O), in groups of four. About 79 bits.
+const PW_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+const readablePassword = () => Array.from({ length: 4 }, () => Array.from({ length: 4 }, () => PW_CHARS[crypto.randomInt(PW_CHARS.length)]).join('')).join('-');
 const initials = name => String(name || '').replace(/&/g, ' ').split(/\s+/).filter(w => /^[A-Za-z]/.test(w) && !/^(law|llc|pa|pllc|group|firm|of|the|and)$/i.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join('') || 'LF';
 
 async function tx(fn) {
@@ -208,7 +211,7 @@ export class LegalPartnerService {
         uuid(firmId, 'Firm');
         const name = clean(b.name, 120, 'Name', true), email = emailOf(b.email);
         if (!email) throw bad('Email is required.');
-        const password = crypto.randomBytes(15).toString('base64url');
+        const password = readablePassword();
         return tx(async c => {
             const { rows: [f] } = await c.query('SELECT name FROM legal.firms WHERE firm_id = $1', [firmId]);
             if (!f) throw bad('Firm was not found.', 404);
@@ -229,7 +232,7 @@ export class LegalPartnerService {
             if (!u) throw bad('Login was not found.', 404);
             let password;
             if (op === 'reset') {
-                password = crypto.randomBytes(15).toString('base64url');
+                password = readablePassword();
                 await c.query("UPDATE core.users SET password_hash = crypt($1, gen_salt('bf', 10)), password_plain = NULL WHERE user_id = $2", [password, userId]);
             } else await c.query('UPDATE core.users SET status = $1 WHERE user_id = $2', [op === 'disable' ? 'SUSPENDED' : 'ACTIVE', userId]);
             await c.query('DELETE FROM core.user_sessions WHERE user_id = $1', [userId]);
