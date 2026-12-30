@@ -3125,7 +3125,7 @@ test('Legal Partners (V7 kit): referral only to the named firm, firm logins see 
     // Permission is required, and closing updates only with a firm callback.
     assert.equal((await json('POST', '/legal-partners/inquiries', { name: 'Testa Homeowner', phone: '(904) 555-0199', source: 'Mailer call', legalOk: true, firmId: firmA.id })).status, 400);
     assert.equal((await json('POST', '/legal-partners/inquiries', { name: 'Testa Homeowner', phone: '(904) 555-0199', source: 'Mailer call', eliteOk: true, shareClosing: true, confirmed: true })).status, 400);
-    const made = (await asJson(await json('POST', '/legal-partners/inquiries', { name: 'Testa Homeowner', phone: '(904) 555-0199', source: 'Mailer call', legalOk: true, firmId: firmA.id, shareClosing: true, callbackPref: 'Mornings', note: 'Asked about probate timing', confirmed: true }))).body;
+    const made = (await asJson(await json('POST', '/legal-partners/inquiries', { name: 'Testa Homeowner', phone: '(904) 555-0199', source: 'Mailer call', legalOk: true, firmId: firmA.id, shareClosing: true, callbackPref: 'Mornings', note: 'Asked about probate timing', firmNote: 'Wants a morning call about the house', confirmed: true }))).body;
     assert.match(made.ref, /^HH-\d+$/);
     const repeat = (await asJson(await json('POST', '/legal-partners/inquiries', { name: 'Testa Homeowner', phone: '904-555-0199', source: 'QR form', legalOk: true, firmId: firmA.id, confirmed: true }))).body;
     assert.equal(repeat.repeat, true); assert.equal(repeat.ref, made.ref, 'a repeat joins the first record');
@@ -3157,7 +3157,7 @@ test('Legal Partners (V7 kit): referral only to the named firm, firm logins see 
     const portalB = await (await as(tokenB, 'GET', '/legal-partners/portal')).json();
     assert.equal(portalA.leads.length, 1); assert.equal(portalB.leads.length, 0, 'another firm sees nothing');
     const mine = portalA.leads[0];
-    assert.equal(mine.ref, made.ref); assert.equal(mine.callbackPref, 'Mornings');
+    assert.equal(mine.ref, made.ref); assert.equal(mine.callbackPref, 'Mornings'); assert.equal(mine.firmNote, 'Wants a morning call about the house', 'the firm sees the note written for it');
     for (const hidden of ['note', 'propertyId', 'propertyAddress', 'firmId']) assert.ok(!(hidden in mine), `${hidden} is not shared`);
     assert.ok(!JSON.stringify(portalA).includes('probate') && !JSON.stringify(portalA).includes(`${run} Test Street`), 'no screening note or address');
     assert.ok(!mine.events.some(e => /Screening|Repeat|property/i.test(e.title)));
@@ -3170,8 +3170,11 @@ test('Legal Partners (V7 kit): referral only to the named firm, firm logins see 
     assert.equal((await firmAct(tokenA, 'task', { task: 'Call homeowner', due: 1, owner: 'Intake desk' })).status, 200);
     assert.equal((await firmAct(tokenA, 'clearance', { value: 'Ready to close' })).status, 200);
     assert.equal((await act('elite', { value: 'Waiting on client' })).status, 200);
+    assert.equal((await act('firmnote', { note: 'Homeowner is free after 10am' })).status, 200);
+    assert.equal((await json('POST', `/legal-partners/leads/${eliteOnly.id}`, { op: 'firmnote', note: 'x', version: (await lead(eliteOnly.id)).version })).status, 422, 'no firm note without a firm callback');
     let p = await (await as(tokenA, 'GET', '/legal-partners/portal')).json();
     assert.equal(p.leads[0].due, 1); assert.ok(p.leads[0].events.some(e => e.title === 'Waiting on client'));
+    assert.equal(p.leads[0].firmNote, 'Homeowner is free after 10am'); assert.ok(p.leads[0].events.some(e => e.title === 'Note for the firm updated'));
 
     // Stopping closing updates keeps the referral but hides closing history; withdrawing removes it.
     assert.equal((await act('unshare')).status, 200);
@@ -3198,4 +3201,58 @@ test('Legal Partners (V7 kit): referral only to the named firm, firm logins see 
     assert.equal((await as(tokenB, 'GET', '/legal-partners/portal')).status, 200, 'the other firm stays signed in');
     const log = (await asJson(await json('GET', '/legal-partners/admin'))).body.activity;
     assert.ok(log.some(a => /Access paused/.test(a.action)) && log.some(a => /Referral access withdrawn/.test(a.action)));
+});
+
+test('Legal Partners: calls, texts and emails on a firm\'s designated line become held inquiries the firm cannot see until confirmed and sent', async () => {
+    const { RbacService } = await import('../backend/src/services/rbacService.js');
+    const { PodioSyncService } = await import('../backend/src/services/podioSyncService.js');
+    const { LegalPartnerService } = await import('../backend/src/services/legalPartnerService.js');
+    const box = `intake-cap-${run.toLowerCase()}@example.test`;
+    const firm = (await asJson(await json('POST', '/legal-partners/firms', { name: `Capture Law ${run}`, campaignLine: '(904) 555-0170', intakeEmail: box }))).body;
+    const field = (label, value) => ({ label, values: [{ value }] });
+    const itemId = 900000000 + Math.floor(Math.random() * 90000000);
+    await PodioSyncService.ingestFeedItem({ item_id: itemId, created_on: new Date().toISOString(), title: 'Capta Caller', fields: [
+        field('Mode', { text: 'Inbound' }), field('Type', { text: 'Text Message' }), field('From Phone', '(904) 555-0177'), field('To Phone', '+1 904-555-0170'), field('Text Message', 'I got your letter, please call me')] }, null);
+    let leads = (await asJson(await json('GET', '/legal-partners/admin'))).body.leads.filter(l => l.firmId === firm.id);
+    assert.equal(leads.length, 1, 'a text to the campaign line becomes an inquiry');
+    const cap = leads[0];
+    assert.deepEqual([cap.captured, cap.legalOk, cap.eliteOk, cap.state, cap.source], [true, false, false, -1, 'Text message']);
+    assert.ok(cap.events.some(e => /Captured from Capture Law/.test(e.title)));
+
+    // A second message from the same person joins the record; an old message, another line or an opt-out does not create one.
+    await PodioSyncService.ingestFeedItem({ item_id: itemId + 1, created_on: new Date().toISOString(), title: 'Capta Caller', fields: [
+        field('Mode', { text: 'Inbound' }), field('Type', { text: 'Call' }), field('From Phone', '904.555.0177'), field('To Phone', '9045550170'), field('Call Summary', 'Missed call')] }, null);
+    await PodioSyncService.ingestFeedItem({ item_id: itemId + 2, created_on: new Date(Date.now() - 10 * 864e5).toISOString(), title: 'Old Caller', fields: [
+        field('Mode', { text: 'Inbound' }), field('Type', { text: 'Text Message' }), field('From Phone', '(904) 555-0178'), field('To Phone', '(904) 555-0170'), field('Text Message', 'hello')] }, null);
+    await PodioSyncService.ingestFeedItem({ item_id: itemId + 3, created_on: new Date().toISOString(), title: 'Other Line', fields: [
+        field('Mode', { text: 'Inbound' }), field('Type', { text: 'Text Message' }), field('From Phone', '(904) 555-0179'), field('To Phone', '(904) 555-0999'), field('Text Message', 'hello')] }, null);
+    await PodioSyncService.ingestFeedItem({ item_id: itemId + 4, created_on: new Date().toISOString(), title: 'Stop Caller', fields: [
+        field('Mode', { text: 'Inbound' }), field('Type', { text: 'Text Message' }), field('From Phone', '(904) 555-0180'), field('To Phone', '(904) 555-0170'), field('Text Message', 'STOP')] }, null);
+    await PodioSyncService.ingestFeedItem({ item_id: itemId + 5, created_on: new Date().toISOString(), title: 'Mailo Owner', fields: [
+        field('Mode', { text: 'Inbound' }), field('Type', { text: 'Email' }), field('From Email', `mailo-${run.toLowerCase()}@example.test`), field('To Email', box.toUpperCase()), field('Email Subject', 'Your letter'), field('Email Body', 'Please call me')] }, null);
+    leads = (await asJson(await json('GET', '/legal-partners/admin'))).body.leads.filter(l => l.firmId === firm.id);
+    assert.equal(leads.length, 2, 'repeat joined, old, other-line and opt-out messages ignored, email captured');
+    assert.ok(leads.find(l => l.id === cap.id).events.some(e => e.title === 'Repeat · Mailer call'));
+    assert.equal(leads.find(l => l.id !== cap.id).source, 'Email');
+    assert.equal(await LegalPartnerService.capture({ toPhone: '(904) 555-0170', fromPhone: '(904) 555-0170' }), null, 'our own line is not a homeowner');
+
+    // The firm sees nothing until staff record permission, screen and send it.
+    const login = (await asJson(await json('POST', `/legal-partners/firms/${firm.id}/logins`, { name: 'Capta Attorney', email: `atty-cap-${run.toLowerCase()}@example.test` }))).body;
+    const token = (await RbacService.authenticate({ email: login.email, password: login.password })).token;
+    const portal = async () => (await fetch(base + '/legal-partners/portal', { headers: { authorization: `Bearer ${token}` } })).json();
+    assert.equal((await portal()).leads.length, 0);
+    const lead = async () => (await asJson(await json('GET', '/legal-partners/admin'))).body.leads.find(l => l.id === cap.id);
+    const act = async (op, extra = {}) => json('POST', `/legal-partners/leads/${cap.id}`, { op, version: (await lead()).version, ...extra });
+    assert.equal((await act('qualify', { note: 'x' })).status, 422, 'permission first');
+    assert.equal((await act('send')).status, 422);
+    assert.equal((await act('confirm', { legalOk: true })).status, 422, 'the permission must be confirmed');
+    assert.equal((await act('confirm', { legalOk: true, confirmed: true, name: 'Capta Owner', callbackPref: 'Evenings' })).status, 200);
+    assert.equal((await act('confirm', { legalOk: true, confirmed: true })).status, 422, 'only once');
+    assert.equal((await portal()).leads.length, 0, 'still at HushHawk until screened and sent');
+    assert.equal((await act('firmnote', { note: 'Call after 6pm' })).status, 200);
+    assert.equal((await act('qualify', { note: 'Screened' })).status, 200);
+    assert.equal((await act('send')).status, 200);
+    const seen = (await portal()).leads;
+    assert.equal(seen.length, 1); assert.equal(seen[0].name, 'Capta Owner'); assert.equal(seen[0].firmNote, 'Call after 6pm');
+    assert.ok(!JSON.stringify(seen).includes('Screened'));
 });
