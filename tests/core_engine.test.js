@@ -3146,7 +3146,7 @@ test('Legal Partners (V7 kit): referral only to the named firm, firm logins see 
     // Firm logins: one per firm, managed here, never on the Team page.
     const loginA = (await asJson(await json('POST', `/legal-partners/firms/${firmA.id}/logins`, { name: 'Testa Attorney', email: `atty-a-${run.toLowerCase()}@example.test` }))).body;
     const loginB = (await asJson(await json('POST', `/legal-partners/firms/${firmB.id}/logins`, { name: 'Fictio Attorney', email: `atty-b-${run.toLowerCase()}@example.test` }))).body;
-    assert.ok(loginA.password.length >= 16);
+    assert.match(loginA.password, /^[a-km-np-z2-9]{4}(-[a-km-np-z2-9]{4}){3}$/, 'passwords are easy to read and type');
     assert.ok(!(await RbacService.getTeamMembers()).some(m => m.email === loginA.email), 'firm logins stay off the team list');
     const tokenA = (await RbacService.authenticate({ email: loginA.email, password: loginA.password })).token;
     const tokenB = (await RbacService.authenticate({ email: loginB.email, password: loginB.password })).token;

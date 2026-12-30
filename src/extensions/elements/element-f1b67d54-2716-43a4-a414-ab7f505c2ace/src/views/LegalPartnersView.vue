@@ -364,7 +364,7 @@
           </template>
           <template v-else-if="dlg.t === 'password'">
             <p>Give this password to <b>{{ dlg.email }}</b> privately (in person or by phone). It is shown only once.</p>
-            <div class="lp-secret"><code>{{ dlg.password }}</code><button class="lp-btn sm" @click="copy(dlg.password)"><HhIcon name="copy" :size="14" /> Copy</button></div>
+            <div class="lp-secret"><code style="user-select: all">{{ dlg.password }}</code><button class="lp-btn sm" @click="copy(dlg.password)"><HhIcon name="copy" :size="14" /> Copy</button></div>
             <p class="lp-muted sm">They sign in at {{ origin }}/login with their email. They will see only their firm's portal.</p>
           </template>
           <p v-else>{{ dlg.text }}</p>
@@ -530,7 +530,15 @@ export default {
     addMail() { return this.run(() => send('POST', '/legal-partners/mail', this.mailForm), 'Mail piece recorded').then(r => { if (r) this.mailForm.address = ''; }); },
     mailStatus(p, status) { return this.run(() => send('PUT', '/legal-partners/mail/' + p.id, { status }), 'Saved'); },
     logCall() { return this.run(() => send('POST', '/legal-partners/calls', this.callForm), 'Call logged').then(r => { if (r) this.callForm.caller = ''; }); },
-    copy(t) { try { navigator.clipboard.writeText(t); this.flash('Copied'); } catch (e) { /* copy blocked */ } },
+    // Only say Copied when the browser really copied it; otherwise select the text so it can be copied by hand.
+    async copy(t) {
+      try { await navigator.clipboard.writeText(t); this.flash('Copied'); }
+      catch (e) {
+        const el = this.$el.querySelector('.lp-secret code');
+        if (el) { const r = document.createRange(); r.selectNodeContents(el); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+        this.flash('Copy was blocked. The password is selected: press Cmd+C (Ctrl+C on Windows).');
+      }
+    },
     report() { window.print(); },
     signOut() { if (typeof window.hushhawkLogout === 'function') window.hushhawkLogout(); else { fetch('/api/v1/auth/logout', { method: 'POST' }).finally(() => { ['hushhawk_auth_token', 'hushhawk_session', 'ww-auth-session'].forEach(k => localStorage.removeItem(k)); sessionStorage.removeItem('hushhawk_session'); window.location.href = '/login'; }); } }
   }
