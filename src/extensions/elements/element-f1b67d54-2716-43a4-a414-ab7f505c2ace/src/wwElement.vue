@@ -836,7 +836,7 @@ export default {
       if (!isPathOpen(path)) { // paused while the team tests one area at a time; the logo still goes somewhere useful
         if (e) e.preventDefault();
         if (String(path).replace(/\/$/, '') !== '/home') {
-          if (typeof window !== 'undefined' && window.showHushHawkToast) window.showHushHawkToast('Coming soon', 'Communications, Properties and County Data are open right now.', 'info');
+          if (typeof window !== 'undefined' && window.showHushHawkToast) window.showHushHawkToast('Coming soon', 'This part of HushHawk is not open yet.', 'info');
           return;
         }
         path = TESTING_HOME;

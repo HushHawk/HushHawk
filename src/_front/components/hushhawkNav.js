@@ -4,14 +4,15 @@ export const NAV_GROUPS = [
   { label: 'Open Now', items: [
     { name: 'Communications', path: '/communications' },
     { name: 'Properties', path: '/properties' },
-    { name: 'County Data', path: '/county-data' }
+    { name: 'County Data', path: '/county-data' },
+    // Alex, Dec 30 2026: the new Foreclosure tab sits under County Data.
+    { name: 'Foreclosure', path: '/county-data?view=foreclosure', sub: true }
   ] },
   { label: 'Command Center', items: [
     { name: 'Dashboard', path: '/home' },
     { name: 'HawkAI', path: '/hawkai' }
   ] },
   { label: 'Data & Property', items: [
-    { name: 'Foreclosure', path: '/county-data?view=foreclosure' },
     { name: 'Skip Hawk', path: '/skip-tracing' },
     { name: 'Deal Analyzer', path: '/deal-analyzer' }
   ] },
@@ -79,9 +80,10 @@ export function findNavItem(path) {
 // To open everything again, set OPEN_PATHS = null.
 // Dec 30 2026 (Alex): only Communications, Properties and County Data are open, plus the Legal Partners product.
 // Every other tab shows "Coming soon", is grayed out and cannot be clicked. To open everything again, set OPEN_PATHS = null.
-export const OPEN_PATHS = ['/communications', '/properties', '/county-data', '/team?view=legal-partners'];
+// Later Dec 30 (Alex): everything under the Data & Property and Communications groups is back on, and Foreclosure is open under County Data.
+export const OPEN_PATHS = ['/communications', '/properties', '/county-data', '/skip-tracing', '/deal-analyzer', '/contacts', '/video-meetings', '/calendar', '/team?view=legal-partners'];
 // Items under an open page that are still coming (same page, different view).
-const SOON_ITEMS = ['/county-data?view=foreclosure'];
+const SOON_ITEMS = [];
 export const TESTING_HOME = '/communications';
 const ALWAYS_OPEN = ['/login', '/forgot-password', '/signup', '/404'];
 

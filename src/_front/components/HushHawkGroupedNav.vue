@@ -11,7 +11,7 @@
         :key="item.path"
         :href="item.path"
         class="hh-item"
-        :class="{ active: isActive(item), small: item.small, locked: !isOpen(item) }"
+        :class="{ active: isActive(item), small: item.small, sub: item.sub, locked: !isOpen(item) }"
         :aria-current="isActive(item) ? 'page' : undefined"
         :aria-disabled="isOpen(item) ? undefined : 'true'"
         :tabindex="isOpen(item) ? undefined : -1"
@@ -81,6 +81,8 @@ export default {
   background: transparent !important; transform: none !important; transition: background .15s, color .15s !important;
 }
 .sidebar nav.hh-groups a.hh-item.small { font-size: 12px !important; }
+.hushhawk-gold .sidebar nav.hh-groups a.hh-item.sub, html body .sidebar nav.hh-groups a.hh-item.sub { padding-left: 26px !important; font-size: 12.5px !important; position: relative; }
+.sidebar nav.hh-groups a.hh-item.sub::before { content: ""; position: absolute; left: 14px; top: 50%; width: 6px; height: 1px; background: currentColor; opacity: .5; }
 .hushhawk-gold .sidebar nav.hh-groups a.hh-item:hover,
 .sidebar nav.hh-groups a.hh-item:hover { background: rgba(232, 190, 92, .14) !important; color: #fff !important; }
 .hushhawk-gold .sidebar nav.hh-groups a.hh-item.active,
