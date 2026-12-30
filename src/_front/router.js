@@ -298,8 +298,14 @@ export function createFrontRouter({ serverRendering = false } = {}) {
     let isFirstNavigation = true;
     frontRouter.beforeEach(async (to, from) => {
         if (to.name === from.name) return;
+        // A partner law firm login only has its Legal Partners portal.
+        if (!serverRendering && !isStaticRenderingActive() && !/^\/(login|forgot-password|signup)/.test(to.path)) {
+            let firmLogin = false;
+            try { firmLogin = Boolean((JSON.parse(window.localStorage.getItem('hushhawk_session') || 'null') || {}).legalFirmId); } catch (e) { /* no session */ }
+            if (firmLogin && !(to.path.replace(/\/$/, '') === '/team' && to.query.view === 'legal-partners')) return { path: '/team', query: { view: 'legal-partners' }, replace: true };
+        }
         // Pages paused while the team tests one area at a time (OPEN_PATHS in hushhawkNav.js) go to Communications.
-        if (!serverRendering && !isStaticRenderingActive() && !isPathOpen(to.path)) return { path: TESTING_HOME, replace: true };
+        if (!serverRendering && !isStaticRenderingActive() && !isPathOpen(to.fullPath || to.path)) return { path: TESTING_HOME, replace: true };
         if (!isFirstNavigation && !serverRendering) await onPageUnload();
         isFirstNavigation = false;
         wwLib.globalVariables._navigationId++;

@@ -194,8 +194,8 @@
       <div class="workspace-content">
         <!-- Restricted Section Alert if user lacks clearance -->
         <div v-if="pausedForTesting" class="access-restricted-card">
-          <h2>Paused while we test</h2>
-          <p class="restricted-message">Right now only <strong>Contacts</strong>, <strong>Communications</strong> and <strong>Video Meetings</strong> are open while the team tests them. This section will be back soon.</p>
+          <h2>Coming soon</h2>
+          <p class="restricted-message">Right now <strong>Communications</strong>, <strong>Properties</strong> and <strong>County Data</strong> are open. This section is coming soon.</p>
           <div class="restricted-actions"><button class="btn-gold" @click="handleNav('/communications', $event)">Go to Communications</button></div>
         </div>
 
@@ -294,6 +294,7 @@ import PropertyDeskView from './views/PropertyDeskView.vue';
 import SkipBuddyView from './views/SkipBuddyView.vue';
 import SkipHawkView from './views/SkipHawkView.vue';
 import ForeclosureView from './views/ForeclosureView.vue';
+import LegalPartnersView from './views/LegalPartnersView.vue';
 import DealDeskView from './views/DealDeskView.vue';
 import CountyOpsView from './views/CountyOpsView.vue';
 import CountyIntelView from './views/CountyIntelView.vue';
@@ -368,6 +369,7 @@ export default {
     SkipBuddyView,
     SkipHawkView,
     ForeclosureView,
+    LegalPartnersView,
     DealDeskView,
     CountyOpsView,
     CountyIntelView,
@@ -561,7 +563,8 @@ export default {
         'contracts': 'ContractsClientView',
         'follow-ups': 'FollowUpsClientView',
         'analytics': classic ? 'AnalyticsView' : 'AnalyticsClientView',
-        'team': classic ? 'TeamView' : 'TeamOpsClientView',
+        // Legal Partners is a separate product (Alex, Dec 30 2026), served at /team?view=legal-partners.
+        'team': classic ? 'TeamView' : (typeof window !== 'undefined' && /[?&]view=legal-partners/.test(window.location.search)) ? 'LegalPartnersView' : 'TeamOpsClientView',
         'settings': classic ? 'SettingsView' : 'SettingsClientView',
         'communications': classic ? 'CommunicationsView' : 'CommunicationsClientView',
         'tasks': classic ? 'TasksView' : 'TasksClientView',
@@ -804,7 +807,7 @@ export default {
     updateDocumentTitle(section) {
       if (typeof document !== 'undefined') {
         const sec = (section || this.selectedSection || 'home').toLowerCase();
-        document.title = (sec === 'county-data' && /[?&]view=foreclosure/.test(window.location.search)) ? 'Foreclosure | HushHawk' : (SECTION_TITLES[sec] || 'HushHawk | Property Intelligence & CrownKey');
+        document.title = (sec === 'county-data' && /[?&]view=foreclosure/.test(window.location.search)) ? 'Foreclosure | HushHawk' : (sec === 'team' && /[?&]view=legal-partners/.test(window.location.search)) ? 'Legal Partners | HushHawk' : (SECTION_TITLES[sec] || 'HushHawk | Property Intelligence & CrownKey');
       }
     },
     updateClock() {
@@ -833,7 +836,7 @@ export default {
       if (!isPathOpen(path)) { // paused while the team tests one area at a time; the logo still goes somewhere useful
         if (e) e.preventDefault();
         if (String(path).replace(/\/$/, '') !== '/home') {
-          if (typeof window !== 'undefined' && window.showHushHawkToast) window.showHushHawkToast('Paused while we test', 'Only Contacts, Communications and Video Meetings are open right now.', 'info');
+          if (typeof window !== 'undefined' && window.showHushHawkToast) window.showHushHawkToast('Coming soon', 'Communications, Properties and County Data are open right now.', 'info');
           return;
         }
         path = TESTING_HOME;

@@ -61,6 +61,7 @@ function secret() {
 }
 const sign = (id, name) => crypto.createHmac('sha256', secret()).update(`comm-file:${id}/${name}`).digest('base64url').slice(0, 32);
 
+const safely = fn => { try { return fn(); } catch { return null; } };
 const pathName = n => encodeURIComponent(n).replace(/\(/g, '%28').replace(/\)/g, '%29');
 
 /** The signed path of a stored file (no sign-in needed: pictures, players and links in the browser cannot send one). */
@@ -178,14 +179,18 @@ function fromKey(key, extra = {}) {
     const m = KEY_RE.exec(key);
     if (!m) return null;
     const name = m[2], type = typeOf(name, extra.type);
-    const url = linkPath(key);
-    return { name, type, kind: kindOf(type), size: Number(extra.size) || null, key, url, download: `${url}?download=1` };
+    // Without a signing secret the list still loads; the file then opens through the signed-in route.
+    const signed = safely(() => linkPath(key));
+    const q = encodeURIComponent(key);
+    const url = signed || `/api/v1/communications/file?key=${q}`, download = signed ? `${signed}?download=1` : `${url}&download=1`;
+    return { name, type, kind: kindOf(type), size: Number(extra.size) || null, key, url, download };
 }
 
 function fromPodio(f) {
     const type = typeOf(f.name, f.mimetype);
-    const url = podioPath(f.fileId, f.name);
-    return { name: String(f.name || 'file'), type, kind: kindOf(type), size: Number(f.size) || null, fileId: Number(f.fileId), url, download: `${url}?download=1` };
+    const signed = safely(() => podioPath(f.fileId, f.name));
+    const url = signed || `/api/v1/communications/attachments/${Number(f.fileId)}`, download = signed ? `${signed}?download=1` : `${url}?download=1`;
+    return { name: String(f.name || 'file'), type, kind: kindOf(type), size: Number(f.size) || null, fileId: Number(f.fileId), url, download };
 }
 
 const safeDecode = s => { try { return decodeURIComponent(s); } catch { return s; } };

@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { RbacService } from '../services/rbacService.js';
+import { LegalPartnerService } from '../services/legalPartnerService.js';
 
 /**
  * Paths (relative to the /api or /api/v1 mount) that are reachable without a user session.
@@ -58,7 +59,8 @@ const ADMIN_ONLY = [
     { method: 'POST', pattern: /^\/settings$/ },
     { method: 'POST', pattern: /^\/integrations\/(?!podio\/sync)/ }, // any signed-in user may trigger a Podio sync
     { method: 'POST', pattern: /^\/connectors\// },
-    { method: 'ALL', pattern: /^\/admin\// }
+    { method: 'ALL', pattern: /^\/admin\// },
+    { method: 'ALL', pattern: /^\/legal-partners\/(?!portal(\/|$))/ } // the referral desk; firms use /legal-partners/portal
 ];
 
 export function bearerToken(req) {
@@ -116,6 +118,11 @@ export async function requireSession(req, res, next) {
         if (!session) return res.status(401).json({ error: 'Sign in again to continue.' });
         req.user = session.user;
         req.sessionToken = token;
+        // A partner law firm login reaches only its own portal and sign-out, never the rest of HushHawk.
+        if (session.user.legalFirmId) {
+            if (!/^\/legal-partners\/portal(\/|$)/.test(path) && !/^\/auth\//.test(path)) return res.status(403).json({ error: 'This login is for the Legal Partners portal only.' });
+            if (!(await LegalPartnerService.firmActive(session.user.legalFirmId))) return res.status(401).json({ error: 'Your firm\'s access is paused. Contact HushHawk.' });
+        }
         // Attribution always comes from the session, never from a client-supplied name.
         if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
             for (const key of ['actor', 'reviewer', 'senderName', 'sender_name', 'created_by', 'user_name']) {

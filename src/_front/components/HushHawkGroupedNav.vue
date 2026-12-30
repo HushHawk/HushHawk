@@ -4,7 +4,7 @@
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path v-if="pinned" d="m15 18-6-6 6-6" /><template v-else><path d="M12 17v5" /><path d="M9 10.76V6h6v4.76a2 2 0 0 0 1.11 1.79l1.78.9A2 2 0 0 1 19 15.24V16H5v-.76a2 2 0 0 1 1.11-1.79l1.78-.9A2 2 0 0 0 9 10.76z" /></template></svg>
       {{ pinned ? 'Hide menu' : 'Pin menu open' }}
     </button>
-    <div v-for="group in visibleGroups" :key="group.label" class="hh-group" :class="{ locked: !group.items.some(isOpen) }">
+    <div v-for="group in visibleGroups" :key="group.label" class="hh-group" :class="{ locked: !group.items.some(isOpen), product: group.product }">
       <div class="hh-group-label">{{ group.label }}</div>
       <a
         v-for="item in group.items"
@@ -15,16 +15,16 @@
         :aria-current="isActive(item) ? 'page' : undefined"
         :aria-disabled="isOpen(item) ? undefined : 'true'"
         :tabindex="isOpen(item) ? undefined : -1"
-        :title="isOpen(item) ? undefined : 'Paused while the team tests Communications'"
+        :title="isOpen(item) ? undefined : 'Coming soon'"
         @click="isOpen(item) ? $emit('navigate', item.path, $event) : $event.preventDefault()"
-      >{{ item.name }}</a>
+      >{{ item.name }}<span v-if="!isOpen(item)" class="hh-soon">Coming soon</span></a>
     </div>
     <Teleport to="body"><button v-if="!pinned" type="button" class="hh-nav-edge" aria-label="Show the menu" title="Show the menu (click to pin it open)" @mouseenter="peek(true)" @focus="peek(true)" @click="setPinned(true)"><span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></span></button></Teleport>
   </nav>
 </template>
 
 <script>
-import { NAV_GROUPS, normalizePath, isPathOpen, findNavItem } from './hushhawkNav.js';
+import { NAV_GROUPS, normalizePath, isItemOpen, findNavItem } from './hushhawkNav.js';
 
 export default {
   name: 'HushHawkGroupedNav',
@@ -59,7 +59,7 @@ export default {
     apply() { const h = document.documentElement; h.classList.toggle('hh-nav-auto', !this.pinned); if (this.pinned) h.classList.remove('hh-nav-peek'); window.dispatchEvent(new Event('resize')); },
     setPinned(on) { this.pinned = on; try { localStorage.setItem('hh-nav-mode', on ? 'pinned' : 'auto'); } catch (e) { /* not saved */ } this.apply(); },
     peek(on) { if (!this.pinned) document.documentElement.classList.toggle('hh-nav-peek', on); },
-    isOpen(item) { return isPathOpen(item.path); },
+    isOpen(item) { return isItemOpen(item.path); },
     isActive(item) { const f = findNavItem(this.current + (typeof window !== 'undefined' ? window.location.search : '')); return !!f && f.item.path === item.path; }
   }
 };
@@ -95,6 +95,11 @@ export default {
   opacity: .35 !important; cursor: not-allowed !important; background: transparent !important; color: var(--hh-nav-text, #f4f6fb) !important;
 }
 .sidebar nav.hh-groups .hh-group.locked .hh-group-label { opacity: .45; }
+.sidebar nav.hh-groups a.hh-item.locked { display: flex !important; align-items: center; justify-content: space-between; gap: 6px; }
+.sidebar nav.hh-groups a.hh-item .hh-soon { flex: none; padding: 0 5px; border-radius: 999px; border: 1px solid currentColor; font-size: 8.5px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; line-height: 1.5; white-space: nowrap; }
+/* Separate products sit apart at the bottom of the menu. */
+.sidebar nav.hh-groups .hh-group.product { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(241, 199, 91, .3); }
+.sidebar nav.hh-groups .hh-group.product .hh-group-label { color: #f1c75b; }
 /* Buttons inside the open pages that lead to a paused page: they show the "Paused while we test" notice when clicked. */
 html .cx-paused, html .cx-btn.cx-paused, html li.cx-paused { opacity: .45 !important; cursor: not-allowed !important; filter: grayscale(.6); }
 </style>

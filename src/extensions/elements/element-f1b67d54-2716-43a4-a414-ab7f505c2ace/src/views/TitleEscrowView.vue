@@ -124,7 +124,7 @@ export default {
       } catch (e) { this.saveErr = e.message; } finally { this.saving = false; }
     },
     go(path) {
-      if (!isPathOpen(path)) { if (window.showHushHawkToast) window.showHushHawkToast('Paused while we test', 'That page is not open right now.', 'info'); return; }
+      if (!isPathOpen(path)) { if (window.showHushHawkToast) window.showHushHawkToast('Coming soon', 'That page is not open right now.', 'info'); return; }
       if (window.wwLib?.wwApp?.goTo) window.wwLib.wwApp.goTo(path); else window.location.href = path;
     },
     within30(v) { const t = new Date(v).getTime(); return Boolean(v) && t - Date.now() <= 30 * 864e5 && t >= Date.now() - 864e5; },

@@ -361,3 +361,25 @@ html:not(.ww-app-theme-dark) .cdash .cd-feedlist b { color: #0c1a33; } html:not(
 html:not(.ww-app-theme-dark) .cdash .cd-feedlist em { color: #5b6b86; } html:not(.ww-app-theme-dark) .cdash .cd-feedlist em i { color: #9a6d12; }
 html:not(.ww-app-theme-dark) .cdash .cd-mq-tabs button:not(.on) { background: linear-gradient(180deg, #ffffff, #f2f5fa); border-color: #c9d5e8; color: #13213a; }
 html:not(.ww-app-theme-dark) .cdash .cd-feed-toggle:hover { color: #0c1a33; }
+
+/* Conversation messages (Alex, Dec 30 2026): a white message area in light and dark mode, our messages in iPhone blue with white
+   text, theirs in light gray with dark text, so emails and texts no longer blend into one color. */
+html body .pc-log { background: #fff !important; scrollbar-color: #b9c3d3 #f2f2f7 !important; }
+html body .pc-log::-webkit-scrollbar-track { background: #f2f2f7 !important; }
+html body .pc-log .pc-mail { background: #f2f2f7 !important; border: 0 !important; border-radius: 16px !important; padding: 9px 13px !important; max-width: 88%; align-self: flex-start; }
+html body .pc-log .pc-mail.me { background: #007aff !important; align-self: flex-end; }
+html body .pc-log .pc-mail-top b, html body .pc-log .pc-subj, html body .pc-log .pc-body { color: #111 !important; }
+html body .pc-log .pc-mail-top em, html body .pc-log .pc-msg small, html body .pc-log .pc-empty { color: #6b6b72 !important; }
+html body .pc-log .pc-mail.me .pc-mail-top b, html body .pc-log .pc-mail.me .pc-subj, html body .pc-log .pc-mail.me .pc-body { color: #fff !important; }
+html body .pc-log .pc-mail.me .pc-mail-top em { color: rgba(255, 255, 255, .82) !important; }
+html body .pc-log .pc-body a, html body .pc-log .pc-msg span a { color: #0a60d8 !important; }
+html body .pc-log .pc-mail.me .pc-body a, html body .pc-log .pc-msg.me span a { color: #fff !important; }
+html body .pc-log .pc-msg span { background: #e9e9eb !important; border: 0 !important; color: #111 !important; border-radius: 18px 18px 18px 5px !important; padding: 8px 13px !important; }
+html body .pc-log .pc-msg.me span { background: #007aff !important; color: #fff !important; border-radius: 18px 18px 5px 18px !important; }
+/* Files under a message keep the light card look on the white area, also in dark mode. */
+html body .pc-log .ca-doc, html body .pc-log .ca-link a, html body .pc-log .ca-img, html body .pc-log .ca-media { background: #fff !important; border-color: #d5dfec !important; }
+html body .pc-log .ca-name, html body .pc-log .ca-row, html body .pc-log .ca-doc, html body .pc-log .ca-img figcaption, html body .pc-log .ca-link a b { color: #13213a !important; }
+html body .pc-log .ca-row em, html body .pc-log .ca-doc em { color: #5a6a85 !important; }
+html body .pc-log .ca-row a, html body .pc-log .ca-doc a, html body .pc-log .ca-link a, html body .pc-log .ca-img figcaption a { color: #0a60d8 !important; }
+html body .pc-log .ca-chip { color: #5a6a85 !important; } html body .pc-log .pc-mail.me .ca-chip { color: rgba(255, 255, 255, .85) !important; }
+html body .pc-log .ca-link.vid a { background: #fff8e6 !important; border-color: #e8c66f !important; } html body .pc-log .ca-link.vid a b { color: #7a5200 !important; }

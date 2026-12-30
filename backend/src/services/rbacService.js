@@ -48,7 +48,7 @@ const auditBadgeClasses = {
 };
 
 const roleJoin = 'LEFT JOIN core.roles r ON r.role_key = u.role';
-const memberColumns = 'u.user_id, u.email, u.full_name, u.phone, u.role, u.status, u.last_login_at, u.created_at, r.name AS role_name, r.permissions AS role_permissions';
+const memberColumns = 'u.user_id, u.email, u.full_name, u.phone, u.role, u.status, u.last_login_at, u.created_at, u.legal_firm_id, r.name AS role_name, r.permissions AS role_permissions';
 const hashToken = token => crypto.createHash('sha256').update(token).digest('hex');
 
 function effectivePermissions(role, permissions) {
@@ -73,7 +73,9 @@ function memberDto(row) {
         permissions,
         allowedCount: permissions.length,
         lastLoginAt: row.last_login_at,
-        createdAt: row.created_at
+        createdAt: row.created_at,
+        // Set only for a partner law firm login (Legal Partners portal).
+        ...(row.legal_firm_id ? { legalFirmId: row.legal_firm_id } : {})
     };
 }
 
@@ -111,7 +113,7 @@ async function lookupRole(client, role) {
 }
 
 async function lookupMember(client, userId) {
-    const { rows: [row] } = await client.query(`SELECT ${memberColumns} FROM core.users u ${roleJoin} WHERE u.user_id = $1`, [userId]);
+    const { rows: [row] } = await client.query(`SELECT ${memberColumns} FROM core.users u ${roleJoin} WHERE u.user_id = $1 AND u.legal_firm_id IS NULL`, [userId]);
     if (!row) throw new Error('Team member not found.');
     return memberDto(row);
 }
@@ -210,7 +212,7 @@ export class RbacService {
     }
 
     static async getTeamMembers() {
-        const { rows } = await pool.query(`SELECT ${memberColumns} FROM core.users u ${roleJoin} ORDER BY u.created_at, u.user_id`);
+        const { rows } = await pool.query(`SELECT ${memberColumns} FROM core.users u ${roleJoin} WHERE u.legal_firm_id IS NULL ORDER BY u.created_at, u.user_id`); // firm logins are managed in Legal Partners
         return rows.map(memberDto);
     }
 

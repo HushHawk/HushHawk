@@ -3114,3 +3114,88 @@ test('Communications files: storage links in old messages become files, short li
     assert.match((await C.putChunk('../../etc', 0, Buffer.alloc(1))).error, /expired/);
     assert.equal(C.typeOf('walk tour.mov'), 'video/quicktime'); assert.equal(C.kindOf(C.typeOf('scan.heic')), 'file');
 });
+
+test('Legal Partners (V7 kit): referral only to the named firm, firm logins see only their own permitted fields, withdrawal and pause work', async () => {
+    const { RbacService } = await import('../backend/src/services/rbacService.js');
+    const firmA = (await asJson(await json('POST', '/legal-partners/firms', { name: `Testa Law ${run}`, campaignLine: '(904) 555-0160', intakeEmail: `intake-a-${run.toLowerCase()}@example.test` }))).body;
+    const firmB = (await asJson(await json('POST', '/legal-partners/firms', { name: `Fictio Legal ${run}` }))).body;
+    assert.ok(firmA.id && firmB.id);
+    assert.equal((await json('POST', '/legal-partners/firms', { name: `testa law ${run}` })).status, 409, 'one record per firm');
+
+    // Permission is required, and closing updates only with a firm callback.
+    assert.equal((await json('POST', '/legal-partners/inquiries', { name: 'Testa Homeowner', phone: '(904) 555-0199', source: 'Mailer call', legalOk: true, firmId: firmA.id })).status, 400);
+    assert.equal((await json('POST', '/legal-partners/inquiries', { name: 'Testa Homeowner', phone: '(904) 555-0199', source: 'Mailer call', eliteOk: true, shareClosing: true, confirmed: true })).status, 400);
+    const made = (await asJson(await json('POST', '/legal-partners/inquiries', { name: 'Testa Homeowner', phone: '(904) 555-0199', source: 'Mailer call', legalOk: true, firmId: firmA.id, shareClosing: true, callbackPref: 'Mornings', note: 'Asked about probate timing', confirmed: true }))).body;
+    assert.match(made.ref, /^HH-\d+$/);
+    const repeat = (await asJson(await json('POST', '/legal-partners/inquiries', { name: 'Testa Homeowner', phone: '904-555-0199', source: 'QR form', legalOk: true, firmId: firmA.id, confirmed: true }))).body;
+    assert.equal(repeat.repeat, true); assert.equal(repeat.ref, made.ref, 'a repeat joins the first record');
+    const eliteOnly = (await asJson(await json('POST', '/legal-partners/inquiries', { name: 'Fictio Seller', email: `seller-${run.toLowerCase()}@example.test`, source: 'Email', eliteOk: true, confirmed: true }))).body;
+
+    const lead = async id => (await asJson(await json('GET', '/legal-partners/admin'))).body.leads.find(l => l.id === id);
+    let l = await lead(made.id);
+    assert.equal(l.hold, true);
+    const act = async (op, extra = {}) => { const cur = await lead(made.id); return json('POST', `/legal-partners/leads/${made.id}`, { op, version: cur.version, ...extra }); };
+    assert.equal((await act('send')).status, 422, 'screen before sending');
+    assert.equal((await json('POST', `/legal-partners/leads/${made.id}`, { op: 'qualify', version: 1 })).status, 409, 'a stale tab is refused');
+    assert.equal((await act('qualify', { note: 'Screened' })).status, 200);
+    assert.equal((await act('send')).status, 200);
+    assert.equal((await json('POST', `/legal-partners/leads/${eliteOnly.id}`, { op: 'send', version: (await lead(eliteOnly.id)).version })).status, 422, 'purchase-only inquiries stay with Elite');
+    const prop = await makeProperty(`LP${run}`);
+    assert.equal((await act('link', { propertyId: prop.property_id })).status, 200);
+
+    // Firm logins: one per firm, managed here, never on the Team page.
+    const loginA = (await asJson(await json('POST', `/legal-partners/firms/${firmA.id}/logins`, { name: 'Testa Attorney', email: `atty-a-${run.toLowerCase()}@example.test` }))).body;
+    const loginB = (await asJson(await json('POST', `/legal-partners/firms/${firmB.id}/logins`, { name: 'Fictio Attorney', email: `atty-b-${run.toLowerCase()}@example.test` }))).body;
+    assert.ok(loginA.password.length >= 16);
+    assert.ok(!(await RbacService.getTeamMembers()).some(m => m.email === loginA.email), 'firm logins stay off the team list');
+    const tokenA = (await RbacService.authenticate({ email: loginA.email, password: loginA.password })).token;
+    const tokenB = (await RbacService.authenticate({ email: loginB.email, password: loginB.password })).token;
+    const as = (token, method, path, body) => fetch(base + path, { method, headers: { authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+
+    for (const path of ['/legal-partners/admin', '/seller-leads', '/dashboard/metrics', '/communications', '/notifications', '/properties']) assert.equal((await as(tokenA, 'GET', path)).status, 403, `${path} is closed to a firm login`);
+    const portalA = await (await as(tokenA, 'GET', '/legal-partners/portal')).json();
+    const portalB = await (await as(tokenB, 'GET', '/legal-partners/portal')).json();
+    assert.equal(portalA.leads.length, 1); assert.equal(portalB.leads.length, 0, 'another firm sees nothing');
+    const mine = portalA.leads[0];
+    assert.equal(mine.ref, made.ref); assert.equal(mine.callbackPref, 'Mornings');
+    for (const hidden of ['note', 'propertyId', 'propertyAddress', 'firmId']) assert.ok(!(hidden in mine), `${hidden} is not shared`);
+    assert.ok(!JSON.stringify(portalA).includes('probate') && !JSON.stringify(portalA).includes(`${run} Test Street`), 'no screening note or address');
+    assert.ok(!mine.events.some(e => /Screening|Repeat|property/i.test(e.title)));
+
+    const firmAct = (token, op, extra = {}) => as(token, 'GET', '/legal-partners/portal').then(r => r.json()).then(p => as(token, 'POST', `/legal-partners/portal/leads/${made.id}`, { op, version: (p.leads[0] || { version: 0 }).version, ...extra }));
+    assert.equal((await as(tokenB, 'POST', `/legal-partners/portal/leads/${made.id}`, { op: 'stage', value: 1, version: mine.version })).status, 404, 'another firm cannot touch it');
+    assert.equal((await firmAct(tokenA, 'task', { task: 'Call homeowner', due: 1, owner: 'Intake desk' })).status, 422, 'acknowledge first');
+    assert.equal((await firmAct(tokenA, 'stage', { value: 1 })).status, 200);
+    assert.equal((await firmAct(tokenA, 'stage', { value: 4 })).status, 422, 'no skipping to closed');
+    assert.equal((await firmAct(tokenA, 'task', { task: 'Call homeowner', due: 1, owner: 'Intake desk' })).status, 200);
+    assert.equal((await firmAct(tokenA, 'clearance', { value: 'Ready to close' })).status, 200);
+    assert.equal((await act('elite', { value: 'Waiting on client' })).status, 200);
+    let p = await (await as(tokenA, 'GET', '/legal-partners/portal')).json();
+    assert.equal(p.leads[0].due, 1); assert.ok(p.leads[0].events.some(e => e.title === 'Waiting on client'));
+
+    // Stopping closing updates keeps the referral but hides closing history; withdrawing removes it.
+    assert.equal((await act('unshare')).status, 200);
+    p = await (await as(tokenA, 'GET', '/legal-partners/portal')).json();
+    assert.equal(p.leads.length, 1); assert.equal(p.leads[0].closingEnabled, false);
+    assert.ok(!p.leads[0].events.some(e => ['Waiting on client', 'Ready to close'].includes(e.title)));
+    assert.equal((await act('withdraw')).status, 200);
+    p = await (await as(tokenA, 'GET', '/legal-partners/portal')).json();
+    assert.equal(p.leads.length, 0, 'a withdrawn referral leaves the portal');
+
+    // Calls count but never send; mail needs the firm's approval of its name.
+    assert.equal((await json('POST', '/legal-partners/calls', { firmId: firmA.id, caller: '(904) 555-0199', asked: true })).status, 200);
+    assert.equal((await json('POST', '/legal-partners/mail', { firmId: firmA.id, address: `1 ${run} Way, Jacksonville, FL`, creative: 'Letter', sentOn: '2026-12-03' })).status, 400);
+    assert.equal((await as(tokenA, 'PUT', '/legal-partners/portal/routes', { allowMail: true })).status, 200);
+    assert.equal((await json('POST', '/legal-partners/mail', { firmId: firmA.id, address: `1 ${run} Way, Jacksonville, FL`, creative: 'Letter', sentOn: '2026-12-03' })).status, 200);
+    p = await (await as(tokenA, 'GET', '/legal-partners/portal')).json();
+    assert.deepEqual([p.reach.mail, p.reach.calls, p.reach.asked], [1, 1, 1]);
+    assert.ok(!JSON.stringify(p).includes(`${run} Way`), 'mailing addresses stay at HushHawk');
+
+    // Pausing a firm signs its logins out and blocks them.
+    assert.equal((await json('POST', `/legal-partners/firms/${firmA.id}/access`, { op: 'pause' })).status, 200);
+    assert.equal((await as(tokenA, 'GET', '/legal-partners/portal')).status, 401);
+    await assert.rejects(RbacService.getSession(tokenA).then(s => { if (!s) throw new Error('ended'); }));
+    assert.equal((await as(tokenB, 'GET', '/legal-partners/portal')).status, 200, 'the other firm stays signed in');
+    const log = (await asJson(await json('GET', '/legal-partners/admin'))).body.activity;
+    assert.ok(log.some(a => /Access paused/.test(a.action)) && log.some(a => /Referral access withdrawn/.test(a.action)));
+});
