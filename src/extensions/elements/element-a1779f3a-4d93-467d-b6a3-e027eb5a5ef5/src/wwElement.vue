@@ -162,6 +162,7 @@
     </div>
   </div>
     <ClientDashboard @navigate="(p, e) => handleNav(p, e)" />
+    <Teleport to="body"><div v-if="soonNotice" class="hh-soon-notice" role="status"><b>Coming soon</b> This part of HushHawk is not open yet.</div></Teleport>
     <div v-if="showLegacyDashboard" class="dashboard-columns">
       <div class="dashboard-main">
         <header class="dashboard-heading">
@@ -746,6 +747,7 @@
 import HushHawkGroupedNav from '@/_front/components/HushHawkGroupedNav.vue';
 import GlobalSearch from '@/_front/components/GlobalSearch.vue';
 import HushHawkBrandBar from '@/_front/components/HushHawkBrandBar.vue';
+import { isPathOpen } from '@/_front/components/hushhawkNav.js';
 import ClientDashboard from './components/ClientDashboard.vue';
 import HushHawkThemeToggle from '@/_front/components/HushHawkThemeToggle.vue';
 import '@/extensions/elements/element-f1b67d54-2716-43a4-a414-ab7f505c2ace/src/hushhawk-client.css';
@@ -765,6 +767,7 @@ const isEditing=computed(()=>{return false;});
 const navOpen=ref(false);
 const primaryNavigation=computed(()=>navigation.slice(0, 11));
 const secondaryNavigation=computed(()=>navigation.slice(11));
+const soonNotice=ref(false);let soonTimer;
 function handleNav(path, e) {
   if (isEditing.value) {
     if (e) e.preventDefault();
@@ -777,6 +780,12 @@ function handleNav(path, e) {
     return;
   }
   if (e) e.preventDefault();
+  if (!isPathOpen(path)) { // still closed in the sidebar: say so and stay here
+    soonNotice.value = true;
+    clearTimeout(soonTimer);
+    soonTimer = setTimeout(() => { soonNotice.value = false; }, 3500);
+    return;
+  }
   if (typeof window !== 'undefined' && window.wwLib?.wwApp?.goTo) {
     window.wwLib.wwApp.goTo(path);
   } else if (typeof window !== 'undefined') {
@@ -1765,7 +1774,7 @@ onBeforeUnmount(()=>{
   }
   if(marketHost.value)marketHost.value.innerHTML='';
 });
-return{showLegacyDashboard:false,icons,uid,feedMode,isEditing,metrics,query,zip,checked,tasks,imports,filteredLeads,leads,stages,stageColors,sources,donutGradient,emails,activeEmail,chooseEmail,activeChat,activeSnapshot,notifications,unreadCount,money,draft,draftStatus,saveDraft,paused,signals,signalTape,signalsCount,clock,marketHost,marketError,onZip,clearZip,guard,isQuickAddOpen,isNotifOpen,currentTime,navOpen,primaryNavigation,secondaryNavigation,handleNav,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout,funnelData,selectedMilestoneIndex,selectedMilestoneObj,selectedMilestoneDeals,selectedMilestoneVolume,selectedMilestoneFee,isAdvancingDeal,advanceToast,isAddDealOpen,addDealForm,formatMoney,formatK,getMilestoneCount,getMilestoneVolumeStr,phaseDealsCount,getMilestoneName,selectMilestone,closeFunnelDrawer,advanceDeal,openAddDeal,submitNewDeal,isSyncingPodio,podioLeadsCount,podioStatusText,podioConnected,podioProblem,onTaskToggle,syncPodioLive,emailCategories,selectedEmailCategory,activeEmailIdx,filteredEmailList,totalUnreadEmails,selectedChatChannel,teamReplyDraft,teamMessages,teamUnreadCount,sendTeamMessage,openComposeEmail,openEmailInbox,openPartnerChat,onChatChannelChange,isRefreshingAll,hasFetchIssue,fetchIssueMsg,refreshToast,refreshAllData,isEmailModalOpen,selectedEmail,isSendingEmail,dispatchDashboardEmail,activeChatThreadId};
+return{soonNotice,showLegacyDashboard:false,icons,uid,feedMode,isEditing,metrics,query,zip,checked,tasks,imports,filteredLeads,leads,stages,stageColors,sources,donutGradient,emails,activeEmail,chooseEmail,activeChat,activeSnapshot,notifications,unreadCount,money,draft,draftStatus,saveDraft,paused,signals,signalTape,signalsCount,clock,marketHost,marketError,onZip,clearZip,guard,isQuickAddOpen,isNotifOpen,currentTime,navOpen,primaryNavigation,secondaryNavigation,handleNav,isUserMenuOpen,activeUserName,activeUserRole,activeUserEmail,handleLogout,funnelData,selectedMilestoneIndex,selectedMilestoneObj,selectedMilestoneDeals,selectedMilestoneVolume,selectedMilestoneFee,isAdvancingDeal,advanceToast,isAddDealOpen,addDealForm,formatMoney,formatK,getMilestoneCount,getMilestoneVolumeStr,phaseDealsCount,getMilestoneName,selectMilestone,closeFunnelDrawer,advanceDeal,openAddDeal,submitNewDeal,isSyncingPodio,podioLeadsCount,podioStatusText,podioConnected,podioProblem,onTaskToggle,syncPodioLive,emailCategories,selectedEmailCategory,activeEmailIdx,filteredEmailList,totalUnreadEmails,selectedChatChannel,teamReplyDraft,teamMessages,teamUnreadCount,sendTeamMessage,openComposeEmail,openEmailInbox,openPartnerChat,onChatChannelChange,isRefreshingAll,hasFetchIssue,fetchIssueMsg,refreshToast,refreshAllData,isEmailModalOpen,selectedEmail,isSendingEmail,dispatchDashboardEmail,activeChatThreadId};
 }};
 </script>
 <style scoped>
@@ -4454,4 +4463,9 @@ td a { color: var(--hh-link, #f5cf72) !important; }
   .user-identity .identity-text, .user-identity .identity-caret { display: none; }
   .live-clock { display: none; }
 }
+</style>
+
+<style>
+.hh-soon-notice { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 10000; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 10px; border: 1px solid rgba(241, 199, 91, .55); background: #0b2140; color: #f4f6fb; font: 500 14px/1.4 'Inter', Arial, sans-serif; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.hh-soon-notice b { color: #f1c75b; margin-right: 6px; }
 </style>

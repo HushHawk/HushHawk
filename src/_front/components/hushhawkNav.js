@@ -1,20 +1,26 @@
 // The HushHawk sidebar, grouped exactly as the client's UI layout (Dec 2026). One list used by every page shell.
 export const NAV_GROUPS = [
-  // Alex, Dec 30 2026: Communications on top with Properties and Data next to it; everything else shows "Coming soon".
-  { label: 'Open Now', items: [
-    { name: 'Communications', path: '/communications' },
-    { name: 'Properties', path: '/properties' },
-    { name: 'County Data', path: '/county-data' },
-    // Alex, Dec 30 2026: the new Foreclosure tab sits under County Data.
-    { name: 'Foreclosure', path: '/county-data?view=foreclosure', sub: true }
+  // Alex, Dec 31 2026: Dashboard first on its own, then Communications, then Data & Property, with his tab names.
+  // Everything below those shows "Coming soon".
+  { label: '', items: [
+    { name: 'Dashboard', path: '/home' }
   ] },
-  { label: 'Command Center', items: [
-    { name: 'Dashboard', path: '/home' },
-    { name: 'HawkAI', path: '/hawkai' }
+  { label: 'Communications', items: [
+    { name: 'Emails & Text', path: '/communications' },
+    { name: 'Contact', path: '/contacts' },
+    { name: 'Video and Meeting', path: '/video-meetings' },
+    { name: 'Calendar and Scheduling', path: '/calendar' }
   ] },
   { label: 'Data & Property', items: [
-    { name: 'Skip Hawk', path: '/skip-tracing' },
+    { name: 'County Data', path: '/county-data' },
+    // Alex, Dec 30 2026: the new Foreclosure tab sits under County Data.
+    { name: 'Foreclosure', path: '/county-data?view=foreclosure', sub: true },
+    { name: 'Properties', path: '/properties' },
+    { name: 'SkipHawk', path: '/skip-tracing' },
     { name: 'Deal Analyzer', path: '/deal-analyzer' }
+  ] },
+  { label: 'Command Center', items: [
+    { name: 'HawkAI', path: '/hawkai' }
   ] },
   { label: 'Acquisitions', items: [
     { name: 'Seller Leads', path: '/seller-leads' },
@@ -29,11 +35,6 @@ export const NAV_GROUPS = [
     { name: 'Marketing & Automation', path: '/marketing' },
     { name: 'Digital Intelligence & Growth', path: '/digital-intelligence', small: true },
     { name: 'Direct Mail', path: '/direct-mail' }
-  ] },
-  { label: 'Communications', items: [
-    { name: 'Contacts', path: '/contacts' },
-    { name: 'Video Meetings', path: '/video-meetings' },
-    { name: 'Calendar & Scheduling', path: '/calendar' }
   ] },
   { label: 'Operations', items: [
     { name: 'Document Center', path: '/document-center' },
@@ -81,7 +82,8 @@ export function findNavItem(path) {
 // Dec 30 2026 (Alex): only Communications, Properties and County Data are open, plus the Legal Partners product.
 // Every other tab shows "Coming soon", is grayed out and cannot be clicked. To open everything again, set OPEN_PATHS = null.
 // Later Dec 30 (Alex): everything under the Data & Property and Communications groups is back on, and Foreclosure is open under County Data.
-export const OPEN_PATHS = ['/communications', '/properties', '/county-data', '/skip-tracing', '/deal-analyzer', '/contacts', '/video-meetings', '/calendar', '/team?view=legal-partners'];
+// Dec 31 (Alex): Dashboard is back on.
+export const OPEN_PATHS = ['/home', '/communications', '/properties', '/county-data', '/skip-tracing', '/deal-analyzer', '/contacts', '/video-meetings', '/calendar', '/team?view=legal-partners'];
 // Items under an open page that are still coming (same page, different view).
 const SOON_ITEMS = [];
 export const TESTING_HOME = '/communications';

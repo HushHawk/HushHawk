@@ -1,8 +1,8 @@
 <template>
   <div v-if="crumb" class="hh-brandbar">
     <div class="hh-crumb">
-      <span class="hh-crumb-group">{{ crumb.group }}</span>
-      <span class="hh-crumb-sep">/</span>
+      <template v-if="crumb.group"><span class="hh-crumb-group">{{ crumb.group }}</span>
+      <span class="hh-crumb-sep">/</span></template>
       <span class="hh-crumb-page">{{ crumb.page }}</span>
     </div>
   </div>
