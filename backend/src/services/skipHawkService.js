@@ -93,7 +93,7 @@ async function zipTotals() {
     return rows;
 }
 
-/** Parcel keys that have at least one phone or email on file (Skip Hawk contacts or a seller lead with a phone/email on the matched property). */
+/** Parcel keys that have at least one phone or email on file (SkipHawk contacts or a seller lead with a phone/email on the matched property). */
 async function tracedSet() {
     const { rows } = await pool.query(`
         SELECT DISTINCT county_code, parcel_id, NULL::text AS zip FROM crm.skip_contacts WHERE removed_at IS NULL AND kind IN ('Phone', 'Email')

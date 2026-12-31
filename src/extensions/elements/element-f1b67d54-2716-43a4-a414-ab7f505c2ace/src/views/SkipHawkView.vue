@@ -11,7 +11,7 @@
     </div>
 
     <div class="sh-shell">
-      <aside v-if="wide" class="sh-aside" aria-label="Skip Hawk menu">
+      <aside v-if="wide" class="sh-aside" aria-label="SkipHawk menu">
         <template v-for="g in NAV" :key="g.h">
           <h5>{{ g.h }}</h5>
           <button v-for="it in g.items" :key="it.t" class="sh-item" :class="{ on: it.k === 'home' }" @click="nav(it.k)"><HhIcon :name="it.i" :size="16" />{{ it.t }}</button>
@@ -21,7 +21,7 @@
 
       <main class="sh-main">
         <div class="sh-title">
-          <button v-if="!wide" class="sh-menu" aria-label="Open the Skip Hawk menu" @click="open('menu')"><HhIcon name="menu" :size="20" /></button>
+          <button v-if="!wide" class="sh-menu" aria-label="Open the SkipHawk menu" @click="open('menu')"><HhIcon name="menu" :size="20" /></button>
           <h1>Skip <span>Hawk</span></h1>
           <div class="sh-sub">Identity &amp; relationship research</div>
           <button class="sh-field sh-searchbar" :class="{ tour: tourKey === 'search' }" @click="openList('search')"><HhIcon name="search" :size="19" /><span class="sh-ell">Search a property, owner, phone, email or parcel ID</span><small>{{ isMac ? '⌘ K' : 'Ctrl K' }}</small></button>
@@ -327,7 +327,7 @@
           </template>
 
           <template v-else-if="dlg.t === 'events'">
-            <div class="sh-summary"><b>{{ events.length }} recent actions</b><small>Decisions and changes the team made in Skip Hawk.</small></div>
+            <div class="sh-summary"><b>{{ events.length }} recent actions</b><small>Decisions and changes the team made in SkipHawk.</small></div>
             <button v-for="(e, n) in events" :key="n" class="sh-clickrow" @click="openFile(e.county, e.parcel)"><HhIcon name="clock" :size="18" /><span class="sh-fl"><b>{{ e.action }}</b><small>{{ when(e.at) }} · {{ e.actor }} · {{ e.street || e.parcel }}{{ e.detail ? ' · ' + e.detail : '' }}</small></span><span class="sh-chev">›</span></button>
             <p v-if="!events.length" class="sh-p">Review a relationship, add an identifier or save a note to start the history.</p>
           </template>
@@ -396,7 +396,7 @@
             </template>
             <template v-else-if="dlg.part === 'age'">
               <div class="sh-subcard"><b>Age not on file</b><p class="sh-p">The county roll and seller leads do not carry a date of birth, so HushHawk cannot show an age for {{ dperson.name }}. Traces run in BatchLeads can add one later; it will show here with its source.</p></div>
-              <small>Skip Hawk lists adults only. Do not guess an age from a name or a relationship.</small>
+              <small>SkipHawk lists adults only. Do not guess an age from a name or a relationship.</small>
             </template>
           </template>
 
@@ -442,7 +442,7 @@
           </template>
 
           <template v-else-if="dlg.t === 'sources'">
-            <div class="sh-summary"><b>Live connections</b><small>Where every record in Skip Hawk comes from.</small></div>
+            <div class="sh-summary"><b>Live connections</b><small>Where every record in SkipHawk comes from.</small></div>
             <div v-if="!sources" class="sh-p">Loading…</div>
             <template v-else>
               <div v-for="p in sources.pulls" :key="p.county_code" class="sh-clickrow"><HhIcon name="database" :size="18" /><span class="sh-fl"><b>{{ p.county_name || p.county_code }} property roll</b><small>Owners, tax-bill addresses and signals · {{ num(p.rows_read || 0) }} parcels · read {{ when(p.finished_at) }}</small></span><span class="sh-pill">Live</span></div>
@@ -455,7 +455,7 @@
           </template>
 
           <template v-else-if="dlg.t === 'settings'">
-            <div class="sh-summary"><b>Skip Hawk</b><small>Display preferences. They stay in this browser.</small></div>
+            <div class="sh-summary"><b>SkipHawk</b><small>Display preferences. They stay in this browser.</small></div>
             <div class="sh-actions"><button class="sh-btn" @click="open('gallery')">Tree gallery</button><button class="sh-btn" @click="setScene(5)">Original watercolor</button><button class="sh-btn" @click="setScene(scene >= 0 ? -1 : 1)">{{ scene >= 0 ? 'Use dark map' : 'Use tree map' }}</button><button class="sh-btn" @click="toggleNavy">{{ navy ? 'White view' : 'Navy view' }}</button><button class="sh-btn" :disabled="!file" @click="exportCase">Export case</button></div>
           </template>
 
@@ -491,7 +491,7 @@ export default {
       RELATIONS, KINDS, RTABS: ['Social profile', 'Phone', 'Email', 'Website'], RKEYS: ['social', 'phone', 'email', 'website'], STORY_TABS: [['story', 'Overview'], ['chain', 'Evidence'], ['chron', 'Timeline'], ['roles', 'Entities'], ['resolve', 'Duplicates']],
       SCENES: [{ name: 'Golden oak', src: IMG + 'tree1.jpg' }, { name: 'Sunset oak', src: IMG + 'stormlight.jpg' }, { name: 'Morning field', src: IMG + 'tree2.jpg' }, { name: 'Evening glow', src: IMG + 'tree3.jpg' }, { name: 'Misty hills', src: IMG + 'tree4.jpg' }, { name: 'Watercolor oak', src: IMG + 'oak.jpg' }, { name: 'Spring meadow', src: IMG + 'tree5.jpg' }],
       NAV: [
-        { h: 'Command center', items: [{ t: 'Skip Hawk', i: 'grid', k: 'home' }, { t: 'Search all records', i: 'search', k: 'search' }, { t: 'Trace queue', i: 'list', k: 'queue' }] },
+        { h: 'Command center', items: [{ t: 'SkipHawk', i: 'grid', k: 'home' }, { t: 'Search all records', i: 'search', k: 'search' }, { t: 'Trace queue', i: 'list', k: 'queue' }] },
         { h: 'Property data', items: [{ t: 'Properties', i: 'home', k: 'list' }, { t: 'Hawk Radar', i: 'activity', k: 'radar' }, { t: 'Ownership records', i: 'landmark', k: 'proof' }, { t: 'Portfolio insights', i: 'barChart', k: 'metrics' }] },
         { h: 'People & links', items: [{ t: 'Family network', i: 'users', k: 'network' }, { t: 'People directory', i: 'user', k: 'directory' }, { t: 'Reverse Skip', i: 'link', k: 'reverse' }, { t: 'Review links', i: 'userCheck', k: 'reviews' }] },
         { h: 'Workspace', items: [{ t: 'Activity history', i: 'list', k: 'events' }, { t: 'Case notes', i: 'message', k: 'notes' }, { t: 'Address index', i: 'mapPin', k: 'addresses' }, { t: 'Data sources', i: 'database', k: 'sources' }, { t: 'Settings', i: 'settings', k: 'settings' }] }
@@ -639,12 +639,12 @@ export default {
     },
     dlgTitle() {
       const d = this.dlg; if (!d) return '';
-      const T = { menu: 'Skip Hawk', zip: 'Filter portfolio by ZIP', file: 'Property file', network: 'Relationship explorer', path: 'Find a connection', person: 'Person profile', reviews: 'Relationship review', add: 'Add an adult connection', attach: 'Link a contact point', guide: 'Reverse Skip', candidates: 'Compare possible matches', radar: 'Hawk Radar', metrics: 'Portfolio insights', queue: 'Trace queue', notes: 'Case notes', events: 'Activity history', addresses: 'Address index', address: 'Address history', compare: 'Compare sources', identity: 'Identity history', story: 'Connection story', sources: 'Data connections', settings: 'Workspace settings', gallery: 'Tree gallery' };
+      const T = { menu: 'SkipHawk', zip: 'Filter portfolio by ZIP', file: 'Property file', network: 'Relationship explorer', path: 'Find a connection', person: 'Person profile', reviews: 'Relationship review', add: 'Add an adult connection', attach: 'Link a contact point', guide: 'Reverse Skip', candidates: 'Compare possible matches', radar: 'Hawk Radar', metrics: 'Portfolio insights', queue: 'Trace queue', notes: 'Case notes', events: 'Activity history', addresses: 'Address index', address: 'Address history', compare: 'Compare sources', identity: 'Identity history', story: 'Connection story', sources: 'Data connections', settings: 'Workspace settings', gallery: 'Tree gallery' };
       if (d.t === 'list') return { all: 'All properties', traced: 'Traced properties', multi: 'Properties with multiple signals', people: 'People directory', pending: 'Properties with pending reviews', search: 'Search properties & people' }[this.list.kind] || 'Properties';
       if (d.t === 'proof') return this.dperson?.key === this.file?.ownerKey ? 'Ownership records' : 'Relationship evidence';
       if (d.t === 'channel') return (d.c?.kind || 'Contact') + ' details';
       if (d.t === 'signal') return d.s?.label || 'Signal';
-      return T[d.t] || 'Skip Hawk';
+      return T[d.t] || 'SkipHawk';
     },
     tourKey() { return this.tour >= 0 ? this.TOUR[this.tour].k : ''; },
     factLine() { const f = this.file?.facts || {}; return [f.beds ? f.beds + ' beds' : '', f.baths ? f.baths + ' baths' : '', f.sqft ? this.num(f.sqft) + ' sq ft' : '', f.year ? 'Built ' + f.year : ''].filter(Boolean).join(' · '); }

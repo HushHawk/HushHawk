@@ -106,7 +106,7 @@ function enhanceHtmlMetaAndFavicons() {
         'marketing': 'Marketing Command Center | HushHawk',
         'analytics': 'Market Analytics & Reports | HushHawk',
         'facebook-leads': 'Facebook Lead Intelligence | HushHawk',
-        'skip-tracing': 'Skip Hawk · Identity & Relationship Research | HushHawk',
+        'skip-tracing': 'SkipHawk · Identity & Relationship Research | HushHawk',
         'hawkai': 'HawkAI Intelligence Center | HushHawk',
         'digital-intelligence': 'Digital Intelligence & Growth | HushHawk',
         'video-meetings': 'Video Meetings | HushHawk',

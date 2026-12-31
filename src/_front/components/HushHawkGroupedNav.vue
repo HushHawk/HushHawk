@@ -5,7 +5,7 @@
       {{ pinned ? 'Hide menu' : 'Pin menu open' }}
     </button>
     <div v-for="group in visibleGroups" :key="group.label" class="hh-group" :class="{ locked: !group.items.some(isOpen), product: group.product }">
-      <div class="hh-group-label">{{ group.label }}</div>
+      <div v-if="group.label" class="hh-group-label">{{ group.label }}</div>
       <a
         v-for="item in group.items"
         :key="item.path"

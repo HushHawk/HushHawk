@@ -98,7 +98,7 @@
                 <ul v-if="kase.parties && kase.parties.length" class="fc-parties"><li v-for="(p, n) in kase.parties" :key="n"><em>{{ p.role }}</em><b>{{ p.name }}</b><small>{{ p.address || 'No address given' }}<template v-if="p.attorney"> · Attorney: {{ p.attorney }}</template></small></li></ul>
                 <p v-if="kase.parties && kase.parties.length" class="fc-muted">From the {{ kase.parties[0].source }}. Service status is not in that file.</p>
                 <p v-else class="fc-muted">No party list has come in for this case yet. Parties appear here when the Clerk civil file includes the case.</p>
-                <button v-if="kase.parcelId" class="fc-btn" @click="go('/skip-tracing?parcel=DUV:' + kase.parcelId)"><HhIcon name="users" :size="16" /> Owner and family in Skip Hawk</button>
+                <button v-if="kase.parcelId" class="fc-btn" @click="go('/skip-tracing?parcel=DUV:' + kase.parcelId)"><HhIcon name="users" :size="16" /> Owner and family in SkipHawk</button>
               </template>
 
               <template v-else-if="tab === 'Property'">
@@ -111,7 +111,7 @@
                     <div><small>Use</small><b>{{ kase.property.use || '—' }}</b></div>
                     <div><small>Just value</small><b>{{ kase.property.justValue ? '$' + Number(kase.property.justValue).toLocaleString() : '—' }}</b></div>
                   </div>
-                  <div class="fc-actions"><button class="fc-primary" @click="go('/skip-tracing?parcel=DUV:' + kase.parcelId)"><HhIcon name="users" :size="16" /> Open in Skip Hawk</button><button class="fc-btn" @click="go('/county-data')"><HhIcon name="map" :size="16" /> County Data</button></div>
+                  <div class="fc-actions"><button class="fc-primary" @click="go('/skip-tracing?parcel=DUV:' + kase.parcelId)"><HhIcon name="users" :size="16" /> Open in SkipHawk</button><button class="fc-btn" @click="go('/county-data')"><HhIcon name="map" :size="16" /> County Data</button></div>
                 </template>
                 <p v-else class="fc-muted">{{ kase.parcelRe ? 'RE# ' + kase.parcelRe + ' was not found on the Duval roll.' : 'The feed gave no RE#.' }} Match the legal description on the Property Appraiser site, then link the parcel below.</p>
               </template>

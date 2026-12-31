@@ -4867,7 +4867,7 @@ apiRouter.post('/property-desk/:id/entries', async (req, res) => {
 apiRouter.put('/property-desk/:id/favorite', async (req, res) => {
     try { res.json(await PropertyDeskService.setFavorite(req.params.id, actorName(req), req.body?.star !== false)); } catch (err) { deskFail(res, err); }
 });
-// Skip Hawk (Dec 29 layout): identity and relationship research on county parcels. Real records only; every decision is kept.
+// SkipHawk (Dec 29 layout): identity and relationship research on county parcels. Real records only; every decision is kept.
 const skipFail = (res, err) => res.status(err.status || 500).json({ error: err.message });
 const skip = fn => async (req, res) => { try { res.json(await fn(req)); } catch (err) { skipFail(res, err); } };
 // Legal Partners (Alex's Legal Partner Network kit): HushHawk's referral desk (administrators) and each firm's own portal.

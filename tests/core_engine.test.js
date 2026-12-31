@@ -2782,7 +2782,7 @@ test('Properties page (Dec 28 layout): library rows, desk numbers and spread, du
     }
 });
 
-test('Skip Hawk (Dec 29 layout): deed names, possible links, reviewed connections, contacts, Reverse Skip, queue and notes', async () => {
+test('SkipHawk (Dec 29 layout): deed names, possible links, reviewed connections, contacts, Reverse Skip, queue and notes', async () => {
     const { deedNames } = await import('../backend/src/services/skipHawkService.js');
     assert.deepEqual(deedNames('STANCIK JERRY S & DIANE L LIFE').map(x => x.name), ['Jerry S Stancik', 'Diane L Stancik']);
     assert.equal(deedNames('TRUITT INEZ J ESTATE')[0].estate, true);
@@ -2951,7 +2951,7 @@ test('Foreclosure (FORE, Duval field guide): complete batches only, replay adds 
         const rep = await asJson(await json('GET', '/foreclosure/report'));
         assert.ok(rep.body.totals.failures >= 3);
         const sh = await asJson(await json('GET', `/skip-hawk/file/DUV/${parcel}`));
-        assert.ok(sh.body.signals.some(s => s.code === 'FORE' && s.caseId === caseId), 'the case shows on the Skip Hawk property file');
+        assert.ok(sh.body.signals.some(s => s.code === 'FORE' && s.caseId === caseId), 'the case shows on the SkipHawk property file');
     } finally {
         await pool.query(`DELETE FROM ops.notifications WHERE metadata->>'case' = $1 OR metadata->>'batch' LIKE $2`, [caseId, tag + '%']);
         await pool.query('DELETE FROM fore.case_log WHERE case_id = $1', [caseId]);
