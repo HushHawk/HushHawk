@@ -23,7 +23,7 @@ const STAGES = ['', 'Referral acknowledged', 'Consultation scheduled', 'Client r
 // Which stage a firm may move to from each stage (kit portal.py).
 const NEXT = [[1, 5, 6], [2, 5, 6], [3, 6], [4], [], [], []];
 // The event titles a firm may see on its own referrals. Closing milestones only while closing updates are shared.
-const FIRM_EVENTS = new Set(['Named firm callback authorized', 'Note for the firm updated', 'Delivered to firm inbox', ...STAGES.filter(Boolean), 'Follow-up scheduled', 'Follow-up completed']);
+const FIRM_EVENTS = new Set(['Named firm callback authorized', 'Note for the firm updated', 'Delivered to firm inbox', ...STAGES.filter(Boolean), 'Follow-up scheduled', 'Follow-up completed', 'No answer · retry in 1 day', 'No answer · retry in 2 days', 'No answer · retry in 3 days']);
 
 const bad = (message, status = 400) => new HttpError(status, message);
 const clean = (v, max, label, required = false) => {
@@ -113,6 +113,10 @@ function series(leads, events, months, a, b) {
     const by = (rows, key) => months.map(mo => rows.filter(r => monthKey(r[key]) === mo).length);
     return { months, a: by(a(leads, events), 'at'), b: by(b(leads, events), 'at') };
 }
+
+// Letter Studio (Alex's V9 kit): four sample letters for homeowners who already asked, for HushHawk staff only. Nothing is mailed from here.
+export const LETTER_FILES = ['Letter0.pdf', 'Letter1.pdf', 'Letter2.pdf', 'Letter3.pdf', 'Proof0.png', 'Proof1.png', 'Proof2.png', 'Proof3.png', 'Correspondence.pdf'];
+export const LETTER_DIR = new URL('../../assets/legal-letters/', import.meta.url);
 
 export class LegalPartnerService {
     static options() { return { sources: SOURCES, topics: TOPICS, callback: CALLBACK, closing: CLOSING, tasks: TASKS, creatives: CREATIVES }; }
@@ -401,6 +405,13 @@ export class LegalPartnerService {
                 set.task = pick(b.task, TASKS, 'follow-up'); set.owner = clean(b.owner, 60, 'Assigned to', true);
                 const due = new Date(Date.parse(today() + 'T12:00:00Z') + days * 864e5).toISOString().slice(0, 10);
                 set.due_date = due; title = 'Follow-up scheduled';
+            } else if (asFirm && op === 'retry') {
+                // No answer: the same owner keeps the callback, due again in 1 to 3 days; the attempt stays in the history.
+                need(x.due_date !== null && [1, 2, 3].includes(s), 'There is no open follow-up.');
+                const days = Number(b.days);
+                need([1, 2, 3].includes(days), 'Choose tomorrow, in 2 days or in 3 days.');
+                set.task = 'Call homeowner'; set.due_date = new Date(Date.parse(today() + 'T12:00:00Z') + days * 864e5).toISOString().slice(0, 10);
+                title = 'No answer · retry in ' + days + (days === 1 ? ' day' : ' days');
             } else if (asFirm && op === 'done') {
                 need(x.due_date !== null, 'There is no open follow-up.'); set.due_date = null; title = 'Follow-up completed';
             } else if (asFirm && op === 'clearance') {
