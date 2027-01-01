@@ -3176,6 +3176,24 @@ test('Legal Partners (V7 kit): referral only to the named firm, firm logins see 
     assert.equal(p.leads[0].due, 1); assert.ok(p.leads[0].events.some(e => e.title === 'Waiting on client'));
     assert.equal(p.leads[0].firmNote, 'Homeowner is free after 10am'); assert.ok(p.leads[0].events.some(e => e.title === 'Note for the firm updated'));
 
+    // V8 kit: No answer keeps the same owner and reschedules the callback; the attempt is kept in the history.
+    assert.equal((await firmAct(tokenA, 'retry', { days: 5 })).status, 422, 'retry is tomorrow, in 2 days or in 3 days');
+    assert.equal((await act('retry', { days: 2 })).status, 403, 'only the firm logs its own call result');
+    assert.equal((await firmAct(tokenA, 'retry', { days: 2 })).status, 200);
+    p = await (await as(tokenA, 'GET', '/legal-partners/portal')).json();
+    assert.deepEqual([p.leads[0].due, p.leads[0].owner, p.leads[0].task], [2, 'Intake desk', 'Call homeowner']);
+    assert.ok(p.leads[0].events.some(e => e.title === 'No answer · retry in 2 days'));
+
+    // V9 kit: Letter Studio samples are for HushHawk staff only, named files only.
+    const proof = await json('GET', '/legal-partners/letters/Proof0.png');
+    assert.equal(proof.status, 200); assert.match(proof.headers.get('content-type'), /image\/png/);
+    const pdf = await json('GET', '/legal-partners/letters/Letter2.pdf?download=1');
+    assert.equal(pdf.status, 200); assert.match(pdf.headers.get('content-disposition') || '', /attachment/);
+    assert.equal((await json('GET', '/legal-partners/letters/secret.txt')).status, 404);
+    assert.equal((await json('GET', '/legal-partners/letters/..%2F..%2Fpackage.json')).status, 404);
+    assert.equal((await as(tokenA, 'GET', '/legal-partners/letters/Proof0.png')).status, 403, 'a firm login cannot open Letter Studio');
+    assert.equal((await fetch(base + '/legal-partners/letters/Proof0.png', { headers: { authorization: '' } })).status, 401, 'nobody signed out can open it');
+
     // Stopping closing updates keeps the referral but hides closing history; withdrawing removes it.
     assert.equal((await act('unshare')).status, 200);
     p = await (await as(tokenA, 'GET', '/legal-partners/portal')).json();

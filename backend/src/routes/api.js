@@ -60,7 +60,8 @@ import { isAutomatedSender } from '../services/leadClassifierService.js';
 import { teamMembers, nextOwner } from '../services/teamDirectory.js';
 import { lookupRouter } from './lookupRoutes.js';
 import { DealDeskService } from '../services/dealDeskService.js';
-import { LegalPartnerService } from '../services/legalPartnerService.js';
+import { LegalPartnerService, LETTER_FILES, LETTER_DIR } from '../services/legalPartnerService.js';
+import { fileURLToPath } from 'node:url';
 import { requireSession, loginRateLimit, accountLocked, recordLoginFailure, clearLoginFailures, webhookUrl as signedWebhookUrl, publicWebhookUrl, actorName } from '../middleware/auth.js';
 
 export const apiRouter = Router();
@@ -4878,6 +4879,14 @@ const legal = fn => async (req, res) => {
 };
 const firmOf = req => { if (!req.user.legalFirmId) throw Object.assign(new Error('This page is for partner law firms.'), { status: 403 }); return req.user.legalFirmId; };
 apiRouter.get('/legal-partners/admin', legal(() => LegalPartnerService.admin()));
+// Letter Studio samples: staff only (a firm login cannot reach this path), named files only.
+apiRouter.get('/legal-partners/letters/:file', (req, res) => {
+    const name = String(req.params.file || '');
+    if (!LETTER_FILES.includes(name)) return res.status(404).json({ error: 'That sample was not found.' });
+    if (req.query.download === '1') res.attachment(name);
+    res.set('Cache-Control', 'private, max-age=300');
+    res.sendFile(fileURLToPath(new URL(name, LETTER_DIR)), err => { if (err && !res.headersSent) res.status(404).json({ error: 'That sample was not found.' }); });
+});
 apiRouter.post('/legal-partners/firms', legal(req => LegalPartnerService.saveFirm(null, req.body || {}, req.user)));
 apiRouter.put('/legal-partners/firms/:id', legal(req => LegalPartnerService.saveFirm(req.params.id, req.body || {}, req.user)));
 apiRouter.post('/legal-partners/firms/:id/access', legal(req => LegalPartnerService.firmAccess(req.params.id, req.body?.op, req.user)));

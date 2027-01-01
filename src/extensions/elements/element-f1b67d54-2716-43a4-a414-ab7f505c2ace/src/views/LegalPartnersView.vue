@@ -27,9 +27,10 @@
           </div>
           <div class="lp-actions">
             <button class="lp-btn" @click="load"><HhIcon name="refresh" :size="16" /> Refresh</button>
+            <button v-if="page === 'letters'" class="lp-primary" @click="openLetter('Correspondence.pdf')"><HhIcon name="arrowUpRight" :size="16" /> All four letters</button>
             <button v-if="page === 'overview' || page === 'performance'" class="lp-btn" @click="report"><HhIcon name="barChart" :size="16" /> Monthly report</button>
-            <button v-if="!isFirm" class="lp-primary" :disabled="!firms.length" :title="firms.length ? '' : 'Add a partner firm first'" @click="openInquiry"><HhIcon name="phone" :size="16" /> New inquiry</button>
-            <button v-else class="lp-primary" @click="go('leads')"><HhIcon name="file" :size="16" /> Open inbox</button>
+            <button v-if="!isFirm && page !== 'letters'" class="lp-primary" :disabled="!firms.length" :title="firms.length ? '' : 'Add a partner firm first'" @click="openInquiry"><HhIcon name="phone" :size="16" /> New inquiry</button>
+            <button v-else-if="isFirm" class="lp-primary" @click="go('leads')"><HhIcon name="file" :size="16" /> Open inbox</button>
           </div>
         </div>
 
@@ -41,40 +42,40 @@
           <template v-if="!isFirm">
             <div v-if="page === 'overview'">
               <div class="lp-stats">
-                <div class="lp-stat"><span>Branded mailers <HhIcon name="mail" :size="16" /></span><b>{{ data.reach.mail }}</b><small>{{ data.reach.addresses }} addresses · {{ data.reach.delivered }} delivered</small></div>
-                <div class="lp-stat"><span>Calls to HushHawk <HhIcon name="phone" :size="16" /></span><b>{{ data.reach.calls }}</b><small>Dedicated campaign lines</small></div>
-                <div class="lp-stat"><span>Asked for a firm <HhIcon name="scale" :size="16" /></span><b>{{ data.reach.asked }}</b><small>{{ data.reach.sent }} sent to the requested firm</small></div>
-                <div class="lp-stat good"><span>All referrals sent <HhIcon name="file" :size="16" /></span><b>{{ sentCount }}</b><small>{{ ackCount }} acknowledged · {{ closedCount }} closed</small></div>
+                <button class="lp-stat" @click="mailTab = 'mail'; go('mail')"><span>Branded mailers <HhIcon name="mail" :size="16" /></span><b>{{ data.reach.mail }}</b><small>{{ data.reach.addresses }} addresses · {{ data.reach.delivered }} delivered</small></button>
+                <button class="lp-stat" @click="mailTab = 'calls'; go('mail')"><span>Calls to HushHawk <HhIcon name="phone" :size="16" /></span><b>{{ data.reach.calls }}</b><small>Dedicated campaign lines</small></button>
+                <button class="lp-stat" @click="mailTab = 'calls'; go('mail')"><span>Asked for a firm <HhIcon name="scale" :size="16" /></span><b>{{ data.reach.asked }}</b><small>{{ data.reach.sent }} referred after asking</small></button>
+                <button class="lp-stat good" @click="deskFilter = 'sent'; go('desk')"><span>Referrals · all sources <HhIcon name="file" :size="16" /></span><b>{{ sentCount }}</b><small>{{ ackCount }} acknowledged · {{ closedCount }} closed</small></button>
               </div>
-              <div class="lp-grid2">
+              <div class="lp-grid2 lp-home">
+                <section class="lp-card flush">
+                  <h2 class="pad"><HhIcon name="calendarCheck" :size="17" /> What to work first <button class="lp-link" @click="openQueue">View all ({{ work.length }}) ›</button></h2>
+                  <p v-if="!work.length" class="lp-muted sm pad">All caught up. No pending actions.</p>
+                  <button v-for="w in work.slice(0, 4)" :key="w.id" class="lp-work" @click="openWork(w)"><i class="dot" :class="w.tone"></i><span><b>{{ w.name }}</b><small>{{ w.owner }}</small></span><span>{{ w.action }}</span><em :class="w.tone">{{ w.tag }}</em><span class="arr">›</span></button>
+                </section>
                 <section class="lp-card">
                   <h2><HhIcon name="trendingUp" :size="17" /> All inquiries and referrals <span class="lp-legend"><i class="a"></i>Inquiries <i class="b"></i>Delivered</span></h2>
                   <svg class="lp-chart" viewBox="0 0 600 190" role="img" :aria-label="'Inquiries and delivered referrals by month'" v-html="chart(data.series)"></svg>
                 </section>
-                <section class="lp-card">
-                  <h2><HhIcon name="bell" :size="17" /> Needs attention</h2>
-                  <button class="lp-att" @click="deskFilter = 'screen'; go('desk')"><span class="ic gold"><HhIcon name="file" :size="16" /></span><span><b>Review intake</b><small>{{ count(l => l.state === -1 && l.legalOk && !l.hold) }} ready to send · {{ count(l => l.state === -1 && l.hold && l.legalOk) }} need screening · {{ count(pending) }} need a permission check</small></span><em class="gold">{{ count(l => l.state === -1 && (l.legalOk || pending(l))) }}</em></button>
-                  <button class="lp-att" @click="deskFilter = 'sent'; go('desk')"><span class="ic blue"><HhIcon name="clock" :size="16" /></span><span><b>Awaiting acknowledgment</b><small>Delivered to a firm inbox</small></span><em>{{ count(l => l.state === 0) }}</em></button>
-                  <button class="lp-att" @click="go('followups')"><span class="ic red"><HhIcon name="bell" :size="16" /></span><span><b>Overdue follow-ups</b><small>Assigned firm needs to respond</small></span><em class="red">{{ count(l => l.due !== null && l.due < 0) }}</em></button>
-                </section>
               </div>
-              <div class="lp-grid2">
+              <div class="lp-grid2 lp-home">
                 <section class="lp-card flush">
-                  <h2 class="pad"><HhIcon name="landmark" :size="17" /> Partner firms <button class="lp-link" @click="go('routing')">All routes ›</button></h2>
+                  <h2 class="pad"><HhIcon name="landmark" :size="17" /> Partner firms <button class="lp-link" :disabled="!firms.length" @click="openCompare">Compare firms ›</button></h2>
                   <div v-if="!firms.length" class="lp-empty sm"><b>No partner firms yet.</b><p>Add each law firm once it agrees to work with Elite Homes. Its leads, logins and campaign line live under that firm.</p><button class="lp-primary" @click="go('firms'); editFirm(null)"><HhIcon name="plus" :size="15" /> Add a firm</button></div>
                   <table v-else class="lp-table">
-                    <thead><tr><th>Firm</th><th>Sent</th><th>Confirmed</th><th>Closed</th><th>Routing</th></tr></thead>
-                    <tbody><tr v-for="f in firms" :key="f.id"><td><span class="lp-mono sm">{{ f.initials }}</span><b>{{ f.name }}</b><small>{{ f.campaignLine || f.phone || 'No campaign line yet' }}</small></td><td>{{ f.sent }}</td><td>{{ f.confirmed }}</td><td>{{ f.closed }}</td><td><em class="lp-chip" :class="{ off: f.status !== 'Active' || !f.available }">{{ f.status !== 'Active' ? 'Paused' : f.available ? 'HushHawk' : 'Not taking' }}</em></td></tr></tbody>
+                    <thead><tr><th>Firm</th><th>Mailers</th><th>Calls</th><th>Asked</th><th>Sent¹</th><th>Closed²</th></tr></thead>
+                    <tbody><tr v-for="f in firms" :key="f.id"><td><span class="lp-mono sm">{{ f.initials }}</span><b>{{ f.name }}</b><small>{{ f.campaignLine || f.phone || 'No campaign line yet' }}<template v-if="f.status !== 'Active'"> · Paused</template><template v-else-if="!f.available"> · Not taking referrals</template></small></td><td>{{ f.reach.mail }}</td><td>{{ f.reach.calls }}</td><td>{{ f.reach.asked }}</td><td>{{ f.reach.sent }}</td><td>{{ f.closed }}</td></tr></tbody>
                   </table>
-                  <div class="lp-foot"><span>Firm charge <b>$0</b> · Pilot model</span><button class="lp-link" @click="go('firms')">Manage firms ›</button></div>
+                  <div class="lp-foot"><span>¹ From requests　² All legal matters</span><button class="lp-link" @click="go('firms')">Manage firms ›</button></div>
                 </section>
                 <section class="lp-card">
-                  <h2><HhIcon name="sliders" :size="17" /> Inbound sources <button class="lp-link" @click="go('routing')">Routing ›</button></h2>
-                  <div v-for="(s, i) in data.sources" :key="s.source" class="lp-bar"><span>{{ s.source }}</span><i><u :style="{ width: barPct(s.count) + '%', background: COLORS[i % COLORS.length] }"></u></i><b>{{ s.count }}</b></div>
-                  <p class="lp-muted sm">First recorded source per inquiry</p>
+                  <h2><HhIcon name="file" :size="17" /> Referral desk</h2>
+                  <button class="lp-att" @click="deskFilter = 'screen'; go('desk')"><span class="ic gold"><HhIcon name="file" :size="16" /></span><span><b>Review intake</b><small>{{ count(l => l.state === -1 && l.legalOk && !l.hold) }} authorized · {{ count(l => l.state === -1 && l.hold && l.legalOk) }} need screening<template v-if="count(pending)"> · {{ count(pending) }} need a permission check</template></small></span><em class="gold">{{ count(l => l.state === -1 && (l.legalOk || pending(l))) }}</em></button>
+                  <button class="lp-att" @click="deskFilter = 'sent'; go('desk')"><span class="ic blue"><HhIcon name="clock" :size="16" /></span><span><b>Awaiting acknowledgment</b><small>Delivered to a firm inbox</small></span><em>{{ count(l => l.state === 0) }}</em></button>
+                  <button class="lp-att" @click="go('followups')"><span class="ic red"><HhIcon name="bell" :size="16" /></span><span><b>Overdue follow-ups</b><small>Assigned team needs to respond</small></span><em class="red">{{ count(l => l.due !== null && l.due < 0) }}</em></button>
                 </section>
               </div>
-              <p class="lp-note">{{ monthLabel }} · Real records. Calls include repeats. Requests count distinct callers per firm. Sources show first contact. Elite purchases and completed legal matters are counted separately.</p>
+              <p class="lp-note">{{ monthLabel }} · Real records. Calls include repeats. Requests count distinct callers per firm. Elite purchases and completed legal matters are counted separately.</p>
             </div>
 
             <div v-else-if="page === 'desk'" class="lp-split">
@@ -134,6 +135,7 @@
                     <button class="lp-btn" :disabled="!form.elite || busy" @click="act('elite', { value: form.elite })">Post</button>
                   </div>
                   <div class="lp-row-btns">
+                    <button v-if="sel.legalOk || sel.state !== -1" class="lp-btn" @click="openReceipt(sel)"><HhIcon name="file" :size="15" /> Receipt</button>
                     <button v-if="sel.shareClosing" class="lp-btn" :disabled="busy" @click="ask('Stop closing updates for ' + sel.name + '? The firm keeps the referral but loses all closing history.', () => act('unshare'))"><HhIcon name="eye" :size="15" /> Stop closing updates</button>
                     <button v-if="sel.state !== -2" class="lp-btn danger" :disabled="busy" @click="ask('Withdraw ' + sel.ref + '? The firm loses the whole referral on its next refresh. Copies it already saved cannot be recalled.', () => act('withdraw'))"><HhIcon name="lock" :size="15" /> Withdraw referral</button>
                   </div>
@@ -232,6 +234,25 @@
               <section class="lp-card"><h2><HhIcon name="trendingUp" :size="17" /> By month <span class="lp-legend"><i class="a"></i>Inquiries <i class="b"></i>Delivered</span></h2><svg class="lp-chart" viewBox="0 0 600 190" role="img" aria-label="Inquiries and delivered referrals by month" v-html="chart(data.series)"></svg></section>
               <p class="lp-note">Completed legal matters and Elite home purchases are different outcomes and are never added together.</p></div>
 
+            <div v-else-if="page === 'letters'" class="lp-studio">
+              <div class="lp-stack">
+                <section class="lp-card flush">
+                  <h2 class="pad"><HhIcon name="file" :size="17" /> Sample letters</h2>
+                  <button v-for="(L, i) in LETTERS" :key="i" class="lp-pick" :class="{ on: letter === i }" :aria-pressed="letter === i" @click="pickLetter(i)"><img :src="blobs['Proof' + i + '.png'] || ''" alt="" /><span><b>{{ L.subject }}</b><small>{{ L.sender }}</small></span><span class="arr">›</span></button>
+                </section>
+                <section class="lp-card">
+                  <h2><HhIcon name="checkCircle" :size="17" /> Before sending</h2>
+                  <b>{{ LETTERS[letter].sign }}</b>
+                  <p class="lp-studio-use">{{ LETTERS[letter].note }}</p>
+                  <p class="lp-muted sm">Samples only. Confirm the sender, the homeowner's permission and approved wording before use. No mailing is triggered here.</p>
+                </section>
+              </div>
+              <section class="lp-card">
+                <h2><HhIcon name="mail" :size="17" /> Letter preview <span class="lp-row-btns"><button class="lp-btn" @click="openLetter('Letter' + letter + '.pdf')"><HhIcon name="arrowUpRight" :size="15" /> Open PDF</button><button class="lp-btn" @click="downloadLetter(letter)"><HhIcon name="download" :size="15" /> Download</button></span></h2>
+                <button class="lp-paper" :aria-label="'Open ' + LETTERS[letter].subject + ' as a PDF'" @click="openLetter('Letter' + letter + '.pdf')"><img v-if="blobs['Proof' + letter + '.png']" :src="blobs['Proof' + letter + '.png']" :alt="LETTERS[letter].subject + ' from ' + LETTERS[letter].sender" /><span v-else class="lp-muted">{{ letterErr || 'Loading the preview…' }}</span></button>
+              </section>
+            </div>
+
             <div v-else-if="page === 'log'"><section class="lp-card flush"><div v-if="!data.activity.length" class="lp-empty sm"><b>No activity yet.</b></div>
               <table v-else class="lp-table"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Firm</th></tr></thead><tbody><tr v-for="(a, i) in data.activity" :key="i"><td>{{ when(a.at) }}</td><td>{{ a.actor }}</td><td>{{ a.action }}</td><td>{{ a.firm || '—' }}</td></tr></tbody></table></section></div>
 
@@ -251,22 +272,24 @@
                 <div class="lp-stat"><span>Retained clients <HhIcon name="scale" :size="16" /></span><b>{{ count(l => l.state === 3 || l.state === 4) }}</b><small>{{ pct(count(l => l.state === 3 || l.state === 4), data.leads.length) }} of referrals</small></div>
                 <div class="lp-stat good"><span>Closed matters <HhIcon name="shield" :size="16" /></span><b>{{ count(l => l.state === 4) }}</b><small>Legal matters completed</small></div>
               </div>
-              <div class="lp-grid2">
+              <div class="lp-grid2 lp-home">
+                <section class="lp-card flush">
+                  <h2 class="pad"><HhIcon name="calendarCheck" :size="17" /> What to work first <button class="lp-link" @click="openQueue">View all ({{ work.length }}) ›</button></h2>
+                  <p v-if="!work.length" class="lp-muted sm pad">All caught up. No pending actions.</p>
+                  <button v-for="w in work.slice(0, 4)" :key="w.id" class="lp-work" @click="openWork(w)"><i class="dot" :class="w.tone"></i><span><b>{{ w.name }}</b><small>{{ w.owner }}</small></span><span>{{ w.action }}</span><em :class="w.tone">{{ w.tag }}</em><span class="arr">›</span></button>
+                </section>
                 <section class="lp-card"><h2><HhIcon name="trendingUp" :size="17" /> Referral performance <span class="lp-legend"><i class="a"></i>Referrals <i class="b"></i>Retained</span></h2><svg class="lp-chart" viewBox="0 0 600 190" role="img" aria-label="Referrals and retained clients by month" v-html="chart(data.series)"></svg></section>
-                <section class="lp-card"><h2><HhIcon name="bell" :size="17" /> Needs attention</h2>
+              </div>
+              <div class="lp-grid2 lp-home">
+                <section class="lp-card flush"><h2 class="pad"><HhIcon name="scale" :size="17" /> Closing status <button class="lp-link" @click="go('closings')">View all ›</button></h2>
+                  <p v-if="!closings.length" class="lp-muted sm pad">No closing updates shared with your firm.</p>
+                  <button v-for="l in closings.slice(0, 4)" :key="l.id" class="lp-row" @click="selId = l.id; go('closings')"><span><b>{{ l.name }}</b><small>{{ l.ref }}</small></span><em class="gold">{{ lastClosing(l) || 'No status yet' }}</em></button></section>
+                <section class="lp-card"><h2><HhIcon name="file" :size="17" /> My inbox</h2>
                   <button class="lp-att" @click="leadFilter = 'overdue'; go('leads')"><span class="ic red"><HhIcon name="bell" :size="16" /></span><span><b>Overdue callbacks</b><small>Review missed deadlines</small></span><em class="red">{{ count(l => l.due !== null && l.due < 0) }}</em></button>
                   <button class="lp-att" @click="leadFilter = 'today'; go('leads')"><span class="ic gold"><HhIcon name="calendarCheck" :size="16" /></span><span><b>Today's tasks</b><small>Assigned to your practice</small></span><em class="gold">{{ count(l => l.due === 0) }}</em></button>
                   <button class="lp-att" @click="leadFilter = 'new'; go('leads')"><span class="ic blue"><HhIcon name="file" :size="16" /></span><span><b>New referrals</b><small>Accept, flag or decline</small></span><em>{{ count(l => l.state === 0) }}</em></button></section>
               </div>
-              <div class="lp-grid2">
-                <section class="lp-card flush"><h2 class="pad"><HhIcon name="calendarCheck" :size="17" /> Priority follow-ups <button class="lp-link" @click="go('followups')">View all ›</button></h2>
-                  <p v-if="!followups.length" class="lp-muted sm pad">No open follow-ups.</p>
-                  <button v-for="l in followups.slice(0, 4)" :key="l.id" class="lp-row" @click="selId = l.id; go('leads')"><span><b>{{ l.name }}</b><small>{{ l.task }} · {{ l.owner }}</small></span><em :class="dueClass(l.due)">{{ dueText(l.due) }}</em></button></section>
-                <section class="lp-card flush"><h2 class="pad"><HhIcon name="scale" :size="17" /> Closing status <button class="lp-link" @click="go('closings')">View all ›</button></h2>
-                  <p v-if="!closings.length" class="lp-muted sm pad">No closing updates shared with your firm.</p>
-                  <button v-for="l in closings.slice(0, 4)" :key="l.id" class="lp-row" @click="selId = l.id; go('closings')"><span><b>{{ l.name }}</b><small>{{ l.ref }}</small></span><em class="gold">{{ lastClosing(l) || 'No status yet' }}</em></button></section>
-              </div>
-              <div class="lp-strip"><b class="gold">Outreach to date</b><span><b>{{ data.reach.mail }}</b> mailers</span><span><b>{{ data.reach.delivered }}</b> delivered</span><span><b>{{ data.reach.calls }}</b> calls</span><span><b>{{ data.reach.asked }}</b> asked for firm</span><span><b>{{ data.reach.sent }}</b> referred from requests</span></div>
+              <div class="lp-strip"><b class="gold">{{ monthName }} outreach</b><span><b>{{ data.reach.mail }}</b> mailers</span><span><b>{{ data.reach.delivered }}</b> delivered</span><span><b>{{ data.reach.calls }}</b> calls</span><span><b>{{ data.reach.asked }}</b> asked for firm</span><span><b>{{ data.reach.sent }}</b> referred from requests</span></div>
               <p class="lp-note">{{ monthLabel }} · Private case notes stay in your firm's own system.</p>
             </div>
 
@@ -296,7 +319,7 @@
                       <input v-model="form.owner" class="lp-in" placeholder="Assigned to (e.g. Intake desk)" maxlength="60" />
                       <button class="lp-btn" :disabled="busy || !form.owner" @click="act('task', { task: form.task, due: form.due, owner: form.owner })">Save</button></div>
                   </template>
-                  <button v-if="sel.due !== null" class="lp-btn" :disabled="busy" @click="act('done')"><HhIcon name="check" :size="15" /> Mark follow-up complete</button>
+                  <button v-if="sel.due !== null" class="lp-btn" :disabled="busy" @click="openResult(sel)"><HhIcon name="check" :size="15" /> Log result</button>
                   <div v-if="sel.closingEnabled && sel.state >= 1 && sel.state <= 3" class="lp-inline">
                     <select v-model="form.clear" class="lp-in" aria-label="Closing readiness"><option value="">Update closing readiness…</option><option v-for="c in data.options.closing" :key="c" :value="c">{{ c }}</option></select>
                     <button class="lp-btn" :disabled="!form.clear || busy" @click="act('clearance', { value: form.clear })">Update</button></div>
@@ -367,12 +390,40 @@
             <div class="lp-secret"><code style="user-select: all">{{ dlg.password }}</code><button class="lp-btn sm" @click="copy(dlg.password)"><HhIcon name="copy" :size="14" /> Copy</button></div>
             <p class="lp-muted sm">They sign in at {{ origin }}/login with their email. They will see only their firm's portal.</p>
           </template>
+          <template v-else-if="dlg.t === 'queue'">
+            <p class="lp-muted sm">Overdue tasks first, then referrals waiting at least 24 hours. Times include weekends.</p>
+            <button v-for="w in work" :key="w.id" class="lp-work" @click="openWork(w)"><i class="dot" :class="w.tone"></i><span><b>{{ w.name }}</b><small>{{ w.owner }}</small></span><span>{{ w.action }}</span><em :class="w.tone">{{ w.tag }}</em><span class="arr">›</span></button>
+          </template>
+          <template v-else-if="dlg.t === 'result'">
+            <h3>{{ dlg.lead.name }} · {{ dlg.lead.ref }}</h3>
+            <p>{{ dlg.lead.task }} · {{ dlg.lead.owner }} · {{ dueText(dlg.lead.due) }}</p>
+            <button class="lp-primary" :disabled="busy" @click="resultDone('done')"><HhIcon name="check" :size="15" /> Mark task complete</button>
+            <h3>No answer · schedule another call</h3>
+            <div class="lp-row-btns"><button v-for="n in [1, 2, 3]" :key="n" class="lp-btn" :disabled="busy" @click="resultDone('retry', { days: n })">{{ n === 1 ? 'Tomorrow' : 'In ' + n + ' days' }}</button></div>
+            <p class="lp-muted sm">The current owner keeps the task. Only the outcome and the new time are added to the history.</p>
+          </template>
+          <template v-else-if="dlg.t === 'receipt'">
+            <div class="lp-between"><b>{{ dlg.lead.firm || 'No firm' }}</b><em class="lp-chip" :class="stateClass(dlg.lead)">{{ stateName(dlg.lead) }}</em></div>
+            <p class="lp-muted sm">{{ dlg.lead.source }} · {{ dlg.lead.ref }}</p>
+            <div class="lp-kv one"><span>Callback permission</span><b>{{ dlg.r.consent ? when(dlg.r.consent.at) + ' ET' : 'No authorization recorded' }}</b>
+              <span>Firm inbox</span><b>{{ dlg.r.sent ? when(dlg.r.sent.at) + ' ET' : 'No delivery recorded' }}</b>
+              <span>First recorded response</span><b>{{ dlg.r.ack ? dlg.r.ack.title + ' · ' + when(dlg.r.ack.at) + ' ET' : dlg.r.sent ? 'Awaiting firm response' : 'Pending delivery' }}</b>
+              <template v-if="dlg.r.calls.length"><span>Calls on the firm's line</span><b>{{ dlg.r.calls.length }} · first {{ when(dlg.r.calls[dlg.r.calls.length - 1].at) }} ET{{ dlg.r.calls.length > 1 ? ' · later calls kept separate' : '' }}</b></template>
+              <template v-if="dlg.lead.state === -2"><span>Access withdrawn</span><b>The firm no longer sees this referral. Earlier call credit stays in the totals.</b></template></div>
+            <p class="lp-muted sm">A firm response is the firm's own action in HushHawk. It does not prove the firm reached the homeowner.</p>
+          </template>
+          <template v-else-if="dlg.t === 'compare'">
+            <div class="lp-scroll"><table class="lp-table"><thead><tr><th>Measure</th><th v-for="f in firms" :key="f.id">{{ f.name }}</th></tr></thead>
+              <tbody><tr v-for="(m, i) in COMPARE" :key="m"><td>{{ m }}</td><td v-for="(f, j) in firms" :key="f.id">{{ dlg.rows[j][i] }}</td></tr></tbody></table></div>
+            <p class="lp-muted sm">Response time runs from delivery to the firm's first action and includes weekends. Call credit stays after a referral is withdrawn. Small numbers are not a fair ranking.</p>
+          </template>
           <p v-else>{{ dlg.text }}</p>
           <p v-if="dlgErr" class="lp-err">{{ dlgErr }}</p>
         </div>
         <footer>
           <template v-if="dlg.t === 'inquiry'"><button class="lp-btn" @click="dlg = null">Cancel</button><button class="lp-primary" :disabled="busy" @click="saveInquiry">Save inquiry</button></template>
           <button v-else-if="dlg.t === 'password'" class="lp-primary" @click="dlg = null">Done</button>
+          <button v-else-if="['queue', 'result', 'receipt', 'compare'].includes(dlg.t)" class="lp-btn" @click="dlg = null">Close</button>
           <template v-else><button class="lp-btn" @click="dlg = null">Cancel</button><button class="lp-primary" :disabled="busy" @click="runConfirm">Confirm</button></template>
         </footer>
       </div>
@@ -386,7 +437,7 @@ const bad = async r => { const j = await r.json().catch(() => ({})); if (!r.ok) 
 const send = (method, url, body) => fetch('/api/v1' + url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then(bad);
 const ADMIN_NAV = [
   { label: 'Partner network', items: [{ k: 'overview', t: 'Network overview', i: 'grid' }, { k: 'desk', t: 'Referral desk', i: 'file' }, { k: 'followups', t: 'Follow-ups', i: 'calendarCheck' }, { k: 'links', t: 'Property links', i: 'home' }] },
-  { label: 'Operations', items: [{ k: 'firms', t: 'Manage firms', i: 'landmark' }, { k: 'mail', t: 'Mail & calls', i: 'mail' }, { k: 'routing', t: 'Intake & routing', i: 'sliders' }, { k: 'performance', t: 'Performance', i: 'trendingUp' }] },
+  { label: 'Operations', items: [{ k: 'firms', t: 'Manage firms', i: 'landmark' }, { k: 'mail', t: 'Mail & calls', i: 'mail' }, { k: 'routing', t: 'Intake & routing', i: 'sliders' }, { k: 'performance', t: 'Performance', i: 'trendingUp' }, { k: 'letters', t: 'Letter Studio', i: 'file' }] },
   { label: 'Account', items: [{ k: 'log', t: 'Access log', i: 'clock' }, { k: 'privacy', t: 'Privacy controls', i: 'shield' }] }
 ];
 const FIRM_NAV = [
@@ -394,6 +445,15 @@ const FIRM_NAV = [
   { label: 'Business development', items: [{ k: 'outreach', t: 'Outreach totals', i: 'mail' }, { k: 'routes', t: 'My contact routes', i: 'sliders' }, { k: 'performance', t: 'Performance', i: 'trendingUp' }] },
   { label: 'Account', items: [{ k: 'log', t: 'Firm activity', i: 'clock' }, { k: 'privacy', t: 'Privacy controls', i: 'shield' }] }
 ];
+// Letter Studio samples (Alex's V9 kit), for homeowners who already asked. Files come from the server for staff only.
+const LETTERS = [
+  { sender: 'Elite Homes USA Group LLC', subject: 'Purchase inquiry', note: 'Use after a homeowner asks for the next steps in writing.', sign: 'Homeowner Relations' },
+  { sender: 'Bennett & Sterling', subject: 'Contract review', note: 'Use after the homeowner requests a call about a proposed agreement.', sign: 'Michael Bennett, Esq.' },
+  { sender: 'Harbor Point Law', subject: 'Inherited home', note: 'Use after the family requests a conversation about an estate.', sign: 'Amelia Reed, Esq.' },
+  { sender: 'Elite Homes USA Group LLC', subject: 'Contact guide', note: 'Use when the homeowner asks who handles purchase questions and legal inquiries.', sign: 'Homeowner Relations' }
+];
+const COMPARE = ['Branded mailers', 'Delivery scans', 'Inbound calls', 'Requested firm', 'Referred after request', 'Referrals from all sources', 'Awaiting response', 'Avg. first response', 'Retained incl. closed', 'Closed matters'];
+const HOURS = iso => (Date.now() - Date.parse(iso)) / 36e5;
 const STATE = { '-2': 'Withdrawn', '-1': 'At HushHawk', 0: 'New referral', 1: 'Accepted', 2: 'Consultation', 3: 'Retained', 4: 'Closed', 5: 'Prior relationship', 6: 'Declined' };
 const blankInquiry = () => ({ name: '', phone: '', email: '', source: 'Mailer call', topic: '', callbackPref: '', legalOk: true, firmId: '', eliteOk: false, shareClosing: false, note: '', firmNote: '', confirmed: false });
 
@@ -406,6 +466,7 @@ export default {
       form: { note: '', elite: '', task: 'Call homeowner', due: 1, owner: 'Intake desk', clear: '', firmNote: '', cName: '', cTopic: '', cPref: '', cLegal: true, cElite: false, cShare: false, cOk: false },
       firmForm: { id: null, name: '', contactName: '', phone: '', email: '', campaignLine: '', intakeEmail: '' },
       loginForm: {}, mailForm: { firmId: '', address: '', creative: 'Letter', sentOn: '' }, callForm: { firmId: '', caller: '', asked: true },
+      letter: 0, blobs: {}, letterErr: '', LETTERS, COMPARE,
       inq: blankInquiry(), NEXT: [[1, 5, 6], [2, 5, 6], [3, 6], [4], [], [], []],
       STAGE_BTN: ['', 'Acknowledge', 'Consultation scheduled', 'Client retained', 'Matter closed', 'Flag prior relationship', 'Decline'],
       COLORS: ['#4fb3ff', '#f1c75b', '#f27c8c', '#4fd3a8', '#a98bff', '#9fb3c8'], origin: typeof window !== 'undefined' ? window.location.origin : ''
@@ -435,6 +496,29 @@ export default {
     fReach() { if (!this.firmFilter) return this.data.reach; return (this.firms.find(f => f.id === this.firmFilter) || {}).reach || this.data.reach; },
     mailRows() { return (this.data.mail || []).filter(p => (!this.firmFilter || p.firmId === this.firmFilter) && (!this.needle || p.address.toLowerCase().includes(this.needle))); },
     callRows() { return (this.data.calls || []).filter(c => !this.firmFilter || c.firmId === this.firmFilter); },
+    monthName() { return new Date().toLocaleDateString('en-US', { month: 'long', timeZone: 'America/New_York' }); },
+    // What to work first (V8 kit): one row per referral, its most urgent action. Overdue first, then referrals waiting 24 hours or more.
+    work() {
+      const rows = [];
+      for (const l of this.leads) {
+        const sent = l.events.find(e => e.title === 'Delivered to firm inbox');
+        const hours = sent ? Math.max(0, Math.floor(HOURS(sent.at))) : 0;
+        const add = (rank, action, tag, tone) => rows.push({ id: l.id, name: l.name, owner: this.isFirm ? (l.owner || 'Unassigned') : (l.firm || 'Elite only'), rank, action, tag, tone, hours });
+        if (!this.isFirm && this.pending(l)) { add(2, 'Check permission', 'Captured', 'gold'); continue; }
+        // A firm only ever receives referrals it was authorized for, so its records carry no permission flags.
+        if ((!this.isFirm && !l.legalOk) || l.state >= 4 || l.state === -2) continue;
+        if (l.state === -1) {
+          if (this.isFirm) continue;
+          const f = this.firms.find(x => x.id === l.firmId), held = !f || f.status !== 'Active' || !f.available;
+          add(held ? 7 : l.hold ? 2 : 3, held ? 'Check firm availability' : l.hold ? 'Review callback request' : 'Review and send', held ? 'On hold' : l.hold ? 'Intake' : 'Ready', held ? 'blue' : 'gold');
+        } else if (l.state === 0) add(hours >= 24 ? 1 : 4, this.isFirm ? 'Review new referral' : 'Check firm receipt', hours > 0 ? hours + 'h waiting' : 'New', hours >= 24 ? 'red' : 'blue');
+        else if (l.due !== null && l.due <= 0) add(l.due < 0 ? 0 : 2, this.isFirm ? l.task : 'Check follow-up', this.dueText(l.due), l.due < 0 ? 'red' : 'gold');
+        else if (!this.isFirm && l.linked && this.lastClosing(l) === 'Waiting on Elite') add(2, 'Resolve closing issue', 'Elite', 'gold');
+        else if (l.due !== null) add(6, l.task, this.dueText(l.due), 'blue');
+        else if (this.isFirm && l.state === 1) add(5, 'Set a follow-up', 'Unscheduled', 'gold');
+      }
+      return rows.sort((a, b) => a.rank - b.rank || b.hours - a.hours);
+    },
     monthLabel() { return new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'America/New_York' }); }
   },
   watch: { selId() { this.form.note = ''; this.form.elite = ''; this.form.clear = ''; this.form.firmNote = (this.sel && this.sel.firmNote) || ''; Object.assign(this.form, { cName: '', cTopic: '', cPref: '', cLegal: true, cElite: false, cShare: false, cOk: false }); this.props = []; this.propQ = ''; } },
@@ -442,6 +526,7 @@ export default {
     try { const u = JSON.parse(localStorage.getItem('hushhawk_session') || 'null') || {}; this.isFirm = Boolean(u.legalFirmId); } catch (e) { /* not signed in */ }
     const view = new URLSearchParams(window.location.search).get('page');
     if (view && this.nav.flatMap(g => g.items).some(i => i.k === view)) this.page = view;
+    if (this.page === 'letters') this.loadLetters();
     this.dark = document.documentElement.classList.contains('ww-app-theme-dark');
     this.mo = new MutationObserver(() => { this.dark = document.documentElement.classList.contains('ww-app-theme-dark'); });
     this.mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
@@ -450,7 +535,7 @@ export default {
     // The firm view refreshes itself so a withdrawn referral leaves the screen.
     this.timer = setInterval(() => { if (!document.hidden && !this.dlg && !this.busy) this.load(true); }, 60000);
   },
-  beforeUnmount() { this.mo?.disconnect(); clearInterval(this.timer); document.documentElement.classList.remove('lp-portal-on'); },
+  beforeUnmount() { Object.values(this.blobs).forEach(u => URL.revokeObjectURL(u)); this.mo?.disconnect(); clearInterval(this.timer); document.documentElement.classList.remove('lp-portal-on'); },
   methods: {
     async load(quiet) {
       try { this.data = await send('GET', this.isFirm ? '/legal-partners/portal' : '/legal-partners/admin'); this.err = ''; }
@@ -460,7 +545,7 @@ export default {
         if (!quiet) this.err = e.message;
       }
     },
-    go(k) { this.page = k; this.q = ''; const u = new URL(window.location.href); u.searchParams.set('page', k); window.history.replaceState(window.history.state, '', u); },
+    go(k) { if (k === 'letters') this.loadLetters(); this.page = k; this.q = ''; const u = new URL(window.location.href); u.searchParams.set('page', k); window.history.replaceState(window.history.state, '', u); },
     count(fn) { return this.leads.filter(fn).length; },
     pct(a, b) { return b ? Math.round(a * 100 / b) + '%' : '0%'; },
     barPct(n) { const max = Math.max(1, ...this.data.sources.map(s => s.count)); return Math.round(n * 100 / max); },
@@ -540,12 +625,77 @@ export default {
       }
     },
     report() { window.print(); },
+    openQueue() { this.dlg = { t: 'queue', title: 'My work queue' }; },
+    openWork(w) { this.dlg = null; this.selId = w.id; if (this.isFirm) { this.leadFilter = 'all'; this.go('leads'); } else { this.deskFilter = 'all'; this.go('desk'); } },
+    openResult(l) { this.dlgErr = ''; this.dlg = { t: 'result', title: 'Follow-up result', lead: l }; },
+    async resultDone(op, extra = {}) { const out = await this.act(op, extra); if (out) this.dlg = null; },
+    openReceipt(l) {
+      const ev = l.events;
+      const r = { consent: ev.find(e => /callback authorized/i.test(e.title)), sent: ev.find(e => e.title === 'Delivered to firm inbox'),
+        ack: ev.find(e => e.actor === 'Firm'), calls: (this.data.calls || []).filter(c => c.leadRef && c.leadRef === l.ref) };
+      this.dlg = { t: 'receipt', title: 'Referral receipt · ' + l.name, lead: l, r };
+    },
+    openCompare() {
+      const rows = this.firms.map(f => {
+        const mine = this.leads.filter(l => l.firmId === f.id), resp = [];
+        for (const l of mine.filter(x => x.state >= 0)) {
+          const a = l.events.find(e => e.title === 'Delivered to firm inbox'), b = l.events.find(e => e.actor === 'Firm');
+          if (a && b) resp.push(Math.max(0, Date.parse(b.at) - Date.parse(a.at)) / 36e5);
+        }
+        return [f.reach.mail, f.reach.delivered, f.reach.calls, f.reach.asked, f.reach.sent, f.sent, mine.filter(l => l.state === 0).length,
+          resp.length ? Math.round(resp.reduce((x, y) => x + y, 0) / resp.length * 10) / 10 + ' h' : '—', f.retained, f.closed];
+      });
+      this.dlg = { t: 'compare', title: this.monthName + ' comparison', rows };
+    },
+    // Letter Studio: the server sends each sample only to a signed-in staff member, so the files are fetched with the session.
+    async letterBlob(name) {
+      if (this.blobs[name]) return this.blobs[name];
+      const r = await fetch('/api/v1/legal-partners/letters/' + name);
+      if (!r.ok) throw new Error(r.status === 403 ? 'Letter Studio is for HushHawk staff.' : 'The sample could not be loaded.');
+      const url = URL.createObjectURL(await r.blob());
+      this.blobs = { ...this.blobs, [name]: url };
+      return url;
+    },
+    async loadLetters() { this.letterErr = ''; try { await Promise.all([0, 1, 2, 3].map(i => this.letterBlob('Proof' + i + '.png'))); } catch (e) { this.letterErr = e.message; } },
+    pickLetter(i) { this.letter = i; },
+    async openLetter(name) {
+      const w = window.open('', '_blank');
+      try { const url = await this.letterBlob(name); if (w) w.location.href = url; else window.location.href = url; }
+      catch (e) { if (w) w.close(); this.flash(e.message); }
+    },
+    async downloadLetter(i) {
+      try { const url = await this.letterBlob('Letter' + i + '.pdf'); const a = document.createElement('a'); a.href = url; a.download = this.LETTERS[i].subject + '.pdf'; document.body.appendChild(a); a.click(); a.remove(); }
+      catch (e) { this.flash(e.message); }
+    },
     signOut() { if (typeof window.hushhawkLogout === 'function') window.hushhawkLogout(); else { fetch('/api/v1/auth/logout', { method: 'POST' }).finally(() => { ['hushhawk_auth_token', 'hushhawk_session', 'ww-auth-session'].forEach(k => localStorage.removeItem(k)); sessionStorage.removeItem('hushhawk_session'); window.location.href = '/login'; }); } }
   }
 };
 </script>
 
 <style>
+.lp-work { display: grid; grid-template-columns: 8px minmax(120px, 1.1fr) minmax(110px, 1fr) auto 10px; gap: 12px; align-items: center; width: 100%; padding: 10px 16px; min-height: 52px; border-top: 1px solid var(--line); text-align: left; font-size: 13px; }
+.lp-work:hover, .lp-work:focus-visible { background: var(--soft); }
+.lp-work b { display: block; font-size: 14px; } .lp-work small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.lp-work em { font-style: normal; font-weight: 700; font-size: 12px; } .lp-work .arr { color: var(--muted); }
+.lp-work .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
+.lp-work .red, .lp-work em.red { color: var(--red); } .lp-work .gold, .lp-work em.gold { color: var(--gold); } .lp-work .blue, .lp-work em.blue { color: var(--blue); }
+.lp-dialog .lp-work { border-top: 1px solid var(--line); }
+.lp-home { grid-template-columns: 1.42fr 1fr; }
+.lp-studio { display: grid; grid-template-columns: minmax(300px, .84fr) 1.35fr; gap: 16px; align-items: start; }
+.lp-stack { display: grid; gap: 16px; align-content: start; }
+.lp-pick { display: grid; grid-template-columns: 45px 1fr auto; gap: 14px; align-items: center; width: 100%; padding: 11px 16px; border-top: 1px solid var(--line); text-align: left; }
+.lp-pick img { width: 45px; height: 58px; object-fit: cover; border-radius: 3px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
+.lp-pick b { display: block; font-size: 14px; } .lp-pick small { color: var(--muted); font-size: 12px; } .lp-pick .arr { color: var(--muted); }
+.lp-pick:hover { background: var(--soft); } .lp-pick.on { background: var(--soft); box-shadow: inset 3px 0 0 var(--gold); } .lp-pick.on b { color: var(--gold); }
+.lp-studio-use { margin: 6px 0 8px; font-size: 14px; font-weight: 600; line-height: 1.45; }
+.lp-paper { display: flex; justify-content: center; align-items: center; width: 100%; min-height: 360px; padding: 14px; border-radius: 10px; background: var(--soft); }
+.lp-paper img { width: min(100%, 560px); height: auto; background: #fff; box-shadow: 0 6px 24px rgba(0, 0, 0, .3); }
+.lp-card h2 .lp-row-btns { margin-left: auto; display: flex; gap: 8px; }
+.lp-between { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.lp-kv.one { grid-template-columns: 180px 1fr; }
+.lp-scroll { overflow-x: auto; }
+@media (max-width: 1120px) { .lp-home, .lp-studio { grid-template-columns: 1fr; } }
+@media (max-width: 610px) { .lp-work { grid-template-columns: 6px 1fr auto; } .lp-work > span:nth-of-type(2) { grid-row: 2; grid-column: 2 / 4; } .lp-work .arr { display: none; } }
 .lp { --ink: #13283d; --muted: #5b7088; --line: #d7e0e9; --card: #fff; --soft: #f3f7fb; --navy: #0f2a44; --gold: #e1ae47; --blue: #2f8fe0; --red: #d14d5c; --green: #19a374;
   color: var(--ink); font-family: Inter, system-ui, sans-serif; padding: 18px 22px 40px; }
 .lp.dark, .lp.portal { --ink: #eaf2fb; --muted: #9fb3c8; --line: #23405d; --card: #0f2236; --soft: #0b1b2d; --navy: #0a1a2c; --blue: #4fb3ff; --red: #f27c8c; --green: #4fd3a8; --gold: #f1c75b; }
